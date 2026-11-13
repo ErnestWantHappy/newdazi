@@ -1,5 +1,23 @@
 # AI 发布登记单（Agent Release Log）
 
+## 2026-11-13 · 1.30.99：画程提交防吞与提示修复（纯前端，后端制品与 1.30.98 一致）
+
+130 切至 `releases/20261113_flowchart_submit_fix_v1`：JAR 与 1.30.98 完全一致（SHA-256 `e5abdc7b946994a01aee6e52436941057ab6132d0bc0b162cb22e4aa5f59cef6`，发布脚本强制校验，后端零变化）；首页 `1eba5a7dad81023ff1dc0e51a58209d40651bb070fd6e28e131da201db9217af`，`frontend.tar.gz` 43,393,957B / SHA-256 `e35a7f019d9d80698384cc20ed93f555a84a19092c3bae2578e8e90738d149d7`，825 文件；MainPID `3396873`、NRestarts 0、active/running。产品更新 **177 / 1.30.99 / PUBLISHED**，真实教师 681108 `/business/platform-update/list` 实测可见。仅执行 `sql/platform_update_1_30_99_20261113.sql`，未改表结构。
+
+**根因**：童妮娜老师反馈学生订正画程并提交后教师仍见旧版。130 只读实证（课 990859）：屠建豪（草稿 rev16→24 无新提交）、胡沐熙、赵优懿、奚欢等学生草稿持续保存但无对应新提交，且当天后端日志零提交报错——请求未到后端。`StudentFlowchartDialog.vue` submit() 在自动保存 HTTP 在途（2 秒防抖往返窗口）或 flush 期间又有编辑时静默 `return`，无提示；「等两秒再点提交」恰撞在途窗口，故部分学生成功部分失败。教师端无缓存、答案表唯一键完好，均排除。
+
+**改动**：仅 `RuoYi-Vue3/src/components/FlowchartEditor/StudentFlowchartDialog.vue`——新增 `waitForSaved()` 轮询等待在途/排队保存全部落地（含等待期间继续编辑，上限约 6 秒）；独立 `flushing` 防重入且不关编辑监听（submitting 会使 canEdit=false 丢编辑）；失败必弹提示不再静默；按钮 loading 含 flush 阶段。
+
+**本机验证**：`npm run build:prod` 通过（入口 gzip 562,497B）；无头 Playwright 实测（`output/diagnosis-resubmit-20261113/`，人为延迟保存 1.5s 制造在途窗口）：保存中点提交→确认框弹出→提交成功、dirty 立即提交→确认框→成功，8 项全 PASS；两版提交落库且 answer 指针指向最新版。本机库为冒烟补 `biz_flowchart_submission` 两列（幂等 SQL，130 已有）。
+
+**发布与线上验收**：`deploy_flowchart_submit_fix_130.py --mode deploy` 通过。check 时 5 分钟内 299 条提交（签到/判题/AI 均 0），按用户「现在发布」指令使用 `--allow-activity` 跳过课堂活动门禁，版本/基线/索引门禁仍校验；停机为 systemd 重启时长（Spring Boot 约 20 秒）。线上验收：首页 SHA 命中新制品、服务 active/running、真实教师接口见 1.30.99 PUBLISHED。
+
+**发布前备份**：`/data/backups/xueyeceping/20261113_151522_20261113_flowchart_submit_fix_v1/`；整库 `database.sql.gz` 56,095,108B，SHA-256 `0a9dd12eeeb5eb8a608147ce6a3e8b8915d6ccb77a6b69de2d67d6ac19f48482`。
+
+**回退**：`python scripts/deploy/deploy_flowchart_submit_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261113_151522_20261113_flowchart_submit_fix_v1`，回到 1.30.98；更新 177 转 DRAFT；不整库回灌。
+
+**遗留**：990859 等 4 名学生的订正草稿仍在平台，让学生重开画程再点一次「完成并提交」即可交上；教师端 grading.vue 正在批改学生在重交后预览钉旧版（右侧有黄条提示但预览区无标记）为既有次要问题，未在本轮处理。
+
 ## 2026-11-13 · 1.30.98：扩展服务监控 129 硬件探针稳定性修复（前后端）
 
 130 前后端切至 `releases/20261113_extension_monitor_v1`：JAR SHA-256 `e5abdc7b946994a01aee6e52436941057ab6132d0bc0b162cb22e4aa5f59cef6`（108,323,266B）；首页 `4547eb60013fd513deed87de47495b51cbc84c0bde38da802292b895c0db74c0`，`frontend.tar.gz` 43,392,819B / SHA-256 `cad5003d33389e4fe8a5f3902d7de631c362c6bcbcc2ece8d5d51cf503354ad0`，825 文件；MainPID `3321939`、NRestarts 0、active/running。产品更新 **176 / 1.30.98 / PUBLISHED**，真实教师 681108 `/business/platform-update/list` 已见。仅执行 `sql/platform_update_1_30_98_20261113.sql`，未改表结构。

@@ -18,7 +18,7 @@
           <el-button v-if="conflict" @click="resolveConflict(false)">使用平台版本</el-button>
           <el-button v-if="conflict && !readOnly" @click="resolveConflict(true)">保留本机版本</el-button>
           <span v-if="readOnly" class="footer-tip">已批改，如需修改请联系老师退回</span>
-          <el-button v-if="canEdit" type="primary" :loading="submitting" :disabled="conflict" @click="submit">完成并提交</el-button>
+          <el-button v-if="canEdit" type="primary" :loading="submitting || flushing" :disabled="conflict" @click="submit">完成并提交</el-button>
         </div>
       </div>
 
@@ -52,7 +52,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'submitted'])
 const userStore = useUserStore()
-const loading = ref(false), submitting = ref(false), documentReady = ref(false)
+const loading = ref(false), submitting = ref(false), flushing = ref(false), documentReady = ref(false)
 const documentJson = ref(''), permissionsJson = ref('{}'), revision = ref(0)
 const latestSubmission = ref(null), readOnly = ref(false)
 const saveStatus = ref('saved'), conflict = ref(false)
@@ -72,6 +72,7 @@ function invalidate() {
   session = null
   documentReady.value = false
   submitting.value = false
+  flushing.value = false
 }
 watch(() => [props.modelValue, props.lessonId, props.question?.questionId, userStore.id, userStore.token], () => {
   invalidate()
@@ -190,13 +191,33 @@ async function resolveConflict(keepLocal) {
     if (current(ctx) && error !== 'cancel' && error !== 'close') saveError.value = error?.message || '平台版本读取失败，请重试'
   } finally { if (current(ctx)) loading.value = false }
 }
+async function waitForSaved(ctx) {
+  // 提交前等待在途/排队中的自动保存全部落地。此前在“正在保存”窗口内点提交会被
+  // 静默吞掉（无确认框、无提示），学生误以为已交，教师端只能看到上一版。
+  for (let i = 0; i < 40; i++) {
+    if (!current(ctx) || conflict.value) return false
+    if (saveStatus.value === 'saved' && !ctx.saving) return true
+    // 有未保存改动且当前无在途请求时立即补存一轮，等待期间学生的继续编辑也会被下一轮覆盖。
+    if (!ctx.saving && saveStatus.value === 'dirty') await saveDraftNow(ctx)
+    else await new Promise(resolve => setTimeout(resolve, 150))
+  }
+  return current(ctx) && !conflict.value && saveStatus.value === 'saved' && !ctx.saving
+}
 async function submit() {
   const ctx = session
-  if (!ctx || !current(ctx) || !canEdit.value) return
+  if (!ctx || !current(ctx) || !canEdit.value || flushing.value || submitting.value) return
   clearTimeout(ctx.timer)
-  if (saveStatus.value !== 'saved' && !(await saveDraftNow(ctx))) return
-  // 等待保存期间仍可能编辑；有新改动时先完成下一次保存，不能提交上一版画布。
-  if (!current(ctx) || saveStatus.value !== 'saved') return
+  // 用独立的 flushing 防重入而不置 submitting：submitting 会让 canEdit 变 false、
+  // 关闭编辑监听，等待期间学生的继续编辑就丢了。
+  flushing.value = true
+  let ready = false
+  try { ready = await waitForSaved(ctx) } finally { flushing.value = false }
+  if (!current(ctx)) return
+  if (!ready) {
+    // 不能静默返回：必须让学生知道这次点击没有提交成功。
+    ElMessage.warning(saveError.value || (conflict.value ? '草稿保存异常，请先按提示选择版本后再提交' : '画程保存尚未完成，请稍候再点提交'))
+    return
+  }
   submitting.value = true
   try {
     await ElMessageBox.confirm('确认提交当前流程图吗？老师未批改前仍可修改并再次提交。', '提交画程作品', { type: 'warning', confirmButtonText: '确认提交', cancelButtonText: '再检查一下' })

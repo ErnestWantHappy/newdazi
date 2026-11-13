@@ -1,8 +1,17 @@
 # 信息科技学业测评平台：当前核心事实
 
-> 上下文版本 **v5.53（1.30.98 已上线）**，更新日期 **2026-11-13**。正式环境为 **1.30.98**。本轮发布证据见[发布日志](RELEASE_LOG.md)与 `output/release-20261113-extension-monitor-130/`。
+> 上下文版本 **v5.55（1.30.99 已上线）**，更新日期 **2026-11-13**。正式环境为 **1.30.99**。本轮发布证据见[发布日志](RELEASE_LOG.md)与 `output/release-20261113-flowchart-submit-fix-130/`。
 
-## 当前焦点：扩展服务监控 129 硬件探针稳定性修复已随 1.30.98 上线（2026-11-13 09:34）
+## 当前焦点：画程提交防吞修复已随 1.30.99 上线（2026-11-13 15:17，纯前端）
+
+- **根因**：童妮娜老师反馈学生订正画程并「提交」后教师仍见旧版。130 库实证（课 990859）：至少 4 名学生（屠建豪 rev16→24 无新提交等）草稿持续保存但无对应新提交；当天后端零提交报错，证明请求未到后端。根因是 `StudentFlowchartDialog.vue` submit()：自动保存 HTTP 在途或 flush 期间又有编辑时静默 `return`，无任何提示，学生误以为已交；「等两秒再交」恰撞 2 秒防抖的保存往返窗口，故时好时坏。教师端无缓存、`biz_student_answer` 唯一键完好无重复行，均已排除。
+- **改动**：仅前端 `StudentFlowchartDialog.vue`——`waitForSaved()` 轮询等待在途/排队保存全部落地；独立 `flushing` 防重入且不关编辑监听；失败必弹提示；按钮 loading 含 flush。后端 JAR 与 1.30.98 逐字节一致（发布脚本强制校验）。
+- **发布事实**：`releases/20261113_flowchart_submit_fix_v1`，首页 `1eba5a7d`（825 文件）、JAR 仍 `e5abdc7b`、MainPID 3396873、NRestarts 0；产品更新 **177/1.30.99/PUBLISHED**，真实教师 681108 实测可见；备份 `/data/backups/xueyeceping/20261113_151522_20261113_flowchart_submit_fix_v1`（整库 56,095,108B，SHA-256 `0a9dd12e…`）；无表结构变更。check 时 5 分钟内 299 条提交，按用户「现在发布」指令 `--allow-activity` 跳过活动门禁。
+- **验证**：build:prod 通过；无头 Playwright 以 1.5s 人为保存延迟实测「保存中点提交→确认框→提交成功」等 8 项全 PASS（`output/diagnosis-resubmit-20261113/`）；线上首页 SHA 命中、服务健康。
+- **回退**：`python scripts/deploy/deploy_flowchart_submit_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261113_151522_20261113_flowchart_submit_fix_v1`，回到 1.30.98；更新 177 转 DRAFT；不整库回灌。
+- **遗留**：990859 那 4 名学生的订正草稿仍在平台，重开画程再点一次「完成并提交」即可；教师端 grading.vue 正在批改学生重交后预览钉旧版（右侧黄条提示、预览区无标记）为既有次要问题，待后续专题。
+
+## 扩展服务监控 129 硬件探针稳定性修复已随 1.30.98 上线（2026-11-13 09:34）
 
 - **根因**：129 探针经 130→123→129 两跳 SSH，实测 10.8–11.3 秒（130→123 约 0.28s，123→129 约 8.5s）；后端 health 原只等 8 秒、探针超时 12 秒，60 秒缓存过期后的第一轮必然返回 `available=false`/“硬件探针未在 8 秒内返回”，页面闪“129 硬件信息暂缺”；前端首轮无数据时也直接按缺失渲染。
 - **改动**：后端改为成功快照优先（有快照立即返回，过期标 `stale` 并后台刷新；首次无快照才同步探测），探针超时 12s→18s、health 等待 8s→21s、单飞、失败保留旧数据并 15 秒退避；前端区分“正在探测/确认暂缺”，过期数据标“后台刷新中”。
@@ -19,11 +28,11 @@
 - **备份**：`/data/backups/xueyeceping/20261113_091330_overview_index_score_v1/database.sql.gz`（55,435,764B，SHA-256 `88d76b24…bdd01`）。**回退**：索引按 SQL 末尾注释 ALTER 回三列；参数恢复 16777216/16777216/134217728 并删除 `mysqld.cnf` 追加段。
 - 下一步：观察 1-2 天诊断中心 slow_sql 是否回落到正常水位；11-12 的 6 条业务异常（学生管理/课程设计与指派）仍待按服务器错误日志定位。
 
-## 正式基线：1.30.98（发布后已线上核对）
+## 正式基线：1.30.99（发布后已线上核对）
 
-- 130 为 Linux/systemd/Nginx 正式主站；前后端均为 `releases/20261113_extension_monitor_v1`，JAR SHA-256 `e5abdc7b…`，首页 `4547eb60…`，MainPID 3321939、NRestarts 0。产品更新 176/PUBLISHED 真实教师可见。1.30.98 回退：`python scripts/deploy/deploy_extension_monitor_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261113_093201_20261113_extension_monitor_v1`。
-- 2026-11-13 起数据库层较 1.30.97 发布时有两项后续变更（`biz_student_answer` 时间索引含 `score` 四列；MySQL 内存参数已调优并持久化），代码已为 1.30.98。
-- 上一版 1.30.97（`20261112_diagnosis_gov_v1`）的诊断中心、概览 SWR、复制降级修复，1.30.96 的 22 项修复，1.30.95 打字引号归一化，1.30.94 Python 交互运行均为历史基线，证据见[发布日志](RELEASE_LOG.md)。教材面板、电子教材16册1840页、课例327/资源1050保持。
+- 130 为 Linux/systemd/Nginx 正式主站；前端为 `releases/20261113_flowchart_submit_fix_v1`（首页 `1eba5a7d…`，825 文件），JAR 与 1.30.98 相同（`e5abdc7b…`，发布脚本强制校验），MainPID 3396873、NRestarts 0。产品更新 177/PUBLISHED 真实教师可见。1.30.99 回退：`python scripts/deploy/deploy_flowchart_submit_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261113_151522_20261113_flowchart_submit_fix_v1`。
+- 2026-11-13 数据库层较 1.30.97 发布时有两项后续变更（`biz_student_answer` 时间索引含 `score` 四列；MySQL 内存参数已调优并持久化），代码已为 1.30.98+。
+- 上一版 1.30.98（`20261113_extension_monitor_v1`）的扩展监控修复、1.30.97 诊断中心与概览 SWR、1.30.96 的 22 项修复、1.30.95 打字引号归一化、1.30.94 Python 交互运行均为历史基线，证据见[发布日志](RELEASE_LOG.md)。教材面板、电子教材16册1840页、课例327/资源1050保持。
 
 ## 稳定业务边界
 
