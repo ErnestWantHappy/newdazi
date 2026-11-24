@@ -78,6 +78,7 @@ public class ProgrammingSubmissionService {
     @Autowired private Judge0Properties properties;
     @Autowired @Qualifier("judge0HttpClient") private Judge0Client httpClient;
     @Autowired @Qualifier("judge0MockClient") private Judge0Client mockClient;
+    @Autowired(required = false) private PythonPracticeService pythonPracticeService;
 
     public ProgrammingQuestionConfig getTeacherConfig(Long questionId, Long currentUserId, boolean admin) {
         assertQuestionOwner(requirePythonQuestion(questionId), currentUserId, admin);
@@ -117,6 +118,10 @@ public class ProgrammingSubmissionService {
         programmingMapper.deleteTestCases(questionId);
         int order = 1;
         for (ProgrammingTestCase testCase : config.getTestCases()) { testCase.setQuestionId(questionId); testCase.setOrderNum(order++); testCase.setCreateBy(username); testCase.setUpdateBy(username); programmingMapper.insertTestCase(testCase); }
+        // 题库中修改了 Python 标题、说明或测试点后，自动同步到已包含该题的所有题单快照。
+        if (pythonPracticeService != null) {
+            pythonPracticeService.syncQuestionSnapshots(questionId);
+        }
     }
 
     /** 教师参考代码必须在真实判题链路通过全部测试点，验证状态才可变为 VALID。 */
@@ -163,6 +168,9 @@ public class ProgrammingSubmissionService {
             throw ex;
         }
         programmingMapper.updateValidationStatus(questionId, valid ? "VALID" : "INVALID", username);
+        if (valid && pythonPracticeService != null) {
+            pythonPracticeService.syncQuestionSnapshots(questionId);
+        }
         Map<String, Object> result = new HashMap<String, Object>();
         result.put("valid", valid); result.put("validationStatus", valid ? "VALID" : "INVALID"); result.put("passedCount", countAccepted(details)); result.put("totalCount", details.size()); result.put("cases", details);
         return result;

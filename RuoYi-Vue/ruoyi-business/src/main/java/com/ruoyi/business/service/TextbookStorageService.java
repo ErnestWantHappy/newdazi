@@ -1,5 +1,8 @@
 package com.ruoyi.business.service;
 
+import java.io.IOException;
+import java.nio.file.NoSuchFileException;
+import java.util.Locale;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -42,6 +45,40 @@ public class TextbookStorageService
             throw new ServiceException("教材页不存在");
         }
         return target;
+    }
+
+    /** 文字旁文件仅按册编码定位，并校验真实路径以拒绝符号链接越界。 */
+    public Path resolvePageText(String bookCode, Integer pageNo)
+    {
+        if (bookCode == null || !bookCode.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+                || pageNo == null || pageNo < 1)
+        {
+            throw new ServiceException("教材文字文件无效");
+        }
+        try
+        {
+            Path base = getRoot();
+            Path target = base.resolve(bookCode).resolve("text")
+                    .resolve(String.format(Locale.ROOT, "%04d.json", pageNo));
+            if (!Files.exists(target))
+            {
+                throw new ServiceException("本页文字尚未准备");
+            }
+            Path real = target.toRealPath();
+            if (!real.startsWith(base.toRealPath()) || !Files.isRegularFile(real))
+            {
+                throw new ServiceException("教材文字文件无效");
+            }
+            return real;
+        }
+        catch (NoSuchFileException ex)
+        {
+            throw new ServiceException("本页文字尚未准备");
+        }
+        catch (IOException | SecurityException ex)
+        {
+            throw new ServiceException("教材文字读取失败，请稍后重试");
+        }
     }
 
     /**

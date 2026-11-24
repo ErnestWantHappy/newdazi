@@ -178,3 +178,16 @@ test('批量编辑与删除各自鉴权，退出无写操作', () => {
     assert.equal(ctx.selectionMode.value, false)
   }
 })
+
+test('流程图预览统一走只读预览接口，不再由前端决定答案可见性', () => {
+  const dialog = read('src/components/FlowchartEditor/FlowchartQuestionPreviewDialog.vue')
+  assert.ok(dialog.includes('getFlowchartQuestionPreview'), '预览弹窗未调用只读预览接口')
+  assert.ok(!dialog.includes('getFlowchartQuestion('), '预览弹窗仍在调用完整配置接口')
+  assert.ok(!dialog.includes('canReadAnswer'), '答案可见性仍由前端属性决定，服务端边界会被绕过')
+  assert.ok(!dialog.includes('仅题目创建者或管理员可查看参考答案图'), '旧权限提示仍在，会误导有权教师')
+  for (const file of ['src/views/business/question/index.vue', 'src/views/business/lesson/designer.vue']) {
+    // Python 预览仍按归属裁剪答案；这里只约束流程图预览标签本身。
+    const tag = (read(file).match(/<flowchart-question-preview-dialog[^>]*>/) || [''])[0]
+    assert.ok(!tag.includes('can-read-answer'), `${file} 的流程图预览仍向前端传入答案可见性`)
+  }
+})

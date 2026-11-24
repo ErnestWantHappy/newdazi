@@ -182,10 +182,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="claimAttachmentPreview">
         UPDATE biz_practical_attachment
         SET preview_status = 'converting',
+            preview_error_message = NULL,
             preview_last_retry_time = #{claimedAt},
             update_time = #{claimedAt}
         WHERE attachment_id = #{attachmentId}
-          AND preview_status = 'pending'
+          AND preview_status IN ('pending', 'failed', 'converting')
     </update>
 
     <update id="updateAttachmentPreview">
@@ -242,6 +243,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectRecoverableAttachments" resultMap="AttachmentResult">
         SELECT * FROM biz_practical_attachment
         WHERE normalized_retry_count &lt; #{maxRetryCount}
+          AND EXISTS (
+            SELECT 1 FROM biz_practical_submission_version v
+            WHERE v.version_id = biz_practical_attachment.version_id
+              AND v.version_status = 'CURRENT'
+          )
+          AND (preview_error_message IS NULL OR preview_error_message NOT LIKE '%该文件无法转换为预览%')
+          AND (normalized_error_message IS NULL OR normalized_error_message NOT LIKE '%该文件无法转换为预览%')
           AND (
             (normalized_status = 'pending'
               AND file_kind IN ('OFFICE', 'PDF', 'IMAGE')
@@ -292,10 +300,38 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             normalized_retry_count = normalized_retry_count + 1,
             normalized_last_retry_time = #{retryTime},
             normalized_error_message = NULL,
+            preview_status = CASE WHEN file_kind = 'OFFICE' AND preview_status != 'success' THEN 'pending' ELSE preview_status END,
+            preview_error_message = CASE WHEN file_kind = 'OFFICE' AND preview_status != 'success' THEN NULL ELSE preview_error_message END,
             update_time = #{retryTime}
         WHERE attachment_id = #{attachmentId}
           AND normalized_status IN ('failed', 'converting')
           AND normalized_retry_count &lt; 3
+    </update>
+
+    <update id="rollbackAttachmentRetryCount">
+        UPDATE biz_practical_attachment
+        SET normalized_retry_count = GREATEST(IFNULL(normalized_retry_count, 0) - 1, 0),
+            update_time = NOW()
+        WHERE attachment_id = #{attachmentId}
+    </update>
+
+    <!-- 教师手动重转与诊断中心人工恢复：解锁因系统故障烧满自动重试次数的附件，并同步清零预览态。 -->
+    <update id="resetAttachmentForManualRetry">
+        UPDATE biz_practical_attachment
+        SET normalized_status = 'pending',
+            normalized_retry_count = 0,
+            normalized_last_retry_time = #{retryTime},
+            normalized_error_message = NULL,
+            preview_status = CASE WHEN file_kind = 'OFFICE' AND preview_status != 'success' THEN 'pending' ELSE preview_status END,
+            preview_retry_count = CASE WHEN file_kind = 'OFFICE' AND preview_status != 'success' THEN 0 ELSE preview_retry_count END,
+            preview_error_message = CASE WHEN file_kind = 'OFFICE' AND preview_status != 'success' THEN NULL ELSE preview_error_message END,
+            update_time = #{retryTime}
+        WHERE attachment_id = #{attachmentId}
+          AND normalized_status != 'unsupported'
+          AND (
+                normalized_status IN ('failed', 'converting', 'pending')
+             OR (file_kind = 'OFFICE' AND preview_status IN ('failed', 'converting', 'pending'))
+          )
     </update>
 
     <select id="selectMaterialsByQuestion" resultMap="MaterialResult">

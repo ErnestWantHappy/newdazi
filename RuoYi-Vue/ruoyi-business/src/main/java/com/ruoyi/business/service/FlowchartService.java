@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.framework.web.service.PermissionService;
 
 /** 画程题目配置、学生草稿、提交版本和批改读取的业务服务。 */
 @Service
@@ -42,6 +43,7 @@ public class FlowchartService {
     private final ClassroomTaskStateService taskStateService;
     @Autowired private BizScoringDetailMapper scoringDetailMapper;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private PermissionService permissionService;
 
     public FlowchartService(FlowchartMapper flowchartMapper,
                             BizQuestionMapper questionMapper,
@@ -72,9 +74,14 @@ public class FlowchartService {
     }
 
     /**
-     * 选题预览只提供学生会拿到的基础图，避免公开题的标准答案和结构规则被读取。
+     * 教师选题预览提供基础图和参考答案，编辑配置仍由创建者权限保护。
      */
     public Map<String, Object> teacherPreview(Long questionId, Long userId, boolean admin) {
+        // 公开范围只对教师侧生效，不能让持有题库查询权限的学生读到答案。
+        if (userId == null || (!admin && !permissionService.hasAnyRoles("admin,teacher,researcher"))
+                || !userId.equals(SecurityUtils.getUserId())) {
+            throw new ServiceException("仅教师、教研员或管理员可预览画程参考答案");
+        }
         BizQuestion question = requireFlowchartQuestion(questionId);
         assertQuestionPreviewAccess(question, userId, admin);
         FlowchartQuestionConfig config = flowchartMapper.selectQuestionConfig(questionId);
@@ -82,7 +89,8 @@ public class FlowchartService {
         preview.put("questionId", questionId);
         preview.put("schemaVersion", config == null ? FlowchartDocumentService.SCHEMA_VERSION : config.getSchemaVersion());
         preview.put("starterJson", config == null ? FlowchartDocumentService.EMPTY_DOCUMENT : config.getStarterJson());
-        // 选题页面只需要知道题目能否进入课堂，不能因此返回标准答案或规则内容。
+        preview.put("answerJson", config == null ? null : config.getAnswerJson());
+        // 预览仅下发两份只读图和就绪状态，不返回规则、编辑权限或修订配置。
         preview.put("configReady", isLessonConfigReady(config));
         return preview;
     }

@@ -26,8 +26,10 @@ public class PythonPracticeTeacherController extends BaseController {
 
     @PreAuthorize("@ss.hasPermi('business:pythonPractice:query')")
     @GetMapping("/plans")
-    public AjaxResult plans(@RequestParam(required = false) String entryYear) {
-        return success(service.teacherPlans(SecurityUtils.getDeptId(), entryYear == null ? "" : entryYear));
+    public AjaxResult plans(@RequestParam(required = false) String entryYear,
+                            @RequestParam(required = false) Long extensionClassId) {
+        return success(service.teacherPlans(SecurityUtils.getDeptId(),
+            entryYear == null ? "" : entryYear, extensionClassId));
     }
 
     @PreAuthorize("@ss.hasPermi('business:pythonPractice:query')")

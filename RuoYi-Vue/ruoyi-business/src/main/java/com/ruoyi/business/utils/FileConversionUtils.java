@@ -14,9 +14,14 @@ import org.springframework.stereotype.Component;
 import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -26,10 +31,14 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.IntSupplier;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * 文件转换工具类
@@ -117,6 +126,10 @@ public class FileConversionUtils {
     private static volatile long lastFailureAtMs = 0L;
     private static volatile long lastRebuildAtMs = 0L;
     private static volatile String lastRebuildReason = "";
+    private static volatile String lastProcessProbeError = "";
+    private static volatile long lastProcessProbeErrorAtMs = 0L;
+    private static volatile long lastProbeErrorLogAtMs = 0L;
+    private static final AtomicBoolean SELF_TEST_RUNNING = new AtomicBoolean(false);
 
     private static OfficeManager officeManager;
     private static DocumentConverter documentConverter;
@@ -242,6 +255,23 @@ public class FileConversionUtils {
                     .build();
 
             newOfficeManager.start();
+            // JODConverter start() 为异步拉起进程，必须验证至少 1 个 soffice 进程真实存活才可标记可用，
+            // 否则子进程启动即崩溃时（如 jspawnhelper 版本失配）会“假启动成功”并触发空池死捞。
+            boolean processesReady = waitForOfficeProcessesReady(
+                    FileConversionUtils::countOfficeProcesses, 10_000L, 250L);
+            if (!processesReady || !newOfficeManager.isRunning()) {
+                log.error("【LibreOffice服务】启动后未检测到存活 soffice 进程（可能子进程拉起失败: {}），放弃标记可用",
+                        lastProcessProbeError);
+                try {
+                    newOfficeManager.stop();
+                } catch (Exception stopEx) {
+                    log.warn("【LibreOffice服务】停止未就绪服务管理器异常: {}", stopEx.getMessage());
+                }
+                officeManager = null;
+                documentConverter = null;
+                serviceAvailable = false;
+                return false;
+            }
             officeManager = newOfficeManager;
             LocalConverter.Builder converterBuilder = LocalConverter.builder()
                     .officeManager(newOfficeManager);
@@ -406,10 +436,77 @@ public class FileConversionUtils {
         }
 
         try (DocxConnectorNormalizer.PreparedInput prepared = DocxConnectorNormalizer.prepare(officeFile);
-             PptxPreviewNormalizer.PreparedInput ppt = PptxPreviewNormalizer.prepare(prepared.getFile())) {
+             PptxPreviewNormalizer.PreparedInput ppt = PptxPreviewNormalizer.prepare(prepared.getFile());
+             SpreadsheetPreviewNormalizer spreadsheet = SpreadsheetPreviewNormalizer.prepare(ppt.getFile())) {
             // 隔离判定继续使用原路径，临时副本不能改变毒文件身份与重试规则。
-            return convertPreparedOffice(ppt.getFile(), officeFilePath, outputDir);
+            return convertPreparedOffice(spreadsheet.getFile(), officeFilePath, outputDir);
+        } finally {
+            // 自愈中断线程后必须兜底清掉当前线程的中断标志，避免后续写库时触发 JDBC interrupted 异常。
+            if (Thread.interrupted()) {
+                log.warn("【LibreOffice服务】已清除转换线程中断标志，避免影响后续数据库状态更新 file={}", officeFilePath);
+            }
         }
+    }
+
+    public static boolean isSpreadsheetPreviewSource(File source) {
+        return SpreadsheetPreviewNormalizer.supports(source);
+    }
+
+    static boolean waitForOfficeProcessesReady(IntSupplier processCounter, long timeoutMs, long pollIntervalMs) {
+        long effectiveTimeout = Math.max(timeoutMs, 0L);
+        long sleepStep = Math.max(pollIntervalMs, 10L);
+        long deadline = System.currentTimeMillis() + effectiveTimeout;
+        while (true) {
+            if (processCounter.getAsInt() > 0) {
+                return true;
+            }
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0L) {
+                return false;
+            }
+            try {
+                Thread.sleep(Math.min(sleepStep, remaining));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
+    enum IsolatedFailureKind {
+        NONE,
+        DOCUMENT_FAILURE,
+        INFRA_FAILURE
+    }
+
+    static final class IsolatedConversionResult {
+        final String pdfPath;
+        final IsolatedFailureKind failureKind;
+        final String detail;
+
+        private IsolatedConversionResult(String pdfPath, IsolatedFailureKind failureKind, String detail) {
+            this.pdfPath = pdfPath;
+            this.failureKind = failureKind;
+            this.detail = detail;
+        }
+
+        static IsolatedConversionResult success(String pdfPath) {
+            return new IsolatedConversionResult(pdfPath, IsolatedFailureKind.NONE, "");
+        }
+
+        static IsolatedConversionResult documentFailure(String detail) {
+            return new IsolatedConversionResult(null, IsolatedFailureKind.DOCUMENT_FAILURE, detail);
+        }
+
+        static IsolatedConversionResult infraFailure(String detail) {
+            return new IsolatedConversionResult(null, IsolatedFailureKind.INFRA_FAILURE, detail);
+        }
+    }
+
+    static boolean shouldMarkUnconvertibleAfterIsolatedFailure(IsolatedConversionResult result) {
+        return result != null
+                && result.pdfPath == null
+                && result.failureKind == IsolatedFailureKind.DOCUMENT_FAILURE;
     }
 
     private static String convertPreparedOffice(File officeFile, String officeFilePath, String outputDir) {
@@ -438,14 +535,21 @@ public class FileConversionUtils {
             // 登记为毒文件；重试必须立即改走隔离进程，否则同一次调用会把整池再打崩一次。
             if (isPoisonFileIsolated(officeFilePath)) {
                 log.warn("【LibreOffice服务】源文件已命中隔离阈值，改走一次性隔离进程: {}", officeFilePath);
-                String isolatedResult = convertWithIsolatedOfficeProcess(officeFile, outputDirectory, pdfFile);
-                if (isolatedResult == null) {
-                    // 隔离通道也救不回来：该文件本身不可转换，登记后停止无意义重试。
+                IsolatedConversionResult isolatedResult =
+                        convertWithIsolatedOfficeProcessDetailed(officeFile, outputDirectory, pdfFile);
+                if (isolatedResult.pdfPath != null) {
+                    return isolatedResult.pdfPath;
+                }
+                if (shouldMarkUnconvertibleAfterIsolatedFailure(isolatedResult)) {
+                    // 隔离通道真实运行但仍救不回来：该文件本身不可转换，登记后停止无意义重试。
                     // 只登记不删文件——学生原始作品必须保留。
                     markUnconvertible(officeFilePath,
                             "文件内容导致 LibreOffice 无法转换（隔离转换同样失败）");
+                } else {
+                    log.warn("【LibreOffice服务】隔离转换因运行环境故障未完成，不登记为不可转换文件: {} 原因={}",
+                            officeFilePath, isolatedResult.detail);
                 }
-                return isolatedResult;
+                return null;
             }
 
             if (!ensureOfficeManagerReady()) {
@@ -533,6 +637,12 @@ public class FileConversionUtils {
     private static String convertWithIsolatedOfficeProcess(File officeFile,
                                                             File outputDirectory,
                                                             File pdfFile) {
+        return convertWithIsolatedOfficeProcessDetailed(officeFile, outputDirectory, pdfFile).pdfPath;
+    }
+
+    private static IsolatedConversionResult convertWithIsolatedOfficeProcessDetailed(File officeFile,
+                                                                                     File outputDirectory,
+                                                                                     File pdfFile) {
         boolean acquired = false;
         Process process = null;
         // LibreOffice 在 Windows 下会静默忽略过深的用户目录，并以 0 退出但不产出 PDF；
@@ -545,15 +655,15 @@ public class FileConversionUtils {
             acquired = ISOLATED_CONVERSION_SLOTS.tryAcquire(taskQueueTimeout, TimeUnit.MILLISECONDS);
             if (!acquired) {
                 log.warn("【隔离模式转换】等待槽位超时: {}", officeFile.getAbsolutePath());
-                return null;
+                return IsolatedConversionResult.infraFailure("等待隔离转换槽位超时");
             }
             if (!profileDir.mkdirs() && !profileDir.isDirectory()) {
                 log.error("【隔离模式转换】用户目录创建失败: {}", profileDir.getAbsolutePath());
-                return null;
+                return IsolatedConversionResult.infraFailure("隔离用户目录创建失败");
             }
             if (pdfFile.exists() && !pdfFile.delete()) {
                 log.error("【隔离模式转换】无法清理旧 PDF: {}", pdfFile.getAbsolutePath());
-                return null;
+                return IsolatedConversionResult.infraFailure("无法清理旧 PDF 文件");
             }
             // 可执行文件按平台依次尝试：Windows 控制台版、Windows 图形版、Linux 无后缀版。
             File executable = new File(libreOfficeHome,
@@ -564,7 +674,7 @@ public class FileConversionUtils {
                     "program" + File.separator + "soffice");
             if (!executable.isFile()) {
                 log.error("【隔离模式转换】找不到 LibreOffice 可执行文件: {}", libreOfficeHome);
-                return null;
+                return IsolatedConversionResult.infraFailure("找不到 LibreOffice 可执行文件");
             }
             ProcessBuilder builder = new ProcessBuilder(
                     executable.getAbsolutePath(),
@@ -580,24 +690,24 @@ public class FileConversionUtils {
             if (!process.waitFor(timeout, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly();
                 log.warn("【隔离模式转换】超时并终止: {}", officeFile.getAbsolutePath());
-                return null;
+                return IsolatedConversionResult.documentFailure("隔离转换超时");
             }
             long duration = System.currentTimeMillis() - startedAt;
             if (process.exitValue() == 0 && pdfFile.isFile()) {
                 log.info("【隔离模式转换】成功: {} -> {} (耗时: {}ms)",
                         officeFile.getAbsolutePath(), pdfFile.getAbsolutePath(), duration);
-                return pdfFile.getAbsolutePath();
+                return IsolatedConversionResult.success(pdfFile.getAbsolutePath());
             }
             log.error("【隔离模式转换】失败 exitCode={}, source={}",
                     process.exitValue(), officeFile.getAbsolutePath());
-            return null;
+            return IsolatedConversionResult.documentFailure("隔离进程退出码 " + process.exitValue());
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            // 不回设中断位，由上层落库收口并在外层 finally 统一检查清理
             log.warn("【隔离模式转换】线程被中断: {}", officeFile.getAbsolutePath());
-            return null;
+            return IsolatedConversionResult.infraFailure("隔离转换被中断");
         } catch (Exception e) {
-            log.error("【隔离模式转换】异常: {}", officeFile.getAbsolutePath(), e);
-            return null;
+            log.error("【隔离模式转换】进程启动或执行异常: {}", officeFile.getAbsolutePath(), e);
+            return IsolatedConversionResult.infraFailure(truncateMessage(e.getMessage()));
         } finally {
             if (process != null && process.isAlive()) process.destroyForcibly();
             if (acquired) ISOLATED_CONVERSION_SLOTS.release();
@@ -837,6 +947,11 @@ public class FileConversionUtils {
                     + "ms, 尝试=" + conversionAttemptsSinceRebuild.get()
                     + ", 连续无成功重建=" + rebuildsWithoutSuccess + ")";
         }
+        String probeError = lastProcessProbeError;
+        if (unhealthyReason != null && unhealthyReason.startsWith("进程探测失败")
+                && probeError != null && !probeError.isEmpty()) {
+            unhealthyReason = "进程探测失败(" + probeError + ")";
+        }
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("healthy", unhealthyReason == null);
@@ -851,11 +966,18 @@ public class FileConversionUtils {
         data.put("consecutiveServiceFailures", consecutiveFailures);
         data.put("failureThreshold", failureThreshold);
         data.put("rebuildCooldownMs", rebuildCooldownMs);
+        data.put("effectiveCooldownMs", effectiveCooldownMs());
         data.put("inRebuildCooldown", isInRebuildCooldown(now));
+        data.put("rebuildsWithoutSuccess", rebuildsWithoutSuccess);
+        data.put("awaitingPostRebuildSuccess", awaitingPostRebuildSuccess);
         data.put("lastSuccessAtMs", lastSuccessAtMs);
         data.put("lastFailureAtMs", lastFailureAtMs);
         data.put("lastRebuildAtMs", lastRebuildAtMs);
         data.put("lastRebuildReason", lastRebuildReason);
+        data.put("lastProcessProbeError", probeError);
+        data.put("lastProcessProbeErrorAtMs", lastProcessProbeErrorAtMs);
+        data.put("poisonFileCount", poisonFileHits.size());
+        data.put("unconvertibleFileCount", unconvertibleFiles.size());
         data.put("sinceLastSuccessMs", sinceSuccessMs);
         return data;
     }
@@ -909,6 +1031,9 @@ public class FileConversionUtils {
                                           long hangMs,
                                           long softHangTimeoutMs,
                                           long sinceSuccessMs) {
+        if (processCount < 0) {
+            return "进程探测失败，无法执行系统命令";
+        }
         if (processWarnThreshold > 0 && processCount > processWarnThreshold) {
             return "进程数超过阈值(" + processCount + ">" + processWarnThreshold + ")";
         }
@@ -936,9 +1061,9 @@ public class FileConversionUtils {
                 && consecutiveFailures >= 1) {
             return "服务表面可用但持续无成功转换(" + sinceSuccessMs + "ms)";
         }
-        // 进程严重偏少：countOfficeProcesses 含 exe+bin，健康时约 2*instanceCount。
-        // 少于 instanceCount 即视为半死；需附加 inFlight/失败/无成功 信号，避免启动毛刺误杀。
-        if (instanceCount >= 3 && processCount > 0 && processCount < instanceCount) {
+        // 进程严重偏少：Windows 下含 exe+bin，Linux 仅统计 soffice.bin（健康时约等于 instanceCount）。
+        // 少于 instanceCount 即视为偏少；需附加 inFlight/失败/无成功 信号，避免启动毛刺误杀。
+        if (instanceCount >= 2 && processCount > 0 && processCount < instanceCount) {
             boolean hasFailureSignal = consecutiveFailures >= 1;
             boolean hasStuckWork = inFlight > 0 && hangMs >= Math.min(softHangTimeoutMs, 30_000L);
             boolean noSuccessLong = softHangTimeoutMs > 0 && sinceSuccessMs >= softHangTimeoutMs;
@@ -967,7 +1092,156 @@ public class FileConversionUtils {
     }
 
     public static int countOfficeProcesses() {
-        return countProcessByName("soffice.exe") + countProcessByName("soffice.bin");
+        if (isWindows()) {
+            int exeCount = countProcessByName("soffice.exe");
+            int binCount = countProcessByName("soffice.bin");
+            if (exeCount < 0 || binCount < 0) {
+                return -1;
+            }
+            lastProcessProbeError = "";
+            return exeCount + binCount;
+        }
+        int binCount = countProcessByName("soffice.bin");
+        if (binCount < 0) {
+            return -1;
+        }
+        lastProcessProbeError = "";
+        return binCount;
+    }
+
+    /**
+     * 端到端转换自检：构造一份最小合法 DOCX 并通过真实 LibreOffice 导出 PDF，
+     * 校验产出 PDF 头部有效（%PDF-），彻底避免只看“管理器标志位”产生的假可用判断。
+     */
+    public static Map<String, Object> runConversionSelfTest() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("checkedAt", new Date());
+        if (!SELF_TEST_RUNNING.compareAndSet(false, true)) {
+            result.put("ok", Boolean.FALSE);
+            result.put("message", "已有自检任务正在执行，请稍候");
+            result.put("libreOffice", getHealthSnapshot());
+            return result;
+        }
+        File tempDir = new File(System.getProperty("java.io.tmpdir"),
+                "newdazi-lo-selftest-" + UUID.randomUUID().toString());
+        long startedAt = System.currentTimeMillis();
+        try {
+            if (!isLibreOfficeInstalled()) {
+                result.put("ok", Boolean.FALSE);
+                result.put("durationMs", 0L);
+                result.put("pdfBytes", 0L);
+                result.put("message", "LibreOffice 安装目录不存在: " + libreOfficeHome);
+                result.put("errorDetail", "officeHome 不存在: " + libreOfficeHome);
+                result.put("libreOffice", getHealthSnapshot());
+                return result;
+            }
+            if (!tempDir.mkdirs() && !tempDir.isDirectory()) {
+                result.put("ok", Boolean.FALSE);
+                result.put("durationMs", 0L);
+                result.put("pdfBytes", 0L);
+                result.put("message", "自检临时目录创建失败");
+                result.put("errorDetail", tempDir.getAbsolutePath());
+                result.put("libreOffice", getHealthSnapshot());
+                return result;
+            }
+            File sampleDocx = new File(tempDir, "selftest.docx");
+            try (FileOutputStream fos = new FileOutputStream(sampleDocx)) {
+                fos.write(buildMinimalSelfTestDocx());
+            }
+            String pdfPath = convertOfficeToPdfWithLibreOffice(
+                    sampleDocx.getAbsolutePath(), tempDir.getAbsolutePath());
+            long durationMs = System.currentTimeMillis() - startedAt;
+            result.put("durationMs", durationMs);
+            if (pdfPath != null) {
+                File pdfFile = new File(pdfPath);
+                if (isValidPdfHeader(pdfFile)) {
+                    result.put("ok", Boolean.TRUE);
+                    result.put("pdfBytes", pdfFile.length());
+                    result.put("message", "转换自检通过：成功产出有效 PDF（" + pdfFile.length() + " 字节，耗时 " + durationMs + " ms）");
+                    result.put("errorDetail", "");
+                    result.put("libreOffice", getHealthSnapshot());
+                    return result;
+                }
+            }
+            Map<String, Object> snapshot = getHealthSnapshot();
+            StringBuilder detail = new StringBuilder();
+            String probeErr = String.valueOf(snapshot.getOrDefault("lastProcessProbeError", ""));
+            String unhealthy = String.valueOf(snapshot.getOrDefault("unhealthyReason", ""));
+            if (!probeErr.isEmpty()) {
+                detail.append("进程探测异常=").append(probeErr);
+            }
+            if (!unhealthy.isEmpty()) {
+                if (detail.length() > 0) detail.append("；");
+                detail.append("健康状态=").append(unhealthy);
+            }
+            if (detail.length() == 0) {
+                detail.append("转换未产出有效 PDF，请查看服务端日志");
+            }
+            result.put("ok", Boolean.FALSE);
+            result.put("pdfBytes", 0L);
+            result.put("message", "转换自检失败：" + detail);
+            result.put("errorDetail", detail.toString());
+            result.put("libreOffice", snapshot);
+            return result;
+        } catch (Exception e) {
+            long durationMs = System.currentTimeMillis() - startedAt;
+            result.put("ok", Boolean.FALSE);
+            result.put("durationMs", durationMs);
+            result.put("pdfBytes", 0L);
+            result.put("message", "转换自检异常：" + truncateMessage(e.getMessage()));
+            result.put("errorDetail", truncateMessage(e.getMessage()));
+            result.put("libreOffice", getHealthSnapshot());
+            return result;
+        } finally {
+            deleteTemporaryDirectory(tempDir);
+            SELF_TEST_RUNNING.set(false);
+        }
+    }
+
+    static byte[] buildMinimalSelfTestDocx() throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+            writeZipEntry(zip, "[Content_Types].xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                            + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                            + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                            + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                            + "<Override PartName=\"/word/document.xml\" "
+                            + "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+                            + "</Types>");
+            writeZipEntry(zip, "_rels/.rels",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                            + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                            + "<Relationship Id=\"rId1\" "
+                            + "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" "
+                            + "Target=\"word/document.xml\"/>"
+                            + "</Relationships>");
+            writeZipEntry(zip, "word/document.xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                            + "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+                            + "<w:body><w:p><w:r><w:t>LibreOffice Self-Test</w:t></w:r></w:p></w:body>"
+                            + "</w:document>");
+        }
+        return out.toByteArray();
+    }
+
+    private static void writeZipEntry(ZipOutputStream zip, String name, String xml) throws java.io.IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(xml.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
+    }
+
+    static boolean isValidPdfHeader(File pdfFile) {
+        if (pdfFile == null || !pdfFile.isFile() || pdfFile.length() < 5L) {
+            return false;
+        }
+        byte[] header = new byte[5];
+        try (FileInputStream fis = new FileInputStream(pdfFile)) {
+            int read = fis.read(header);
+            return read == 5 && "%PDF-".equals(new String(header, StandardCharsets.US_ASCII));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static boolean cleanupAndRestart(String reason) {
@@ -1193,6 +1467,15 @@ public class FileConversionUtils {
         return path == null ? null : unconvertibleFiles.get(path);
     }
 
+    /** 解除管理员确认可重试文件的内存隔离标记（例如环境故障导致的误判恢复）。 */
+    public static void clearUnconvertibleMark(String path) {
+        if (path == null || path.isEmpty()) {
+            return;
+        }
+        unconvertibleFiles.remove(path);
+        poisonFileHits.remove(path);
+    }
+
     static Map<String, String> getUnconvertibleSnapshot() {
         return new LinkedHashMap<>(unconvertibleFiles);
     }
@@ -1259,8 +1542,8 @@ public class FileConversionUtils {
             if (minAgeMs > 0 && age < minAgeMs) {
                 continue;
             }
-            // 只有长时间卡住的文件才是崩溃诱因，短时在途属于正常排队
-            if (poisonMinAgeMs > 0 && age >= poisonMinAgeMs && slot.filePath != null) {
+            // 只有长时间卡住且非环境故障时才将源文件登记为毒文件；短时在途或进程探测异常属于外因，不得误拉黑。
+            if (shouldRegisterPoisonOnInterrupt(age, poisonMinAgeMs, slot.filePath, lastProcessProbeError)) {
                 registerPoisonFileHit(slot.filePath);
             }
             log.warn("【LibreOffice服务】中断卡死的转换线程 线程={} 已运行={}ms 世代={} 文件={}",
@@ -1269,6 +1552,14 @@ public class FileConversionUtils {
             interrupted++;
         }
         return interrupted;
+    }
+
+    static boolean shouldRegisterPoisonOnInterrupt(long ageMs, long poisonMinAgeMs,
+                                                 String filePath, String probeError) {
+        return poisonMinAgeMs > 0
+                && ageMs >= poisonMinAgeMs
+                && filePath != null
+                && (probeError == null || probeError.isEmpty());
     }
 
     /** 在途转换槽位：记录开始时间、所属世代与源文件路径 */
@@ -1292,20 +1583,44 @@ public class FileConversionUtils {
             processBuilder.redirectErrorStream(true);
             Process process = processBuilder.start();
             int count = 0;
+            StringBuilder outputPreview = new StringBuilder();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), Charset.defaultCharset()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
+                    if (outputPreview.length() < 160) {
+                        if (outputPreview.length() > 0) outputPreview.append(" | ");
+                        outputPreview.append(line.trim());
+                    }
                     if (isWindows() ? line.toLowerCase(Locale.ROOT).startsWith(processName.toLowerCase(Locale.ROOT))
                             : line.trim().equals(processName)) {
                         count++;
                     }
                 }
             }
-            process.waitFor();
+            int exitCode = process.waitFor();
+            if (exitCode != 0) {
+                recordProcessProbeFailure(processName, "命令退出码=" + exitCode + " 输出=" + outputPreview);
+                return -1;
+            }
             return count;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            recordProcessProbeFailure(processName, e.getMessage());
+            return -1;
         } catch (Exception e) {
-            log.debug("【LibreOffice服务】统计 {} 进程失败: {}", processName, e.getMessage());
-            return 0;
+            recordProcessProbeFailure(processName, e.getMessage());
+            return -1;
+        }
+    }
+
+    private static void recordProcessProbeFailure(String processName, String detail) {
+        String message = detail == null || detail.trim().isEmpty() ? "未知进程探测异常" : detail.trim();
+        lastProcessProbeError = truncateMessage(message);
+        long now = System.currentTimeMillis();
+        lastProcessProbeErrorAtMs = now;
+        if (now - lastProbeErrorLogAtMs >= 60_000L) {
+            lastProbeErrorLogAtMs = now;
+            log.warn("【LibreOffice服务】统计 {} 进程失败（可能为 JDK/系统进程启动器异常）: {}", processName, message);
         }
     }
 

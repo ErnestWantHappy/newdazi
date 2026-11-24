@@ -59,6 +59,10 @@
           <el-button size="small" text class="zoom-btn" :disabled="!canZoomIn" title="放大" @click="stepZoom(1)">＋</el-button>
         </div>
 
+        <el-button size="small" :type="textSelecting ? 'primary' : 'default'" :aria-pressed="textSelecting" @click="textSelecting = !textSelecting">{{ textSelecting ? '退出选字' : '选择文字' }}</el-button>
+        <el-button v-if="textSelecting" size="small" @mousedown.prevent @click="copyPageSelection">复制所选</el-button>
+        <el-button size="small" :aria-expanded="textPanelVisible" @click="toggleTextPanel">提取本页文字</el-button>
+
         <el-button
           v-if="!isStudentView"
           size="small"
@@ -106,6 +110,14 @@
     <div v-if="failedPages.size >= FAIL_BANNER_LIMIT" class="page-fail-banner">
       <span>{{ failedPageText }}加载失败，可能是教材图片服务暂时不可用；单页可点击重试。</span>
       <el-button size="small" @click="retryFailedPages">重试失败页</el-button>
+    </div>
+
+    <div v-if="textSelecting && !loading && !errorText" class="text-mode-hint" role="status">
+      <span v-if="!pageText || pageText.loading">正在准备第 {{ currentPage }} 页文字…</span>
+      <span v-else-if="pageText?.error">{{ pageText.error }}</span>
+      <span v-else-if="pageText?.data && !pageText.data.text">第 {{ currentPage }} 页没有识别到可复制的文字。</span>
+      <span v-else>拖动选择第 {{ currentPage }} 页的文字，按 Ctrl+C 或点“复制所选”。{{ pageText?.data?.method === 'OCR' ? '识别文字请核对原文。' : '' }}</span>
+      <el-button v-if="pageText?.error" size="small" text @click="retryPageText">重试</el-button>
     </div>
 
     <div v-if="loading" class="reader-loading">正在加载教材…</div>
@@ -174,21 +186,25 @@
             :data-page-no="page.pageNo"
             :class="{ 'is-outside': isOutsideSection(page.pageNo) }"
           >
-            <LazyPageImage
-              :book-id="bookId"
-              :page-no="page.pageNo"
-              :width="page.width"
-              :height="page.height"
-              :alt="`第 ${page.pageNo} 页`"
-              :retry-token="retryTick"
-              @page-failed="markPageFailed"
-              @page-loaded="markPageLoaded"
-            />
+            <div class="page-surface">
+              <LazyPageImage
+                :book-id="bookId"
+                :page-no="page.pageNo"
+                :width="page.width"
+                :height="page.height"
+                :alt="`第 ${page.pageNo} 页`"
+                :retry-token="retryTick"
+                @page-failed="markPageFailed"
+                @page-loaded="markPageLoaded"
+              />
+              <PageTextLayer v-if="textSelecting && textEntries.get(page.pageNo)?.data && Math.abs(page.pageNo - currentPage) <= 1 && !failedPages.has(page.pageNo)" :data="textEntries.get(page.pageNo).data" />
+            </div>
             <div class="page-label">{{ pageLabel(page) }}</div>
           </div>
         </div>
       </main>
-      <template v-if="!isStudentView && casePanelVisible && caseCounts[selectedKey]">
+      <PageTextPanel v-if="textPanelVisible" :page-no="currentPage" :entry="pageText" @close="textPanelVisible = false" @retry="retryPageText" />
+      <template v-if="!isStudentView && casePanelVisible && caseCounts[selectedKey] && !textPanelVisible">
         <div
           class="case-resizer"
           role="separator"
@@ -241,6 +257,10 @@ import {
   downloadTextbookSectionPdf
 } from '@/api/business/textbook'
 import LazyPageImage from './components/LazyPageImage.vue'
+import PageTextLayer from './components/PageTextLayer.vue'
+import PageTextPanel from './components/PageTextPanel.vue'
+import { usePageText } from './components/usePageText'
+import { copyToClipboard } from '@/utils/clipboard'
 
 const route = useRoute()
 const router = useRouter()
@@ -359,6 +379,32 @@ watch([bookId, isStudentView], loadBookCompilation, { immediate: true })
 
 const jumpPage = ref(1)
 const currentPage = ref(1)
+const { selecting: textSelecting, panelVisible: textPanelVisible, entries: textEntries, current: pageText, retry: retryPageText } = usePageText(bookId, currentPage)
+
+function toggleTextPanel() {
+  textPanelVisible.value = !textPanelVisible.value
+  if (textPanelVisible.value && window.innerWidth < 900) tocVisible.value = false
+}
+
+// 选区锚点可能是文本节点，也可能是元素节点；两种都要能回溯到本页文字层。
+function closestTextLayer(node) {
+  const element = node?.nodeType === 3 ? node.parentElement : node
+  return element?.closest?.('.page-text-layer') || null
+}
+
+async function copyPageSelection() {
+  const selection = window.getSelection()
+  const layer = closestTextLayer(selection?.anchorNode)
+  const endLayer = closestTextLayer(selection?.focusNode)
+  const text = selection?.toString() || ''
+  if (!text.trim() || !layer || !endLayer || !scrollEl.value?.contains(layer) || !scrollEl.value?.contains(endLayer)) {
+    ElMessage.info('请先在教材页面上拖动选择要复制的文字')
+    return
+  }
+  const ok = await copyToClipboard(text)
+  if (ok) ElMessage.success('所选文字已复制')
+  else ElMessage.warning('复制未成功，请按 Ctrl+C 复制所选文字')
+}
 
 const totalPages = computed(() => book.value?.totalPages || pages.value.length || 0)
 const sectionWord = computed(() => Number(book.value?.grade) > 9 ? '本节' : '本课')
@@ -779,6 +825,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.page-surface { position: relative; }
+.text-mode-hint { display: flex; align-items: center; gap: 8px; padding: 7px 14px; background: #ecf5ff; color: #245e99; font-size: 13px; line-height: 1.6; }
 .case-legend { padding: 4px 12px 10px; color: #606266; font-size: 12px; }
 .case-badge { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; padding: 5px; border: 0; border-radius: 4px; background: #ecf5ff; color: #1676c9; cursor: pointer; }
 .toc-item .toc-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

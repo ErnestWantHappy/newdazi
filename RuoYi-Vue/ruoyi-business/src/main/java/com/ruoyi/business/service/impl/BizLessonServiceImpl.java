@@ -203,7 +203,7 @@ public class BizLessonServiceImpl implements IBizLessonService
     @Transactional
     public int deleteBizLessonByLessonIds(Long[] lessonIds)
     {
-        // 普通删除统一清理成绩与作品，权限仍由课程归属校验兜底。
+        // 2026-09-10 用户确认：普通删除即连同成绩与作品清理，复用 remove 权限；不可恢复后果由前端确认框说明。
         return purgeBizLessonByLessonIds(lessonIds);
     }
 
@@ -213,6 +213,7 @@ public class BizLessonServiceImpl implements IBizLessonService
     {
         return purgeBizLessonByLessonIds(new Long[] { lessonId });
     }
+
     /**
      * 彻底清除课程：连成绩、作品、附件一起物理删除，不可恢复。
      * 用户已确认彻底清除语义；仍保留跨校/归属校验与事务，批量失败整体回滚。
@@ -221,6 +222,14 @@ public class BizLessonServiceImpl implements IBizLessonService
     @Override
     @Transactional
     public int purgeBizLessonByLessonIds(Long[] lessonIds)
+    {
+        return purgeInternal(lessonIds);
+    }
+
+    /**
+     * 普通删除与旧 purge 接口共用的清理实现：先逐课校验归属，再按依赖顺序删行，提交后收尾文件。
+     */
+    private int purgeInternal(Long[] lessonIds)
     {
         LinkedHashSet<Long> existingLessonIds = new LinkedHashSet<>();
         if (lessonIds != null)
@@ -298,11 +307,21 @@ public class BizLessonServiceImpl implements IBizLessonService
         purgeMapper.deleteGradingDeadlinesMainByLessons(ids);
         purgeMapper.deleteRubricsByLessons(ids);
         purgeMapper.deleteReferenceAnswersByLessons(ids);
+        // AI 事件与采用审计按 job_id 关联，没有 lesson_id，必须赶在任务表删除前清理。
+        purgeMapper.deleteAiEventsByLessons(ids);
+        purgeMapper.deleteAiApplyAuditsByLessons(ids);
         purgeMapper.deleteAiJobsByLessons(ids);
         purgeMapper.deleteScoreAdjustmentsByLessons(ids);
+        // 推进历史的 lesson_id 与 next_lesson_id 都必须非空，被删课程两端的记录都只能删行，不能置空。
         purgeMapper.deleteAssignmentHistoryRowsByLessons(ids);
-        purgeMapper.clearAssignmentNextPointersByLessons(ids);
+        purgeMapper.deleteAssignmentHistoryRowsByNextLessonIds(ids);
+        // 分组快照的组与成员子表按 snapshot_id 关联，父表删除前必须先清子表，否则学生永远无法彻底删除。
+        purgeMapper.deleteGroupSnapshotMembersByLessons(ids);
+        purgeMapper.deleteGroupSnapshotGroupsByLessons(ids);
         purgeMapper.deleteGroupSnapshotsByLessons(ids);
+        // 重做历史保存的是删题前的答案快照，课程没了就没有保留意义。
+        purgeMapper.deleteTheoryRedoHistoryByLessons(ids);
+        purgeMapper.deleteTypingRedoHistoryByLessons(ids);
         purgeMapper.deleteClassScopesByLessons(ids);
         // 3) 沿用既有级联（物联、监管事实、题目引用、指派）
         for (Long lessonId : ids)
@@ -713,10 +732,55 @@ public class BizLessonServiceImpl implements IBizLessonService
         // 先完整归档再移出在线答案表；外层事务保证归档、删关联和重建题目要么全部成功，要么全部回滚。
         studentAnswerArchiveService.archiveRemovedQuestions(lessonId, removedQuestionIds);
 
+        // 旧客户端可能不提交时长；先读旧关联，避免全量重建时静默丢失课程覆盖。
+        Map<Long, Integer> typingOverrides = new HashMap<>();
+        List<BizLessonQuestion> previousRelations = lessonQuestionMapper.selectByLessonId(lessonId);
+        if (previousRelations != null) {
+            for (BizLessonQuestion previous : previousRelations) {
+                if (previous.getTypingDurationOverride() != null) {
+                    typingOverrides.put(previous.getQuestionId(), previous.getTypingDurationOverride());
+                }
+            }
+        }
         lessonQuestionMapper.deleteByLessonId(lessonId);
         if (!CollectionUtils.isEmpty(questions)) {
             for (BizLessonQuestionDetailVo question : questions) {
                 com.ruoyi.business.domain.BizQuestion storedQuestion = bizQuestionMapper.selectBizQuestionByQuestionId(question.getQuestionId());
+                // 题型以题库为准，时长只写课程关联；本人题和共享题采用相同隔离规则。
+                // 题目行缺失的历史课程保持原保存行为，不因新增时长覆盖而阻断整课保存。
+                if (storedQuestion != null && "typing".equals(storedQuestion.getQuestionType())) {
+                    Integer duration = question.getTypingDuration();
+                    if (duration != null && (duration < 1 || duration > 30)) {
+                        throw new ServiceException("课程打字时长必须为1至30分钟");
+                    }
+                    Integer previousOverride = typingOverrides.get(question.getQuestionId());
+                    Integer override;
+                    Integer effectiveDuration;
+                    if (duration == null) {
+                        // 旧客户端未提交时长：保留原课程覆盖，避免静默丢失。
+                        override = previousOverride;
+                        effectiveDuration = previousOverride != null
+                                ? previousOverride : storedQuestion.getTypingDuration();
+                    } else if (duration.equals(storedQuestion.getTypingDuration())) {
+                        // 与题库一致时不落覆盖，保持“改原题会同步到未单独调整的课程”的既有行为。
+                        override = null;
+                        effectiveDuration = duration;
+                    } else if (previousOverride != null && previousOverride.equals(duration)) {
+                        override = previousOverride;
+                        effectiveDuration = duration;
+                    } else {
+                        override = duration;
+                        effectiveDuration = duration;
+                    }
+                    if (override == null) {
+                        typingOverrides.remove(question.getQuestionId());
+                    } else {
+                        typingOverrides.put(question.getQuestionId(), override);
+                    }
+                    question.setTypingDuration(effectiveDuration);
+                } else {
+                    typingOverrides.remove(question.getQuestionId());
+                }
                 if ("DATA_LAB".equalsIgnoreCase(question.getPracticalMode())
                         || (storedQuestion != null && "DATA_LAB".equalsIgnoreCase(storedQuestion.getPracticalMode()))) {
                     throw new ServiceException("数据分析实验题请通过 Python 练习题单发布，暂不支持加入课程");
@@ -734,29 +798,10 @@ public class BizLessonServiceImpl implements IBizLessonService
                 item.setQuestionId(q.getQuestionId());
                 item.setQuestionScore(q.getQuestionScore());
                 item.setOrderNum(q.getOrderNum());
+                item.setTypingDurationOverride(typingOverrides.get(q.getQuestionId()));
                 return item;
             }).collect(Collectors.toList());
             lessonQuestionMapper.batchInsert(questionToInsert);
-            
-            // 同步更新打字题的自定义时长到 biz_question 表。
-            // 课程可能是其他教师共享的，不能直接改题目：只有管理员或题目创建者才同步；
-            // 其他教师的题只允许“提交值与库中一致”（设计器总会带上时长），真正改时长时中断整课保存，避免静默丢改动。
-            for (BizLessonQuestionDetailVo q : questions) {
-                if ("typing".equals(q.getQuestionType()) && q.getTypingDuration() != null) {
-                    com.ruoyi.business.domain.BizQuestion existingQ = bizQuestionMapper.selectBizQuestionByQuestionId(q.getQuestionId());
-                    if (existingQ != null && !SecurityUtils.isAdmin(userId)
-                            && !userId.equals(existingQ.getCreatorId())) {
-                        if (q.getTypingDuration().equals(existingQ.getTypingDuration())) {
-                            continue;
-                        }
-                        throw new ServiceException("课程包含其他教师创建的打字题，不能修改其打字时长；请先复制为自己的题目再调整");
-                    }
-                    com.ruoyi.business.domain.BizQuestion updateQ = new com.ruoyi.business.domain.BizQuestion();
-                    updateQ.setQuestionId(q.getQuestionId());
-                    updateQ.setTypingDuration(q.getTypingDuration());
-                    bizQuestionMapper.updateBizQuestion(updateQ);
-                }
-            }
         }
         practicalRubricSnapshotService.snapshotLesson(lessonId, questions, userId);
         flowchartService.snapshotLesson(lessonId, questions);
@@ -800,6 +845,7 @@ public class BizLessonServiceImpl implements IBizLessonService
                 assignment.setAssignTime(new Date());
                 BizLessonAssignment previous = previousByClass.get(pureClassCode);
                 applyInitialGatePolicy(assignment, previous, lessonDetailVo);
+                carryOverReadyTime(assignment, previous);
                 assignments.add(assignment);
             }
             if (!assignments.isEmpty()) {
@@ -830,6 +876,17 @@ public class BizLessonServiceImpl implements IBizLessonService
         }
         assignment.setTheoryOpen(Boolean.TRUE.equals(detailVo.getInitialTheoryOpen()) ? 1 : 0);
         assignment.setPracticalOpen(Boolean.TRUE.equals(detailVo.getInitialPracticalOpen()) ? 1 : 0);
+    }
+
+    /**
+     * 自动推进的等待起点挂在指派行上；课程保存会删行重建，不带走它教师每保存一次，已达阈值的班级就要重新等一个完整窗口。
+     */
+    private void carryOverReadyTime(BizLessonAssignment assignment, BizLessonAssignment previous)
+    {
+        if (previous != null)
+        {
+            assignment.setAutoAdvanceReadyTime(previous.getAutoAdvanceReadyTime());
+        }
     }
 
     /**

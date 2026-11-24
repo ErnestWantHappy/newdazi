@@ -24,7 +24,8 @@ class BugReviewRegressionTest {
         student.setEntryYear("2026"); student.setClassCode("1");
         BizLessonAssignment assignment = new BizLessonAssignment();
         assignment.setLessonId(9L); assignment.setPracticalOpen(0);
-        when(mapper.selectBizLessonAssignmentList(any())).thenReturn(Collections.singletonList(assignment));
+        // 当前课判定已改为带排序与归档过滤的 selectCurrentAssignment，与 validateSubmissionAccess 同源。
+        when(mapper.selectCurrentAssignment("2026", "1", 3L)).thenReturn(assignment);
         assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(controller, "assertPracticalOpen", student, 3L, 9L, 10L));
         when(states.isReturned(7L, 9L, 10L)).thenReturn(true);
         assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(controller, "assertPracticalOpen", student, 3L, 9L, 10L));

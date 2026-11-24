@@ -35,8 +35,63 @@ class PythonPracticeEditTest {
         verify(mapper).insertPlanQuestion(argThat(row -> Integer.valueOf(8).equals(row.get("sortNo")) && Long.valueOf(80).equals(row.get("snapshotId"))));
         verify(mapper, never()).insertSnapshot(anyMap());
         verify(mapper, never()).insertSnapshotCase(anyMap());
+        verify(mapper).updateSnapshot(argThat(row -> Long.valueOf(80).equals(row.get("snapshotId"))));
+        verify(mapper, times(2)).upsertSnapshotCase(argThat(row -> Long.valueOf(80).equals(row.get("snapshotId"))));
+        verify(mapper).deleteExcessSnapshotCases(80L, 2);
         when(mapper.countPlanQuestionBySort(2L, 3)).thenReturn(1);
         assertEquals(Integer.valueOf(8), ReflectionTestUtils.invokeMethod(service, "resolveSortNo", 2L, 3));
+    }
+
+    @Test
+    void syncQuestionSnapshotsRefreshesAllLinkedPlanSnapshotsInPlace() {
+        PythonPracticeMapper mapper = mock(PythonPracticeMapper.class);
+        BizQuestionMapper questions = mock(BizQuestionMapper.class);
+        ProgrammingJudgeMapper judge = mock(ProgrammingJudgeMapper.class);
+        PythonPracticeService service = new PythonPracticeService();
+        ReflectionTestUtils.setField(service, "mapper", mapper);
+        ReflectionTestUtils.setField(service, "questionMapper", questions);
+        ReflectionTestUtils.setField(service, "judgeMapper", judge);
+
+        BizQuestion question = new BizQuestion();
+        question.setQuestionId(99L);
+        question.setQuestionType("practical");
+        question.setPracticalMode("PYTHON");
+        question.setQuestionContent("更新后的题目描述");
+        question.setDifficulty("MEDIUM");
+        when(questions.selectBizQuestionByQuestionId(99L)).thenReturn(question);
+
+        ProgrammingQuestionConfig config = new ProgrammingQuestionConfig();
+        config.setTitle("更新后的新标题");
+        config.setKnowledgePoints("循环结构");
+        config.setNoInput("0");
+        config.setInputDescription("一行一个整数");
+        config.setOutputDescription("输出平方");
+        config.setTimeLimitSeconds(2.0);
+        config.setMemoryLimitKb(131072);
+        config.setUpdateBy("teacher1");
+        when(judge.selectConfig(99L)).thenReturn(config);
+
+        ProgrammingTestCase c1 = new ProgrammingTestCase();
+        c1.setCaseName("公开点1"); c1.setInputText("3"); c1.setExpectedOutput("9"); c1.setIsPublic("1"); c1.setScoreWeight(50D);
+        ProgrammingTestCase c2 = new ProgrammingTestCase();
+        c2.setCaseName("隐藏点1"); c2.setInputText("5"); c2.setExpectedOutput("25"); c2.setIsPublic("0"); c2.setScoreWeight(50D);
+        when(judge.selectTestCases(99L)).thenReturn(Arrays.asList(c1, c2));
+        when(mapper.selectPythonSnapshotIdsByQuestion(99L)).thenReturn(Arrays.asList(101L, 202L));
+
+        int synced = service.syncQuestionSnapshots(99L);
+        assertEquals(2, synced);
+        verify(mapper).updateSnapshot(argThat(row ->
+            Long.valueOf(101L).equals(row.get("snapshotId"))
+            && "更新后的新标题".equals(row.get("questionTitle"))
+            && "更新后的题目描述".equals(row.get("questionContent"))
+        ));
+        verify(mapper).updateSnapshot(argThat(row ->
+            Long.valueOf(202L).equals(row.get("snapshotId"))
+            && "更新后的新标题".equals(row.get("questionTitle"))
+        ));
+        verify(mapper, times(4)).upsertSnapshotCase(anyMap());
+        verify(mapper).deleteExcessSnapshotCases(101L, 2);
+        verify(mapper).deleteExcessSnapshotCases(202L, 2);
     }
 
     @Test

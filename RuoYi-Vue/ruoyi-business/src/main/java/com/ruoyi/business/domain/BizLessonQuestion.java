@@ -34,6 +34,19 @@ public class BizLessonQuestion extends BaseEntity
     @Excel(name = "题目在课程中的排序")
     private Long orderNum;
 
+    /** 本课程打字时长覆盖（分钟）；为空时沿用题库时长。 */
+    private Integer typingDurationOverride;
+
+    public Integer getTypingDurationOverride()
+    {
+        return typingDurationOverride;
+    }
+
+    public void setTypingDurationOverride(Integer typingDurationOverride)
+    {
+        this.typingDurationOverride = typingDurationOverride;
+    }
+
     public void setId(Long id) 
     {
         this.id = id;

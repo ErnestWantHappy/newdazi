@@ -136,6 +136,41 @@ class QuestionWorkbookReaderTest {
             assertEquals("stem",result.rows.get(0).pictures.get(0).slot);
         }
     }
+    @Test void blankStyledImageCellsDoNotCreateEmptyQuestions() throws Exception {
+        // 教师复制模板行或整列刷格式后，图片列会带大量只有样式、没有值的单元格；它们不能被当成“此行有图”。
+        String[] headers={"题目类型","题目内容","选项A","选项B","标准答案","题干图片1","选项A图片"};
+        try(Workbook b=book(false,headers)) {
+            Row real=b.getSheetAt(0).createRow(1);real.setHeightInPoints(160);
+            String[] values={"选择题","观察图片","甲","乙","A"};
+            for(int i=0;i<values.length;i++)real.createCell(i).setCellValue(values[i]);
+            pic(b,1,5,2,6);
+            CellStyle style=b.createCellStyle();style.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            for(int r=2;r<=60;r++) {
+                Row styled=b.getSheetAt(0).createRow(r);
+                styled.createCell(5).setCellStyle(style);
+                styled.createCell(6).setCellStyle(style);
+            }
+            Result result=reader.read(bytes(b));
+            assertEquals(1,result.rows.size());
+            assertEquals(1,result.rows.get(0).pictures.size());
+            assertTrue(result.globalIssues.isEmpty());
+        }
+    }
+    @Test void fullWidthDigitImageHeaderIsRecognized() throws Exception {
+        // WPS/Excel 复制粘贴表头时可能出现全角数字，表头匹配前要归一化，否则图片会被静默当成装饰图。
+        String[] headers={"题目类型","题目内容","选项A","选项B","标准答案","题干图片１"};
+        try(Workbook b=book(false,headers)) {
+            Row row=b.getSheetAt(0).createRow(1);row.setHeightInPoints(160);
+            String[] values={"选择题","观察图片","甲","乙","A"};
+            for(int i=0;i<values.length;i++)row.createCell(i).setCellValue(values[i]);
+            pic(b,1,5,2,6);
+            Result result=reader.read(bytes(b));
+            assertEquals(1,result.rows.size());
+            assertEquals(1,result.rows.get(0).pictures.size());
+            assertEquals("stem",result.rows.get(0).pictures.get(0).slot);
+            assertTrue(result.globalIssues.isEmpty());
+        }
+    }
     @Test void dedicatedImageColumnCrossingQuestionRowNeedsReview() throws Exception {
         String[] headers={"题目类型","题目内容","选项A","选项B","标准答案","题干图片1"};
         try(Workbook b=book(false,headers)) {

@@ -1,5 +1,21 @@
 # 部署与回滚约定
 
+## 2026-11-23 正式 1.30.107（Excel 批改预览适应页宽，仅后端）
+
+130 的后端 JAR 位于 `releases/20261123_excel_preview_fit_v1`，前端沿用 1.30.106。发布入口 `scripts/deploy/deploy_excel_preview_130.py`，产品更新 185/PUBLISHED。已定向重算四年级 1 班两份旧 Excel 预览。应用回退恢复旧 JAR 并撤下更新公告，无需整库回灌。备份、命令与验收证据见[发布日志](../../contexts/RELEASE_LOG.md)。
+
+## 2026-11-23 正式1.30.106（Python 刷题判题悬浮提示与题单实时同步，前后端）
+
+130 前后端切至 `releases/20261123_python_practice_ux_sync_v1`：JAR `caa8a91e6cbce1cd1e164653a3d60f7eebdfff0f5fa21ea5afa736a7811507c2`（108,372,545B）；首页 `4ae9e8639672338ef69e3da870ee15f5b15e472b4cd616e7787f2cbd724e2fec`，`frontend.tar.gz` 43,435,627B / SHA-256 `0c21175c…`，832 文件；MainPID `3600316`、NRestarts 0、active/running。产品更新 **184 / 1.30.106 / PUBLISHED**，真实教师 `19157727791` 接口可见。无 DDL 变更，仅执行 `sql/platform_update_1_30_106_20261123.sql`。备份 `/data/backups/xueyeceping/20261123_090932_20261123_python_practice_ux_sync_v1/`，整库 60,455,269B / SHA-256 `ab9dd24ede5fd187546bda9f5c662b72d2ea46ce293164ad1701aca1d2db8ada`。回退：`python scripts/deploy/deploy_python_practice_ux_sync_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261123_090932_20261123_python_practice_ux_sync_v1`。
+
+## 2026-11-16 正式1.30.100（Python验题错误提示，仅前端热替换）
+
+前端切至 `releases/20261116_python_validation_hint_v1/frontend`，首页SHA-256 `ecf709ba03627a62c4532b837f2afceeada1371e7aada59b38e94904552684d3`；后端仍为 `releases/20261113_flowchart_submit_fix_v1/ruoyi-admin.jar`，SHA `e5abdc7b…`、MainPID3396873、NRestarts0。只平滑reload Nginx，旧静态资源合并保留。前端制品825文件/43,392,940B，SHA `4f7ed001aa872e080a50b9acf35235be237b9bd9cc1d3b3457f4cbbf82b654af`。
+
+入口 `scripts/deploy/deploy_python_validation_hint_130.py`，复用1.30.99制品/备份/基线与SQL登记，覆盖stage/switch/health/rollback以禁止上传、切换或重启后端；3项专项通过。流程package→inspect→check→deploy；用户明确要求热替换，近5分钟308次提交，使用 `--allow-activity`，其余门禁保持。仅执行 `sql/platform_update_1_30_100_20261116.sql`，更新178/PUBLISHED真实教师可见。无DDL、新配置、业务题目修改；72项前端回归与构建通过，线上首页/改动脚本匹配及真实教师题库查询通过；09:53–09:57后端ERROR与Nginx5xx均0。
+
+备份 `/data/backups/xueyeceping/20261116_095359_20261116_python_validation_hint_v1/`，整库56,481,540B、SHA-256 `c11822c0105d731e1af9f7b091e6ef90f88bf5ee5adc8c66d488a2a2bb4f9e4d`，含旧unit/nginx/env/JAR/index及归属清单。回退：`python scripts/deploy/deploy_python_validation_hint_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261116_095359_20261116_python_validation_hint_v1`；仅切回1.30.99前端、更新178转DRAFT，不重启后端、不回灌数据库。证据 `output/release-20261116-python-validation-hint-130/`；未在正式环境创建错误题验证完整保存链。
+
 ## 2026-11-13 正式1.30.98（扩展服务监控 129 硬件探针稳定性修复，前后端）
 
 130 前后端切至 `releases/20261113_extension_monitor_v1`：JAR `e5abdc7b946994a01aee6e52436941057ab6132d0bc0b162cb22e4aa5f59cef6`（108,323,266B）；首页 `4547eb60013fd513deed87de47495b51cbc84c0bde38da802292b895c0db74c0`，`frontend.tar.gz` 43,392,819B / SHA-256 `cad5003d…`，825 文件；MainPID `3321939`、NRestarts 0、active/running。产品更新 **176 / 1.30.98 / PUBLISHED**，真实教师 681108 可见。

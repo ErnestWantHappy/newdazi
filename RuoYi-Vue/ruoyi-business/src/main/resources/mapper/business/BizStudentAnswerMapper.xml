@@ -834,6 +834,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
            AND current_lq.question_id = a.question_id
         INNER JOIN biz_question q ON q.question_id = a.question_id
         WHERE q.question_type = 'practical'
+          AND a.practical_version_id IS NULL
           AND a.student_answer IS NOT NULL
           AND a.student_answer != ''
           AND (LOWER(a.student_answer) LIKE '%.docx' OR LOWER(a.student_answer) LIKE '%.doc')
@@ -859,6 +860,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         INNER JOIN biz_student s ON s.student_id = a.student_id
         INNER JOIN sys_user u ON u.user_id = s.user_id
         WHERE q.question_type = 'practical'
+          AND a.practical_version_id IS NULL
           AND a.lesson_id = #{lessonId}
           AND a.question_id = #{questionId}
           AND s.class_code = #{classCode}

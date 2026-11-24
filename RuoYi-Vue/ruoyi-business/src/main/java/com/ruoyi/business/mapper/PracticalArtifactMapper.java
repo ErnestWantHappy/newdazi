@@ -83,6 +83,11 @@ public interface PracticalArtifactMapper
     int resetAttachmentNormalization(@Param("attachmentId") Long attachmentId,
                                      @Param("retryTime") Date retryTime);
 
+    int rollbackAttachmentRetryCount(@Param("attachmentId") Long attachmentId);
+
+    int resetAttachmentForManualRetry(@Param("attachmentId") Long attachmentId,
+                                       @Param("retryTime") Date retryTime);
+
     List<PracticalQuestionMaterial> selectMaterialsByQuestion(@Param("questionId") Long questionId);
 
     int deleteMaterialsByQuestion(@Param("questionId") Long questionId);

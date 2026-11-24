@@ -6,6 +6,7 @@ import vm from 'node:vm'
 const page = fs.readFileSync(new URL('../pythonPractice.vue', import.meta.url), 'utf8')
 const functions = page.slice(page.indexOf('async function saveDraft('), page.indexOf('async function goRelative('))
 const selectFunction = page.slice(page.indexOf('async function selectQuestion('), page.indexOf('function onDataLabSubmitted('))
+const popupFunctions = page.slice(page.indexOf('function buildJudgePopupModel('), page.indexOf('function showHistoryResult('))
 const deferred = () => {
   let resolve
   const promise = new Promise(done => { resolve = done })
@@ -115,4 +116,51 @@ test('切题前草稿保存失败时退出加载态并留在原题', async () =>
   assert.equal(ctx.questionLoading.value, false)
   assert.equal(ctx.activeKey.value, 'PLAN-1-1')
   assert.equal(ctx.current.value.question_id, 1)
+})
+
+test('判题完成时按通过/部分通过/错误生成悬浮弹窗并自动消失', () => {
+  const timers = []
+  const popupCtx = {
+    judgePopup: ref(null),
+    judgePopupPaused: ref(false),
+    goRelative: async () => {},
+    Date: { now: () => 1000 },
+    setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length },
+    clearTimeout: () => {}
+  }
+  vm.createContext(popupCtx)
+  vm.runInContext('let judgePopupTimer = null; let judgePopupRemainingMs = 0; let judgePopupStartedAt = 0; let lastNotifiedSubmissionKey = "";\n' + popupFunctions, popupCtx)
+
+  popupCtx.showJudgePopup({
+    submission_id: 101,
+    submit_type: 'SUBMIT',
+    status_code: 'ACCEPTED',
+    score: 100,
+    passed_case_count: 4,
+    total_case_count: 4
+  })
+  assert.equal(popupCtx.judgePopup.value.tone, 'success')
+  assert.equal(popupCtx.judgePopup.value.title, '恭喜通过本题！')
+  assert.equal(popupCtx.judgePopup.value.badge, '100 分')
+  assert.equal(popupCtx.judgePopup.value.showNext, true)
+  assert.equal(timers[0].delay, 3600)
+
+  // 自动消失定时器触发后清空弹窗
+  timers[0].fn()
+  assert.equal(popupCtx.judgePopup.value, null)
+
+  // 错误状态弹窗
+  popupCtx.showJudgePopup({
+    submission_id: 102,
+    submit_type: 'SUBMIT',
+    status_code: 'WRONG_ANSWER',
+    score: 0,
+    passed_case_count: 0,
+    total_case_count: 4,
+    caseResults: [{ status_code: 'WRONG_ANSWER', error_summary: '第1行输出不一致' }]
+  })
+  assert.equal(popupCtx.judgePopup.value.tone, 'error')
+  assert.equal(popupCtx.judgePopup.value.title, '答案错误，未通过')
+  assert.equal(popupCtx.judgePopup.value.detail, '原因：第1行输出不一致')
+  assert.equal(timers[1].delay, 4600)
 })

@@ -305,6 +305,7 @@
                     controls-position="right"
                     style="width: 100px; margin-right: 4px;"
                   /> 分钟
+                  <span class="typing-course-hint">仅本课程生效</span>
                   <span style="margin-left: 8px; color: #909399; font-size: 11px;">
                     {{ getTypingDurationHint(scope.row) }}
                   </span>
@@ -459,6 +460,11 @@
                <template #default="scope">
                  <span v-if="scope.row.questionType === 'practical'">{{ practicalModeLabel(scope.row.practicalMode) }}</span>
                  <span v-else>-</span>
+               </template>
+             </el-table-column>
+             <el-table-column label="年级/学期/课次" align="center" width="170">
+               <template #default="scope">
+                 <span class="question-curriculum">{{ curriculumLabel(scope.row) }}</span>
                </template>
              </el-table-column>
              <el-table-column label="出题人" align="center" width="120" show-overflow-tooltip>
@@ -1150,6 +1156,19 @@ function getTypingDurationHint(row) {
   }
 }
 
+// 选题列表直接显示题目归属，教师不必逐个打开详情确认年级、学期和课次。
+function curriculumLabel(row) {
+  if (!row) return '-';
+  const grade = (biz_grade.value || []).find(item => String(item.value) === String(row.grade));
+  const semester = (biz_semester.value || []).find(item => String(item.value) === String(row.semester));
+  const lessonNum = Number(row.lessonNum);
+  return [
+    grade ? grade.label : (row.grade != null && row.grade !== '' ? `${row.grade}年级` : '年级未设置'),
+    semester ? semester.label : (row.semester != null && row.semester !== '' ? '学期未设置' : '学期未设置'),
+    lessonNum > 0 ? `第${lessonNum}课` : '课次未设置'
+  ].join(' · ');
+}
+
 function stripHtml(html) {
   if (!html) return "";
   let tmp = document.createElement("DIV");
@@ -1450,6 +1469,18 @@ onMounted(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.typing-course-hint {
+  margin-left: 8px;
+  color: #409eff;
+  font-size: 12px;
+}
+.question-curriculum {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
 }
 .typing-info {
   margin-top: 8px;

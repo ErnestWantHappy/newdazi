@@ -23,25 +23,67 @@
  <update id="rename">UPDATE biz_extension_class SET class_name=#{className},remark=#{remark},update_time=NOW() WHERE extension_class_id=#{extensionClassId}</update>
  <update id="archive">UPDATE biz_extension_class SET status='ARCHIVED',update_time=NOW() WHERE extension_class_id=#{id}</update>
  <delete id="clearMembers">DELETE FROM biz_extension_class_member WHERE extension_class_id=#{id}</delete>
- <sql id="studentColumns">s.student_id,s.student_no,s.entry_year,s.class_code,u.user_id,u.nick_name student_name,u.dept_id</sql>
- <select id="members" resultType="map">SELECT <include refid="studentColumns"/>,m.join_time FROM biz_extension_class_member m JOIN biz_student s ON s.student_id=m.student_id JOIN sys_user u ON u.user_id=s.user_id WHERE m.extension_class_id=#{id} AND u.status='0' AND u.del_flag='0' ORDER BY s.entry_year,s.class_code,s.student_no</select>
- <!-- 学校类型随行返回，服务层不再逐行查 sys_dept；多取一行用于判断结果是否被截断。 -->
+ <!-- 成员/候选/锁定学生共用基础列；账号 u.user_name 跨班唯一，教师可直接告知学生登录账号。 -->
+ <sql id="studentColumns">s.student_id,s.student_no,s.entry_year,s.class_code,u.user_id,u.user_name,u.nick_name,u.dept_id</sql>
+ <!-- 拓展班内显示名只覆盖本班展示，不回写 sys_user.nick_name。 -->
+ <select id="members" resultType="map">SELECT <include refid="studentColumns"/>,COALESCE(m.display_name,u.nick_name) student_name,m.display_name,m.seat_no,u.nick_name original_name,m.join_time FROM biz_extension_class_member m JOIN biz_student s ON s.student_id=m.student_id JOIN sys_user u ON u.user_id=s.user_id WHERE m.extension_class_id=#{id} AND u.status='0' AND u.del_flag='0' ORDER BY m.seat_no IS NULL,m.seat_no,s.entry_year,s.class_code,s.student_no</select>
+ <!-- 学段与在读筛选必须先于 LIMIT：只接受当前学年仍在读的入学年份集合，避免先截断再过滤导致“结果很少/为空”。 -->
  <select id="candidates" resultType="map">
-  SELECT <include refid="studentColumns"/>,d.school_type,e.extension_class_id,e.class_name extension_class_name
+  SELECT <include refid="studentColumns"/>,u.nick_name student_name,d.school_type,e.extension_class_id,e.class_name extension_class_name
   FROM biz_student s JOIN sys_user u ON u.user_id=s.user_id
   JOIN sys_dept d ON d.dept_id=u.dept_id
   LEFT JOIN biz_extension_class_member m ON m.student_id=s.student_id
   LEFT JOIN biz_extension_class e ON e.extension_class_id=m.extension_class_id
   WHERE u.dept_id=#{deptId} AND u.status='0' AND u.del_flag='0'
+  AND s.entry_year IN
+  <foreach collection="validEntryYears" item="year" open="(" separator="," close=")">#{year}</foreach>
   AND NOT EXISTS(SELECT 1 FROM biz_extension_class x WHERE x.dept_id=u.dept_id AND x.entry_year=s.entry_year AND x.class_code=s.class_code)
   <if test="keyword != null and keyword != ''">AND (u.nick_name LIKE CONCAT('%',#{keyword},'%') OR s.student_no LIKE CONCAT('%',#{keyword},'%') OR CONCAT(s.entry_year,'级',s.class_code,'班') LIKE CONCAT('%',#{keyword},'%'))</if>
+  <if test="entryYear != null and entryYear != ''">AND s.entry_year=#{entryYear}</if>
+  <if test="classCode != null and classCode != ''">AND s.class_code=#{classCode}</if>
   ORDER BY s.entry_year DESC,s.class_code,s.student_no LIMIT 201
+ </select>
+ <!-- 筛选选项与候选列表使用同一口径：本校在读、当前学段、排除历史拓展载体。 -->
+ <select id="enrolledClasses" resultType="map">
+  SELECT s.entry_year,s.class_code
+  FROM biz_student s JOIN sys_user u ON u.user_id=s.user_id
+  WHERE u.dept_id=#{deptId} AND u.status='0' AND u.del_flag='0'
+  AND s.entry_year IN
+  <foreach collection="validEntryYears" item="year" open="(" separator="," close=")">#{year}</foreach>
+  AND s.class_code IS NOT NULL AND s.class_code!=''
+  AND NOT EXISTS(SELECT 1 FROM biz_extension_class x WHERE x.dept_id=u.dept_id AND x.entry_year=s.entry_year AND x.class_code=s.class_code)
+  GROUP BY s.entry_year,s.class_code
+  ORDER BY s.entry_year DESC,s.class_code
+ </select>
+ <!-- 导入候选只按本校+入学年份+班级取数；姓名归一化在服务层完成，兼容昵称带序号前缀的学校。 -->
+ <select id="matchStudents" resultType="map">
+  SELECT s.student_id,s.student_no,s.entry_year,s.class_code,u.user_id,u.nick_name student_name,u.dept_id,u.status,u.del_flag
+  FROM biz_student s JOIN sys_user u ON u.user_id=s.user_id
+  WHERE u.dept_id=#{deptId}
+  AND s.entry_year IN
+  <foreach collection="entryYears" item="year" open="(" separator="," close=")">#{year}</foreach>
+  AND s.class_code IN
+  <foreach collection="classCodes" item="code" open="(" separator="," close=")">#{code}</foreach>
+ </select>
+ <!-- 成员唯一索引跨班级；用原始归属而不是只查活跃班，才能在导入报告中准确说明“已在其他拓展班”。 -->
+ <select id="memberships" resultType="map">
+  SELECT m.student_id,m.extension_class_id,e.class_name,e.status
+  FROM biz_extension_class_member m
+  LEFT JOIN biz_extension_class e ON e.extension_class_id=m.extension_class_id
+  WHERE m.student_id IN
+  <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">#{studentId}</foreach>
  </select>
  <select id="lockStudent" resultType="map">SELECT <include refid="studentColumns"/>,u.status,u.del_flag FROM biz_student s JOIN sys_user u ON u.user_id=s.user_id WHERE s.student_id=#{studentId} FOR UPDATE</select>
  <select id="membership" resultType="map">SELECT e.* FROM biz_extension_class_member m JOIN biz_extension_class e ON e.extension_class_id=m.extension_class_id AND e.status='ACTIVE' JOIN biz_student s ON s.student_id=m.student_id JOIN sys_user u ON u.user_id=s.user_id AND u.status='0' AND u.del_flag='0' WHERE m.student_id=#{studentId}</select>
  <select id="lockMembership" resultType="map">SELECT e.* FROM biz_extension_class_member m JOIN biz_extension_class e ON e.extension_class_id=m.extension_class_id AND e.status='ACTIVE' JOIN biz_student s ON s.student_id=m.student_id JOIN sys_user u ON u.user_id=s.user_id AND u.status='0' AND u.del_flag='0' WHERE m.student_id=#{studentId} FOR UPDATE</select>
  <select id="carrier" resultType="map">SELECT * FROM biz_extension_class WHERE dept_id=#{deptId} AND entry_year=#{year} AND class_code=#{code}</select>
- <insert id="addMember">INSERT INTO biz_extension_class_member(extension_class_id,student_id,dept_id,join_time,create_by,create_time) VALUES(#{id},#{studentId},#{deptId},NOW(),#{createBy},NOW())</insert>
+ <insert id="addMember">INSERT INTO biz_extension_class_member(extension_class_id,student_id,dept_id,seat_no,join_time,create_by,create_time) VALUES(#{id},#{studentId},#{deptId},#{seatNo},NOW(),#{createBy},NOW())</insert>
+ <!-- 座位号只在拓展班内有意义；分配取本班当前最大号+1，编辑时校验班内唯一。 -->
+ <select id="maxSeatNo" resultType="java.lang.Integer">SELECT MAX(seat_no) FROM biz_extension_class_member WHERE extension_class_id=#{id}</select>
+ <select id="countSeatNo" resultType="int">SELECT COUNT(*) FROM biz_extension_class_member WHERE extension_class_id=#{id} AND seat_no=#{seatNo} AND student_id!=#{studentId}</select>
+ <update id="updateSeatNo">UPDATE biz_extension_class_member SET seat_no=#{seatNo} WHERE extension_class_id=#{id} AND student_id=#{studentId}</update>
+ <!-- 显示名只作用于当前拓展班的展示；空值表示回退到 sys_user.nick_name。 -->
+ <update id="updateDisplayName">UPDATE biz_extension_class_member SET display_name=#{displayName} WHERE extension_class_id=#{id} AND student_id=#{studentId}</update>
  <delete id="removeMember">DELETE FROM biz_extension_class_member WHERE extension_class_id=#{id} AND student_id=#{studentId}</delete>
  <delete id="clearInactiveMembers">DELETE m FROM biz_extension_class_member m LEFT JOIN biz_student s ON s.student_id=m.student_id LEFT JOIN sys_user u ON u.user_id=s.user_id WHERE s.student_id IS NULL OR u.user_id IS NULL OR u.status!='0' OR u.del_flag!='0'</delete>
  <select id="preference" resultType="map">SELECT space_pref,space_selected FROM biz_student WHERE student_id=#{studentId}</select>
@@ -55,8 +97,11 @@
  <select id="currentLessonForUpdate" resultType="map">SELECT l.*,l.teacher_note remark FROM biz_extension_class e JOIN biz_lesson_assignment a ON a.dept_id=e.dept_id AND a.entry_year=e.entry_year AND a.class_code=e.class_code JOIN biz_lesson l ON l.lesson_id=a.lesson_id AND l.extension_class_id=e.extension_class_id AND l.lesson_scope='extension' WHERE e.extension_class_id=#{id} AND e.status='ACTIVE' FOR UPDATE</select>
  <select id="lesson" resultType="map">SELECT lesson_id,lesson_scope,extension_class_id FROM biz_lesson WHERE lesson_id=#{lessonId}</select>
  <select id="inSnapshot" resultType="int">SELECT COUNT(*) FROM biz_extension_lesson_member WHERE lesson_id=#{lessonId} AND student_id=#{studentId}</select>
- <!-- 历史课与拓展课都只认建课时的冻结名单；旧 50 班须先用 sql/extension_legacy_snapshot_v1.sql 回填，班级调动不再改变历史考勤。 -->
- <select id="roster" resultType="map">SELECT sm.student_id,s.student_no,u.nick_name student_name,c.checkin_time FROM biz_extension_lesson_member sm LEFT JOIN biz_student s ON s.student_id=sm.student_id LEFT JOIN sys_user u ON u.user_id=s.user_id LEFT JOIN biz_lesson_checkin c ON c.lesson_id=sm.lesson_id AND c.student_id=sm.student_id WHERE sm.lesson_id=#{lessonId} ORDER BY s.student_no,sm.student_id</select>
+ <!-- 课时级补人只影响当前课快照；已存在的学生用 IGNORE 保持幂等，历史课时不会被改写。 -->
+ <insert id="addLessonMember">INSERT IGNORE INTO biz_extension_lesson_member(lesson_id,student_id,dept_id,create_time) VALUES(#{lessonId},#{studentId},#{deptId},NOW())</insert>
+ <!-- 历史课与拓展课都只认建课时的冻结名单；旧 50 班须先用 sql/extension_legacy_snapshot_v1.sql 回填，班级调动不再改变历史考勤。
+      显示名优先取拓展班内自定义名称，同时返回登录账号和原始昵称，教师可据此确认学生身份。 -->
+ <select id="roster" resultType="map">SELECT sm.student_id,s.student_no,s.entry_year,s.class_code,u.user_name,cm.seat_no,COALESCE(cm.display_name,u.nick_name) student_name,cm.display_name,u.nick_name original_name,c.checkin_time FROM biz_extension_lesson_member sm LEFT JOIN biz_student s ON s.student_id=sm.student_id LEFT JOIN sys_user u ON u.user_id=s.user_id LEFT JOIN biz_extension_class_member cm ON cm.student_id=sm.student_id LEFT JOIN biz_lesson_checkin c ON c.lesson_id=sm.lesson_id AND c.student_id=sm.student_id WHERE sm.lesson_id=#{lessonId} ORDER BY cm.seat_no IS NULL,cm.seat_no,s.student_no,sm.student_id</select>
  <select id="history" resultType="map">SELECT l.lesson_title,c.checkin_time FROM biz_lesson_checkin c JOIN biz_lesson l ON l.lesson_id=c.lesson_id WHERE c.student_id=#{studentId} AND l.extension_class_id=#{id} ORDER BY c.checkin_time DESC LIMIT 20</select>
  <select id="lessons" resultType="map">SELECT lesson_id,lesson_title,lesson_date,lesson_scope FROM biz_lesson WHERE extension_class_id=#{id} ORDER BY lesson_id DESC</select>
  <select id="plans" resultType="map">SELECT plan_id,plan_name,plan_scope FROM biz_python_practice_plan WHERE extension_class_id=#{id} ORDER BY plan_id DESC</select>

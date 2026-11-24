@@ -16,6 +16,16 @@ export function getTextbookToc(bookId) {
   })
 }
 
+/** 文字与页图使用相同鉴权，按需取当前页，不在模块全局保存正文。 */
+export function getTextbookPageText(bookId, pageNo, signal) {
+  return request({
+    url: `/business/textbook/books/${bookId}/pages/${pageNo}/text`,
+    method: 'get',
+    signal,
+    silentError: true
+  })
+}
+
 /** 页元数据区间，from/to 为闭区间，可省略 */
 export function listTextbookPages(bookId, from, to) {
   return request({

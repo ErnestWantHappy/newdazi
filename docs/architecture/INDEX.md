@@ -1,6 +1,26 @@
 # 架构资料索引
 
-2026-11-13 **当前正式1.30.98**：130前后端均为 `releases/20261113_extension_monitor_v1`（JAR`e5abdc7b`、首页`4547eb60`），MainPID`3321939`、NRestarts0、active/running；产品更新176/PUBLISHED真实教师681108可见。本轮修复扩展服务监控129硬件信息间歇“暂缺”：两跳SSH实测约11秒，后端health原只等8秒；改为成功快照优先+过期后台刷新、探针超时18s、health等待21s、单飞，前端区分“探测中/暂缺”。后端全量1114通过/0失败/4跳过，前端build:prod通过；线上SWR实测29/33ms返回stale旧值、13秒后34ms刷新为新快照，页面连续90秒无“暂缺”。备份`/data/backups/xueyeceping/20261113_093201_20261113_extension_monitor_v1`。当前事实见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)。
+2026-11-24 **本机在研（未发布）**：阶段一只读审计后修复 5 项——批量采用系统分跳过名单、课程保存保留自动推进计时、推进瞬间 Python 提交不误标旧课、课程清除补删 6 张孤儿表、学生端当前课判定口径统一。本机后端 1204 项/0 失败，前端 86 项 + `build:prod` 通过。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[业务边界](BUSINESS_BOUNDARIES.md)。
+
+2026-11-23 **当前正式 1.30.108**：修复被课堂推进过的课程无法删除（`biz_lesson_assignment_history.next_lesson_id NOT NULL`，删除链路改为删行）；同版修复 Excel 图片导入空白格式单元格撑出空题、全角数字表头丢图，`PythonTerminal` 卸载作废在途票据，`/python/run` 64 KiB 校验统一按 UTF-8 字节。前后端发布，无 DDL。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-23 **文档更正**：题库工作台 5 项审查修复与操作题 PY 上传/Judge0 运行均已随 **1.30.72**（2026-11-05）上线，下方 11-04/11-05 条目的“本机未发布”为发布前记录；本次只读审计两者代码无 bug，仅修上述 Python 运行 2 处小问题。Excel 图片导入 v3 随 1.30.108 上线，下方 11-09 条目“本机在研”同样为历史。
+
+2026-11-23 **上一版 1.30.107**：Excel 预览按一页宽缩放并纵向分页，130 仅发布后端。反馈的两份旧预览已重算，教师桌面与窄屏验收通过。详见[文档转换](INTEGRATIONS.md)与[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-23 **上一版 1.30.106**：Python 刷题判题结果悬浮弹窗提醒（通过/部分通过/错误三态动态 SVG 图标、3.6s~4.6s 倒计时进度条自动消失、悬停暂停、正式提交通过一键下一题）与题库修改 Python 题后自动原地同步所有关联题单快照（修复移除重加复用旧快照不刷新问题，保留 `snapshot_id` 与学生草稿/提交/进度，无 DDL）已上线 130。release `20261123_python_practice_ux_sync_v1`，JAR `caa8a91e…`、首页 `4ae9e863…`、MainPID `3600316`、NRestarts 0；产品更新 184/PUBLISHED 真实教师可见；备份 `/data/backups/xueyeceping/20261123_090932_20261123_python_practice_ux_sync_v1`（SHA-256 `ab9dd24e…`）。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-17 **历史正式1.30.102**：电子教材原页选字/文字侧栏、课程级打字时长覆盖、公开画程答案预览与拓展课座位号已上线130。JAR `4078de9d…`、首页 `aabc71b2…`、MainPID `3500980`、NRestarts0；产品更新180/PUBLISHED。两列SQL先行执行；教材私有文字包1840页逐文件哈希核验。教师页文字接口、匿名401、课程详情、画程预览、座位接口已验；生产UI登录冒烟、学生端教材、实际保存时长覆盖/手改座位号尚未验证。**拓展课座位号后续更新**：郑东旭`python2026`已于2026-11-17按用户提供的`python编程-原始.xlsx`序号逐名复排；叶梓青第2号保留，不在有效拓展班成员表；130存在一条昵称“叶梓青（慢）”的用户/学生档案，`entry_year=2021/class_code=50`显示六年级50班，但备注及工作簿指向四年级01班，真实身份与学籍待学校核实；仅做只读查询，历史签到快照未修改。备份及独立核验见[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-17 **历史正式1.30.101**：拓展课成员登录账号/年级班级、Excel导入与模板、年级班级筛选、班内显示名、签到补人、Python题单范围修复。成员抽屉与签到显示登录账号、年级班级；新增可空列 `biz_extension_class_member.display_name`。回退与备份见[发布日志](../../contexts/RELEASE_LOG.md)，专题见[拓展课任务](../../contexts/extension-class/tasks.md)。
+
+2026-11-16 **历史本机验收（该功能已随1.30.102上线）**：电子教材原页选字复制和本页文字侧栏。原PDF文字层优先、扫描页本机OCR，私有旁文件绑定页图哈希/尺寸，新增文字接口沿用教材页图权限；前端按页加载与临时编辑。16册1840页文字包已全量生成（PDF1458/OCR382、0失败、771,881字、约78MiB、14页空白页已核对），后端31项、前端12项、`build:prod`、真实API15项与浏览器9/9通过。无SQL/新运行配置；已随1.30.102同步前后端与文字包并重启后端。见[专题](../../contexts/textbook-module/text-selection-20261116.md)、[决策](../../contexts/textbook-module/ADR-001-private-page-text.md)。课程资源也已随1.30.102上线。
+
+2026-11-16 **历史验收（功能已随1.30.102上线）**：课程设计「教学资源库」支持教师预览他人公开画程题的参考答案、显示题目年级/学期/课次，并可在课程内覆盖任何教师打字题的时长而不改题库原题。后端业务流程与权限边界调整，新增可空列 `biz_lesson_question.typing_duration_override`；迁移 `sql/lesson_typing_duration_override_v1.sql` 必须先于新后端执行。验证：后端专项23项、业务全量1100项0失败/4跳过、前端构建与隔离页面交互通过，本机 MySQL 真实接口已验证非作者预览、学生403与课程时长读取；正式库已按先迁移后部署执行，详细验证与未测项见[专题任务](../../contexts/course-resource-selection-20261116/tasks.md)和[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-16 **历史正式1.30.100**：Python验题失败优先显示语法/运行异常等具体原因，空输出、输入不足及旧明细清理。仅前端热替换为 `20261116_python_validation_hint_v1/frontend`（首页`ecf709ba…`）；后端仍为 `20261113_flowchart_submit_fix_v1`、JAR`e5abdc7b…`、PID3396873、NRestarts0，仅Nginx reload。前端72项、构建、脚本3项、隔离表格展示验证通过；线上首页/变更脚本匹配、真实教师题库及更新178/PUBLISHED可见。仅产品更新SQL，无DDL/后端重启。当前证据与回退见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)、[题库专题](../../contexts/question-workbench/tasks.md)。
+
+2026-11-13 **历史1.30.98**：130前后端均为 `releases/20261113_extension_monitor_v1`（JAR`e5abdc7b`、首页`4547eb60`），MainPID`3321939`、NRestarts0、active/running；产品更新176/PUBLISHED真实教师681108可见。本轮修复扩展服务监控129硬件信息间歇“暂缺”：两跳SSH实测约11秒，后端health原只等8秒；改为成功快照优先+过期后台刷新、探针超时18s、health等待21s、单飞，前端区分“探测中/暂缺”。后端全量1114通过/0失败/4跳过，前端build:prod通过；线上SWR实测29/33ms返回stale旧值、13秒后34ms刷新为新快照，页面连续90秒无“暂缺”。备份`/data/backups/xueyeceping/20261113_093201_20261113_extension_monitor_v1`。当前事实见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)。
 
 2026-11-12 **历史1.30.97**：130前后端均为 `releases/20261112_diagnosis_gov_v1`（JAR`9c1a9d30`、首页`6faf1440`），MainPID`3264464`、NRestarts0、active/running；产品更新175/PUBLISHED真实教师可见。本轮上线：4处内网HTTP复制降级修复、诊断中心视觉重构与来源标注（空用户名=来源未记录、critical优先）、平台概览SWR快照（TTL 300s共享后台构建、失败保旧30秒退避、响应附数据时间）；后端全量1114项、前端build:prod+67门禁通过，发布脚本全流程一次通过，备份`/data/backups/xueyeceping/20261112_204125_20261112_diagnosis_gov_v1`。待观察：生产SWR过期刷新长期行为、机房高峰概览首访。当前事实见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)，专题设计与验收见[诊断专题](../../contexts/diagnosis-perf-20261028/tasks.md)。
 
@@ -26,7 +46,7 @@
 
 2026-11-09 选择题图片增强A已随130正式1.30.82上线：题干最多3图、选项各1图、上传/粘贴/拖拽，Excel图文预览/修正/原子确认，已引用含图题自动另存与回执找回；普通课、错题、学情与个人抽测透传。生产原图在`/data/upload-question-images`，使用登录身份+题目/课程凭证读取，不进入公开静态根。真实WPS/Excel变体、整班并发、七天清理和区域抽测图片页仍待验。[需求](../../contexts/choice-question-media/requirements.md)、[设计](../../contexts/choice-question-media/design.md)、[任务](../../contexts/choice-question-media/tasks.md)、[ADR](../../contexts/choice-question-media/ADR-001-additive-media-and-safe-save.md)、[正式验收](../../contexts/choice-question-media/release-1.30.82.md)。
 
-2026-11-09 本机在研、未发布：Excel导入v3新增题干图片1-3与选项A-D图片共7列，旧模板兼容；图片专用列按左上角锚点归属，跨题行进入待确认，导出写回同一组列。专项16项通过，真实WPS/Excel样本仍待验。[ADR-002](../../contexts/choice-question-media/ADR-002-excel-image-columns-and-anchor-ownership.md)、[设计](../../contexts/choice-question-media/design.md)。
+2026-11-09 Excel导入v3（**已随1.30.108于2026-11-23上线**）：新增题干图片1-3与选项A-D图片共7列，旧模板兼容；图片专用列按左上角锚点归属，跨题行进入待确认，导出写回同一组列。专项18项通过，真实WPS/Excel样本仍待验。[ADR-002](../../contexts/choice-question-media/ADR-002-excel-image-columns-and-anchor-ownership.md)、[设计](../../contexts/choice-question-media/design.md)。
 
 教师工具1.30.80专题：83工具/12分类/14精选/5任务，39工具有别名；个人常用/最近打开仅当前浏览器按账号隔离。1.30.83同包恢复动态卡片、图标、标签和分区样式，并完成真实教师11/11验收。迁移已执行，禁止重复回填；脏数据与跨设备收藏待确认。[需求](../../contexts/teacher-tools/requirements.md)、[设计](../../contexts/teacher-tools/design.md)、[验证与待办](../../contexts/teacher-tools/tasks.md)、[样式验收](../../contexts/teacher-tools/release-20261109-style.md)、[回填与待治理数据](../../contexts/teacher-tools/data-v2-20261106.md)。
 
@@ -72,6 +92,7 @@
 | 选择题图片、Excel图文导入、私有图片鉴权与保存回执 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/choice-question-media/requirements.md`、`design.md`、`tasks.md`、`ADR-001-additive-media-and-safe-save.md`、`release-1.30.82.md` |
 | Python 操作题批改、最高分代码、无答题行补建、批量采用页面快照保护与窄屏布局 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/python-grading/requirements.md`、`design.md`、`tasks.md`、`release-1.30.88.md`、`release-1.30.89.md`、`release-1.30.90.md`、`ADR-020-python-grading-best-submission-source.md` |
 | 题库浏览、新增入口与按钮权限（本机未发布） | `BUSINESS_BOUNDARIES.md` | `contexts/question-workbench/requirements.md`、`design.md`、`tasks.md`；题型按模块新增与动态按钮的边界见该专题 |
+| 课程设计选题、共享流程图答案预览、课程级打字时长（已随1.30.102发布） | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/course-resource-selection-20261116/requirements.md`、`design.md`、`tasks.md`、`sql/lesson_typing_duration_override_v1.sql` |
 | 任何开发接管 | `SYSTEM_ARCHITECTURE.md`、`BUSINESS_BOUNDARIES.md` | 对应专题 `contexts/<专题>/` |
 | 自动/手动课堂推进、逐班预检和结果 | `BUSINESS_BOUNDARIES.md` | `contexts/course-advance-20261020/requirements.md`、`design.md`、`tasks.md`、`ADR-001-authoritative-preview.md`；历史下一课年级规则见`contexts/teacher-dashboard-grade-history/` |
 | 普通课成绩、操作待批汇总、全体分布与自主重打最高分 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/score-partial-20261016/requirements.md`、`design.md`、`tasks.md`、`verification.md`、`ADR-001-known-scores-and-typing-best.md`；教师重做规则见`contexts/theory-redo/` |

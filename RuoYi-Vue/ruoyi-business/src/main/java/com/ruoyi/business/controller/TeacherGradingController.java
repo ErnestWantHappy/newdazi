@@ -1,5 +1,6 @@
 package com.ruoyi.business.controller;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -197,27 +198,32 @@ public class TeacherGradingController extends BaseController {
         int totalCount = 0;
         int adoptedCount = 0;
         int skippedCount = 0;
+        List<Map<String, Object>> skippedStudents = new ArrayList<>();
         for (PracticalSubmissionVo row : submissions) {
             if (!Boolean.TRUE.equals(row.getSubmitted())) {
                 continue;
             }
             totalCount++;
             PythonBatchAdoptSnapshot expected = expectedByStudent.get(row.getStudentId());
+            String skipReason = null;
             // 新版页面传了快照却缺少该生，说明是页面打开后才交的，教师还没看过，不能覆盖。
             if (expected == null ? !expectedByStudent.isEmpty() : !matchesExpectedSnapshot(expected, row)) {
                 // 教师页面加载后若有人改分或学生重交，不能按旧页面批量覆盖。
+                skipReason = "页面打开后答卷有变化，需单独核对";
+            } else if (row.getSystemScore() == null
+                    || row.getSystemScore() < 0
+                    || row.getSystemScore() > lessonQuestion.getQuestionScore()) {
+                skipReason = "系统判题分数无效";
+            }
+            if (skipReason != null) {
+                skippedStudents.add(skippedStudent(row, skipReason));
                 skippedCount++;
                 continue;
             }
             Integer systemScore = row.getSystemScore();
-            if (systemScore == null
-                    || systemScore < 0
-                    || systemScore > lessonQuestion.getQuestionScore()) {
-                skippedCount++;
-                continue;
-            }
             BizStudent student = studentMapper.selectBizStudentByStudentId(row.getStudentId());
             if (student == null || student.getDeptId() == null) {
+                skippedStudents.add(skippedStudent(row, "学生档案缺失"));
                 skippedCount++;
                 continue;
             }
@@ -226,17 +232,20 @@ public class TeacherGradingController extends BaseController {
             if (row.getAnswerId() != null) {
                 lockedAnswer = studentAnswerMapper.selectByIdForUpdate(row.getAnswerId());
                 if (lockedAnswer == null || !sameAnswerSnapshot(lockedAnswer, row)) {
+                    skippedStudents.add(skippedStudent(row, "成绩或答卷刚被修改，需单独核对"));
                     skippedCount++;
                     continue;
                 }
                 if (classroomTaskStateService.isReturnedForUpdate(
                         row.getStudentId(), request.getLessonId(), request.getQuestionId())) {
+                    skippedStudents.add(skippedStudent(row, "作品已退回，等待学生重交"));
                     skippedCount++;
                     continue;
                 }
                 bestSubmission = programmingJudgeMapper.selectBestFinalSubmission(
                         row.getStudentId(), request.getLessonId(), request.getQuestionId());
                 if (!sameSystemSubmission(bestSubmission, row.getSystemSubmissionId(), systemScore)) {
+                    skippedStudents.add(skippedStudent(row, "学生刚提交了新代码，需单独核对"));
                     skippedCount++;
                     continue;
                 }
@@ -245,17 +254,20 @@ public class TeacherGradingController extends BaseController {
                 // 并发学生重交若已先插入答题行，insertAnswerIfAbsent 返回 0，本学生留到下一轮再处理。
                 if (classroomTaskStateService.isReturnedForUpdate(
                         row.getStudentId(), request.getLessonId(), request.getQuestionId())) {
+                    skippedStudents.add(skippedStudent(row, "作品已退回，等待学生重交"));
                     skippedCount++;
                     continue;
                 }
                 bestSubmission = programmingJudgeMapper.selectBestFinalSubmission(
                         row.getStudentId(), request.getLessonId(), request.getQuestionId());
                 if (!sameSystemSubmission(bestSubmission, row.getSystemSubmissionId(), systemScore)) {
+                    skippedStudents.add(skippedStudent(row, "学生刚提交了新代码，需单独核对"));
                     skippedCount++;
                     continue;
                 }
                 BizStudentAnswer created = buildPythonAnswer(request.getLessonId(), row, bestSubmission);
                 if (studentAnswerMapper.insertAnswerIfAbsent(created) != 1) {
+                    skippedStudents.add(skippedStudent(row, "答卷记录刚被其他操作创建，请刷新后再试"));
                     skippedCount++;
                     continue;
                 }
@@ -276,7 +288,18 @@ public class TeacherGradingController extends BaseController {
         result.put("adoptedCount", adoptedCount);
         result.put("skippedCount", skippedCount);
         result.put("totalCount", totalCount);
+        result.put("skippedStudents", skippedStudents);
         return AjaxResult.success(result);
+    }
+
+    /** 跳过原因只给教师看，用姓名和原因而不是内部字段，便于逐个手动处理。 */
+    private Map<String, Object> skippedStudent(PracticalSubmissionVo row, String reason) {
+        Map<String, Object> item = new HashMap<>();
+        item.put("studentId", row.getStudentId());
+        item.put("studentName", row.getStudentName());
+        item.put("studentNo", row.getStudentNo());
+        item.put("reason", reason);
+        return item;
     }
 
     /** 教师运行查看当前最高分提交，不产生判题记录，也不影响正式成绩。 */
@@ -294,7 +317,8 @@ public class TeacherGradingController extends BaseController {
                 submission.getLessonId(), student.getEntryYear(), student.getClassCode());
         String source = submission.getSourceCode();
         if (source == null) throw new ServiceException("该提交没有可运行的代码");
-        if (source.length() > 65536) throw new ServiceException("在线运行的代码不能超过64 KiB，请下载后运行");
+        // 与服务层统一按 UTF-8 字节判断，避免中文多的代码在控制器放行、到服务层才被拒。
+        if (source.getBytes(StandardCharsets.UTF_8).length > 65536) throw new ServiceException("在线运行的代码不能超过64 KiB，请下载后运行");
         return AjaxResult.success(practicalPythonRunService.run(source,
                 body == null ? null : body.get("stdin")));
     }
@@ -320,7 +344,7 @@ public class TeacherGradingController extends BaseController {
         assertLessonVisibleToCurrentTeacher(lessonId);
         String source = body.get("sourceCode");
         if (StringUtils.isEmpty(source)) throw new ServiceException("没有可运行的代码");
-        if (source.length() > 65536) throw new ServiceException("在线运行的代码不能超过64 KiB，请下载后运行");
+        if (source.getBytes(StandardCharsets.UTF_8).length > 65536) throw new ServiceException("在线运行的代码不能超过64 KiB，请下载后运行");
         return AjaxResult.success(practicalPythonRunService.run(source, body.get("stdin")));
     }
 
@@ -339,14 +363,27 @@ public class TeacherGradingController extends BaseController {
         Long deptId = SecurityUtils.getDeptId();
         guideSheetAccessService.assertCanViewLessonClass(
                 request.getLessonId(), request.getEntryYear().trim(), request.getClassCode().trim());
-        java.util.Map<String, Object> result = practicalPreviewRetryService.retryFailedPreviewsByQuestionAndClass(
+        Map<String, Object> legacyResult = practicalPreviewRetryService.retryFailedPreviewsByQuestionAndClass(
                 request.getLessonId(), request.getQuestionId(), request.getClassCode(), request.getEntryYear(), deptId);
         List<PracticalSubmissionVo> submissions = studentAnswerMapper.selectPracticalSubmissions(
                 request.getLessonId(), request.getQuestionId(), request.getClassCode().trim(),
                 request.getEntryYear().trim(), deptId);
-        practicalArtifactService.enrichSubmissions(submissions);
-        result.put("normalizedAccepted", practicalArtifactService.retryFailedAttachments(submissions));
+        practicalArtifactService.enrichSubmissions(submissions, false);
+        Map<String, Object> attachmentResult = practicalArtifactService.retryFailedAttachmentsSummary(submissions);
+        int matched = asInt(legacyResult.get("matchedCount")) + asInt(attachmentResult.get("matchedCount"));
+        int triggered = asInt(legacyResult.get("triggeredCount")) + asInt(attachmentResult.get("triggeredCount"));
+        int skipped = asInt(legacyResult.get("skippedCount")) + asInt(attachmentResult.get("skippedCount"));
+        Map<String, Object> result = new HashMap<>();
+        result.put("matchedCount", matched);
+        result.put("triggeredCount", triggered);
+        result.put("skippedCount", skipped);
+        result.put("normalizedAccepted", asInt(attachmentResult.get("triggeredCount")));
+        result.put("skippedUnconvertibleCount", asInt(attachmentResult.get("skippedUnconvertibleCount")));
         return AjaxResult.success(result);
+    }
+
+    private int asInt(Object value) {
+        return value instanceof Number ? ((Number) value).intValue() : 0;
     }
 
     /**

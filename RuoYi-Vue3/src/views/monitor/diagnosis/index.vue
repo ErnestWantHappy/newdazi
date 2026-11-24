@@ -193,49 +193,174 @@
           <div class="panel-head">
             <div class="panel-title-group">
               <h2><el-icon><Files /></el-icon>文档转换健康</h2>
-              <span>LibreOffice 进程、conversion 线程池和预览转换积压</span>
+              <span>LibreOffice 转换引擎、线程池、有效作品积压与异常班级明细</span>
             </div>
             <div class="panel-actions">
-              <el-tag :type="libreOfficeInfo.excessiveProcesses ? 'danger' : 'success'" effect="plain">
-                进程 {{ libreOfficeInfo.processCount || 0 }} / 阈值 {{ libreOfficeInfo.processWarnThreshold || 0 }}
+              <el-tag :type="libreOfficeInfo.healthy ? 'success' : 'danger'" effect="dark">
+                {{ libreOfficeInfo.healthy ? '引擎健康' : '引擎异常' }}
               </el-tag>
-              <el-button size="small" :loading="cleanupLoading" @click="handleLibreOfficeCleanup">手动清理</el-button>
+              <el-tag :type="processTagType" effect="plain">
+                进程 {{ libreOfficeProcessText }} / 阈值 {{ libreOfficeInfo.processWarnThreshold || 0 }}
+              </el-tag>
+              <el-button size="small" type="primary" plain :loading="selfTestLoadingConv" @click="handleLibreOfficeSelfTest">
+                转换自检
+              </el-button>
+              <el-button size="small" type="warning" plain :loading="recoverLoading" @click="openRecoverDialog">
+                恢复卡死任务<template v-if="recoverableTotalCount > 0">（{{ recoverableTotalCount }}）</template>
+              </el-button>
+              <el-button size="small" :loading="cleanupLoading" @click="handleLibreOfficeCleanup">清理重启池</el-button>
             </div>
           </div>
+
+          <el-alert
+            v-if="libreOfficeInfo.healthy === false"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="`LibreOffice 引擎异常：${libreOfficeInfo.unhealthyReason || '服务未就绪'}`"
+            :description="libreOfficeAlertDesc"
+            style="margin-bottom: 12px"
+          />
+          <el-alert
+            v-else-if="conversionInfo.zombieBacklog"
+            type="warning"
+            :closable="false"
+            show-icon
+            title="检测到转换线程池空闲，但仍有有效学生作品卡死或耗尽重试"
+            :description="`当前有 ${conversionInfo.attachmentStuckCount || 0} 份超时卡死、${conversionInfo.attachmentExhaustedCount || 0} 份重试耗尽（不含不可转换文件），请点击右上角「恢复卡死任务」。`"
+            style="margin-bottom: 12px"
+          />
+          <el-alert
+            v-if="selfTestResult"
+            :type="selfTestResult.ok ? 'success' : 'error'"
+            show-icon
+            closable
+            :title="selfTestResult.message"
+            :description="selfTestResult.ok
+              ? `实测真实 DOCX → PDF 通过（${selfTestResult.pdfBytes || 0} 字节，耗时 ${selfTestResult.durationMs || 0} ms）；如有历史卡死积压可安全点击「恢复卡死任务」。`
+              : (selfTestResult.errorDetail || '请尝试点击「清理重启池」，若仍报进程启动器异常请检查服务端运行环境。')"
+            style="margin-bottom: 12px"
+            @close="selfTestResult = null"
+          />
+
           <div class="conversion-metrics">
             <div class="conversion-card">
-              <span>LibreOffice 服务池</span>
-              <strong :class="libreOfficeInfo.serviceAvailable ? 'tone-ok' : 'tone-danger'">
-                {{ libreOfficeInfo.serviceAvailable ? '可用' : '不可用' }}
+              <span>引擎真实健康</span>
+              <strong :class="libreOfficeInfo.healthy ? 'tone-ok' : 'tone-danger'">
+                {{ libreOfficeInfo.healthy ? '健康' : '异常' }}
               </strong>
-              <em>实例 {{ libreOfficeInfo.instanceCount || 0 }}，已安装 {{ libreOfficeInfo.installed ? '是' : '否' }}</em>
+              <em>实例 {{ libreOfficeInfo.instanceCount || 0 }} · 进程 {{ libreOfficeProcessText }} · 连续失败 {{ libreOfficeInfo.consecutiveServiceFailures || 0 }}</em>
             </div>
             <div class="conversion-card">
-              <span>活跃转换线程</span>
-              <strong>{{ conversionInfo.activeCount || 0 }}</strong>
-              <em>核心 {{ conversionInfo.corePoolSize || 0 }} / 最大 {{ conversionInfo.maximumPoolSize || 0 }}</em>
+              <span>最近成功转换</span>
+              <strong :class="libreOfficeInfo.sinceLastSuccessMs >= 0 ? '' : 'tone-warn'">
+                {{ formatRelativeMs(libreOfficeInfo.sinceLastSuccessMs) }}
+              </strong>
+              <em>在途 {{ libreOfficeInfo.inFlightConversions || 0 }} · 最长挂起 {{ Math.round((libreOfficeInfo.oldestInFlightHangMs || 0) / 1000) }}s</em>
             </div>
             <div class="conversion-card">
-              <span>队列长度</span>
-              <strong>{{ conversionInfo.queueSize || 0 }}</strong>
-              <em>容量 {{ conversionInfo.queueCapacity || 0 }}，剩余 {{ conversionInfo.queueRemainingCapacity || 0 }}</em>
+              <span>转换线程 / 队列</span>
+              <strong>{{ conversionInfo.activeCount || 0 }} / {{ conversionInfo.maximumPoolSize || 0 }}</strong>
+              <em>队列 {{ conversionInfo.queueSize || 0 }}/{{ conversionInfo.queueCapacity || 0 }} · 完成 {{ conversionInfo.completedTaskCount || 0 }}</em>
             </div>
             <div class="conversion-card">
-              <span>等待转换</span>
-              <strong :class="conversionBacklog.waiting > 0 ? 'tone-warn' : ''">{{ conversionBacklog.waiting }}</strong>
-              <em>日常 {{ conversionInfo.dailyWaitingCount || 0 }}，区域抽测 {{ conversionInfo.countyWaitingCount || 0 }}</em>
+              <span>正常排队中</span>
+              <strong :class="(conversionInfo.attachmentActiveWaitingCount || 0) > 0 ? 'tone-warn' : ''">
+                {{ conversionInfo.attachmentActiveWaitingCount || 0 }}
+              </strong>
+              <em>10 分钟内新交 · 旧表待转 {{ conversionInfo.dailyWaitingCount || 0 }}</em>
             </div>
             <div class="conversion-card">
-              <span>预览失败</span>
-              <el-tooltip :content="previewErrorSummary" placement="top">
-                <strong :class="conversionBacklog.failed > 0 ? 'tone-warn' : ''">{{ conversionBacklog.failed }}</strong>
-              </el-tooltip>
-              <em>累计；近 7 天 {{ conversionRecent7d }} 条</em>
+              <span>卡死 / 耗尽重试</span>
+              <strong :class="stuckOrExhaustedCount > 0 ? 'tone-danger' : ''">{{ stuckOrExhaustedCount }}</strong>
+              <em>卡死 {{ conversionInfo.attachmentStuckCount || 0 }} · 耗尽 {{ conversionInfo.attachmentExhaustedCount || 0 }} · 可恢复 {{ recoverableTotalCount }}</em>
+            </div>
+            <div class="conversion-card">
+              <span>近 7 天失败 / 毒文件</span>
+              <strong :class="(conversionInfo.attachmentFailed7dCount || 0) > 0 ? 'tone-warn' : ''">
+                {{ conversionInfo.attachmentFailed7dCount || 0 }}
+              </strong>
+              <em>近 24h {{ conversionInfo.attachmentFailed24hCount || 0 }} · 不可转换 {{ conversionInfo.attachmentUnconvertibleCount || 0 }}</em>
             </div>
           </div>
+
+          <el-tabs v-model="conversionTab" class="conversion-tabs">
+            <el-tab-pane :label="`异常班级与课程明细（${problemClasses.length}）`" name="classes">
+              <el-table :data="problemClasses" size="small" max-height="280" empty-text="近 30 天暂无积压或异常班级">
+                <el-table-column prop="deptName" label="学校" min-width="130" show-overflow-tooltip />
+                <el-table-column label="课程" min-width="150" show-overflow-tooltip>
+                  <template #default="{ row }">{{ row.lessonTitle }}（#{{ row.lessonId }}）</template>
+                </el-table-column>
+                <el-table-column label="年级班级" width="110">
+                  <template #default="{ row }">
+                    {{ row.entryYear ? `${row.entryYear}级 ` : '' }}{{ row.classCode ? `${row.classCode}班` : '—' }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="卡死 / 耗尽" width="108">
+                  <template #default="{ row }">
+                    <el-tag :type="Number(row.stuckCount || 0) + Number(row.exhaustedCount || 0) > 0 ? 'danger' : 'info'" size="small" effect="plain">
+                      {{ Number(row.stuckCount || 0) }} / {{ Number(row.exhaustedCount || 0) }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="失败 / 不可转" width="110">
+                  <template #default="{ row }">
+                    {{ Number(row.failedCount || 0) }} / {{ Number(row.unconvertibleCount || 0) }}
+                  </template>
+                </el-table-column>
+                <el-table-column prop="totalAbnormal" label="异常总数" width="88" />
+                <el-table-column prop="sampleError" label="代表错误" min-width="200" show-overflow-tooltip />
+                <el-table-column prop="latestTime" label="最近发生" width="170" />
+              </el-table>
+            </el-tab-pane>
+            <el-tab-pane :label="`近 7 天失败原因分布（${errorBreakdown.length}）`" name="errors">
+              <el-table :data="errorBreakdown" size="small" max-height="280" empty-text="近 7 天暂无转换失败或卡死记录">
+                <el-table-column label="原因分类" width="130">
+                  <template #default="{ row }">
+                    <el-tag :type="row.unconvertible ? 'danger' : 'warning'" size="small" effect="light">
+                      {{ row.unconvertible ? '不可转换毒文件' : '系统/可恢复异常' }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="errorMessage" label="错误描述" min-width="280" show-overflow-tooltip />
+                <el-table-column prop="total" label="影响份数" width="96" />
+                <el-table-column prop="lastTime" label="最近发生" width="170" />
+              </el-table>
+            </el-tab-pane>
+          </el-tabs>
         </section>
       </el-col>
     </el-row>
+
+    <el-dialog v-model="recoverDialogVisible" title="恢复卡死或失败的文档转换任务" width="460px" destroy-on-close>
+      <div class="recover-dialog-body">
+        <p class="recover-desc">
+          将重置符合条件的有效作品状态并重新投入转换队列，不会影响学生原始提交文件和已批改成绩。
+        </p>
+        <div class="recover-field">
+          <span class="recover-label">恢复时间范围</span>
+          <el-radio-group v-model="recoverRecentHours" size="small">
+            <el-radio-button :value="24">近 24 小时</el-radio-button>
+            <el-radio-button :value="168">近 7 天</el-radio-button>
+            <el-radio-button :value="0">全部可恢复历史</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div class="recover-field">
+          <el-checkbox v-model="recoverIncludeUnconvertible">
+            同时强制重转被标记为“不可转换”的文件
+          </el-checkbox>
+          <p class="recover-hint">
+            默认跳过毒文件；仅在确认曾发生系统故障导致正常文档被误拉黑时勾选（当前全库共
+            {{ conversionInfo.attachmentUnconvertibleCount || 0 }} 份，近 24 小时
+            {{ conversionInfo.attachmentUnconvertible24hCount || 0 }} 份）。
+          </p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="recoverDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="recoverLoading" @click="handleConfirmRecover">开始恢复任务</el-button>
+      </template>
+    </el-dialog>
 
     <el-row :gutter="16" class="diagnosis-grid">
       <el-col :span="24">
@@ -465,8 +590,9 @@
 
 <script setup name="SystemDiagnosis">
 import * as echarts from 'echarts'
+import { ElMessageBox } from 'element-plus'
 import { Coin, Cpu, DataLine, DocumentCopy, Files, Key, List, Odometer, Platform, Refresh, Timer, User, Warning, WarningFilled, CircleCheckFilled } from '@element-plus/icons-vue'
-import { cleanupLibreOffice, getDiagnosisSummary, getDiagnosisEvents, perfEventSelfTest } from '@/api/monitor/diagnosis'
+import { cleanupLibreOffice, getDiagnosisSummary, getDiagnosisEvents, perfEventSelfTest, selfTestLibreOffice, recoverLibreOfficeConversions } from '@/api/monitor/diagnosis'
 import { copyToClipboard } from '@/utils/clipboard'
 
 const { proxy } = getCurrentInstance()
@@ -476,6 +602,13 @@ const diagnosisHours = ref(24)
 const eventType = ref('')
 const businessTipsOpen = ref([])
 const selfTestLoading = ref(false)
+const selfTestLoadingConv = ref(false)
+const selfTestResult = ref(null)
+const recoverLoading = ref(false)
+const recoverDialogVisible = ref(false)
+const recoverRecentHours = ref(24)
+const recoverIncludeUnconvertible = ref(false)
+const conversionTab = ref('classes')
 const resourceChartRef = ref(null)
 const cleanupLoading = ref(false)
 let resourceChart = null
@@ -495,16 +628,36 @@ const riskText = computed(() => riskList.value[0] || adviceSummary.value[0]?.adv
 const healthLevelClass = computed(() => data.value.health?.level === 'warning' ? 'is-warning' : 'is-stable')
 const conversionInfo = computed(() => data.value.conversion || {})
 const libreOfficeInfo = computed(() => conversionInfo.value.libreOffice || {})
-const conversionBacklog = computed(() => ({
-  waiting: Number(conversionInfo.value.dailyWaitingCount || 0) + Number(conversionInfo.value.countyWaitingCount || 0),
-  failed: Number(conversionInfo.value.dailyFailedCount || 0) + Number(conversionInfo.value.countyFailedCount || 0)
-}))
-const conversionRecent7d = computed(() =>
-  Number(conversionInfo.value.dailyFailedRecent7d || 0) + Number(conversionInfo.value.countyFailedRecent7d || 0))
-const previewErrorSummary = computed(() => {
-  const rows = conversionInfo.value.previewErrorTop5 || []
-  if (!rows.length) return '暂无失败原因统计'
-  return rows.map(item => `${item.errorMessage || '未记录原因'}：${item.total} 条`).join('；')
+const libreOfficeProcessText = computed(() => {
+  const count = libreOfficeInfo.value.processCount
+  if (count == null) return '0'
+  if (Number(count) < 0) return '探测失败'
+  return String(count)
+})
+const processTagType = computed(() => {
+  const count = Number(libreOfficeInfo.value.processCount || 0)
+  if (count < 0 || libreOfficeInfo.value.excessiveProcesses) return 'danger'
+  return 'success'
+})
+const recoverableTotalCount = computed(() => Number(conversionInfo.value.recoverableTotalCount || 0))
+const stuckOrExhaustedCount = computed(() =>
+  Math.max(Number(conversionInfo.value.attachmentRecoverableCount || 0),
+    Number(conversionInfo.value.attachmentStuckCount || 0) + Number(conversionInfo.value.attachmentExhaustedCount || 0)))
+const problemClasses = computed(() => conversionInfo.value.problemClasses || [])
+const errorBreakdown = computed(() => conversionInfo.value.errorBreakdown || [])
+const libreOfficeAlertDesc = computed(() => {
+  const parts = []
+  if (libreOfficeInfo.value.lastProcessProbeError) {
+    parts.push(`进程探测异常：${libreOfficeInfo.value.lastProcessProbeError}`)
+  }
+  if (libreOfficeInfo.value.lastRebuildReason) {
+    parts.push(`最近重建原因：${libreOfficeInfo.value.lastRebuildReason}`)
+  }
+  if (Number(libreOfficeInfo.value.rebuildsWithoutSuccess || 0) > 0) {
+    parts.push(`连续无成功重建 ${libreOfficeInfo.value.rebuildsWithoutSuccess} 次`)
+  }
+  parts.push('请先点击「转换自检」或「清理重启池」；若进程启动器异常，需重启后端以对齐 JDK 环境。')
+  return parts.join('；')
 })
 const businessTips = computed(() => data.value.businessTips || [])
 const businessTipsTotal = computed(() =>
@@ -539,6 +692,17 @@ function formatDurationMs(value) {
   if (num >= 3600000) return `${(num / 3600000).toFixed(1)} h`
   if (num >= 60000) return `${(num / 60000).toFixed(1)} min`
   return `${Math.round(num)} ms`
+}
+
+function formatRelativeMs(ms) {
+  if (ms == null || Number(ms) < 0) return '启动后暂无'
+  const sec = Math.floor(Number(ms) / 1000)
+  if (sec < 60) return `${sec} 秒前`
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min} 分钟前`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr} 小时前`
+  return `${Math.floor(hr / 24)} 天前`
 }
 
 function plainText(value) {
@@ -649,12 +813,76 @@ function copyReport() {
 }
 
 function handleLibreOfficeCleanup() {
-  cleanupLoading.value = true
-  cleanupLibreOffice().then(res => {
-    proxy.$modal.msgSuccess(res.data?.message || 'LibreOffice 清理任务已执行')
+  ElMessageBox.confirm(
+    '清理重启池会中断当前在途的 Office 转换并重建 soffice 进程，确定继续吗？',
+    '清理重启 LibreOffice 池',
+    {
+      type: 'warning',
+      confirmButtonText: '确认清理重启',
+      cancelButtonText: '取消'
+    }
+  ).then(() => {
+    cleanupLoading.value = true
+    cleanupLibreOffice().then(res => {
+      proxy.$modal.msgSuccess(res.data?.message || 'LibreOffice 清理任务已执行')
+      loadData()
+    }).finally(() => {
+      cleanupLoading.value = false
+    })
+  }).catch(() => {})
+}
+
+function handleLibreOfficeSelfTest() {
+  selfTestLoadingConv.value = true
+  selfTestLibreOffice().then(res => {
+    const result = res.data || {}
+    selfTestResult.value = result
+    if (result.ok) {
+      proxy.$modal.msgSuccess(result.message || 'LibreOffice 转换自检通过')
+    } else {
+      proxy.$modal.msgError(result.message || 'LibreOffice 转换自检失败')
+    }
     loadData()
+  }).catch(() => {
+    proxy.$modal.msgError('转换自检请求失败，请查看后端日志')
   }).finally(() => {
-    cleanupLoading.value = false
+    selfTestLoadingConv.value = false
+  })
+}
+
+function openRecoverDialog() {
+  recoverRecentHours.value = diagnosisHours.value >= 168 ? 168 : 24
+  recoverIncludeUnconvertible.value = false
+  recoverDialogVisible.value = true
+}
+
+function handleConfirmRecover() {
+  recoverLoading.value = true
+  const params = {
+    includeUnconvertible: recoverIncludeUnconvertible.value
+  }
+  if (recoverRecentHours.value > 0) {
+    params.recentHours = recoverRecentHours.value
+  }
+  recoverLibreOfficeConversions(params).then(res => {
+    const result = res.data || {}
+    if (result.blocked) {
+      proxy.$modal.msgError(result.message || '当前 LibreOffice 引擎不可用，已阻止恢复')
+      recoverDialogVisible.value = false
+      loadData()
+      return
+    }
+    if (Number(result.triggeredCount || 0) > 0) {
+      proxy.$modal.msgSuccess(result.message || '恢复任务已投递')
+    } else {
+      proxy.$modal.msgWarning(result.message || '暂无可恢复任务')
+    }
+    recoverDialogVisible.value = false
+    loadData()
+  }).catch(() => {
+    proxy.$modal.msgError('一键恢复请求失败，请查看后端日志')
+  }).finally(() => {
+    recoverLoading.value = false
   })
 }
 
@@ -1137,8 +1365,42 @@ onBeforeUnmount(() => {
 // ── 文档转换卡片 ──────────────────────────────
 .conversion-metrics {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
+}
+
+.conversion-tabs {
+  margin-top: 14px;
+}
+
+.recover-dialog-body {
+  display: grid;
+  gap: 14px;
+}
+
+.recover-desc {
+  margin: 0;
+  color: var(--diag-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.recover-field {
+  display: grid;
+  gap: 8px;
+}
+
+.recover-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--diag-text);
+}
+
+.recover-hint {
+  margin: 0;
+  color: var(--diag-text-3);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .conversion-card {
@@ -1205,6 +1467,12 @@ onBeforeUnmount(() => {
 
 :global(html.dark .diagnosis-page .risk-item) {
   color: #e0c9a8;
+}
+
+@media (max-width: 1280px) {
+  .conversion-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 900px) {

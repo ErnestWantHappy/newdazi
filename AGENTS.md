@@ -125,6 +125,8 @@ npm run dev
 
 当前本机开发库为 `xueyeceping_server_20260729`，由内网服务器 `ry-vue` 完整复制后执行 `sql/teaching_supervision_v1.sql` 和 `sql/teaching_exemption_v1.sql` 得到；后端 `application-druid.yml` 已切换到该库。旧库 `xueyeceping1` 完整保留，不再作为当前联调基线。
 
+2026-11-16 已在本机库执行 `sql/lesson_typing_duration_override_v1.sql`：`biz_lesson_question.typing_duration_override` 已存在（可空 INT），当前覆盖 0 条。该迁移只加列不回填；本地启动后端前必须确认此列存在。正式库尚未执行。
+
 复制源备份位于 `D:\dmwprogram\newdazipingtai\backups\20260729_180020_server_before_local_clone_d827415\ry-vue_server_full.sql`，62,283,806 bytes，SHA-256 `350E73232CB17F0C4D8EC0B973EAE47837976B1752E70ABE8CE686ADA5236BED`。
 
 免抽测迁移前的本机备份位于 `D:\dmwprogram\newdazipingtai\backups\20260730_233001_local_before_teaching_exemption_d827415\xueyeceping_server_20260729_before_teaching_exemption.sql`，62,678,787 bytes，SHA-256 `8095118C6486663DF9EF98F3AF14A4E5C51565F4AF79E1A68F8F5071371D5354`。

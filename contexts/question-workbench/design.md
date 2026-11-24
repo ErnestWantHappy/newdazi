@@ -56,7 +56,7 @@ app-container.qw（单一根节点，DataLabEditor 与全部弹窗都在根容�
 
 ## 2026-11-06 预览实现补充
 
-QuestionCard 直接使用列表既有 nickName，不额外逐题查教师；打字不再渲染重复 excerpt。新增 PythonQuestionPreviewDialog 独立管理加载、失败重试及过期响应丢弃，复用 question 详情、programming 完整/preview 接口。流程图组件新增默认关闭的 canReadAnswer，题库按归属开启，课程设计器保持默认的起始图预览权限。双图切换重新挂载只读画布。无新接口、权限模型、数据库或依赖变更，无需新 ADR。
+QuestionCard 直接使用列表既有 nickName，不额外逐题查教师；打字不再渲染重复 excerpt。新增 PythonQuestionPreviewDialog 独立管理加载、失败重试及过期响应丢弃，复用 question 详情、programming 完整/preview 接口。流程图组件当时新增默认关闭的 canReadAnswer，题库按归属开启，课程设计器保持起始图预览；该属性已于 2026-11-16 移除，统一改由服务端只读预览接口裁决，见下节。双图切换重新挂载只读画布。
 
 ## 2026-11-06 正式状态覆盖
 
@@ -67,3 +67,7 @@ QuestionCard 直接使用列表既有 nickName，不额外逐题查教师；打�
 题库通用列表和详情仍供工作台读取题干、测试点与归属信息，但`practical + PYTHON`的`answer`/`analysis`只在创建者或管理员响应中保留；其他教师收到空值。裁剪在Controller响应层完成，避免改变课程、考试、成绩分析共用的Mapper语义。前端预览据空值显示“仅题目创建者或管理员可查看参考答案”，不把空答案误报成题目损坏。
 
 操作题四模式计数改为`Promise.allSettled`：单个弱网失败只把该模式标为`null`并显示“题量未知/重新获取”，其他模式保留真实总数；单项重试沿用当前筛选和请求序号，迟到响应不能覆盖新结果。无SQL、新接口或新依赖。
+
+## 2026-11-16 流程图预览统一走服务端只读接口
+
+`FlowchartQuestionPreviewDialog` 移除 `canReadAnswer` 属性，题库页和课程设计器都只调用 `/business/flowchart/question/{id}/preview`；接口新增 `answerJson`，仍不返回 `rulesJson/permissionsJson`。服务端先确认教师侧角色，再按“公开题或本人题”放行，学生与匿名请求拒绝，`teacherConfig/saveTeacherConfig` 归属校验未改。前端不再自行判断答案可见性，避免出现“创建者被旧提示挡住”或“前端误放开”的两类问题。实现与证据见[专题](../course-resource-selection-20261116/design.md)。

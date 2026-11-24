@@ -44,7 +44,7 @@ public class FlowchartController extends BaseController {
     }
 
     /**
-     * 课程选题时允许查看公开题的学生基础图，但不暴露标准答案和结构规则。
+     * 教师侧课程选题可只读预览公开或本人题的基础图和参考答案，不返回编辑配置。
      */
     @PreAuthorize("@ss.hasPermi('business:question:query') or @ss.hasPermi('business:question:edit')")
     @GetMapping("/question/{questionId}/preview")

@@ -33,6 +33,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Date;
 import java.util.Collections;
 import java.util.Arrays;
 import java.util.List;
@@ -42,11 +43,13 @@ import com.ruoyi.system.mapper.SysDeptMapper;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
 
@@ -363,6 +366,23 @@ class BizLessonServiceImplTest
         assertEquals("无权管理该课程", error.getMessage());
         verify(answerDeletionGuardService, never()).assertLessonsDeletable(
                 org.mockito.ArgumentMatchers.any(Long[].class));
+    }
+
+    @Test
+    void savingLessonCarriesOverAutoAdvanceReadyTime()
+    {
+        Date readyAt = new Date(1_761_000_000_000L);
+        BizLessonAssignment previous = new BizLessonAssignment();
+        previous.setAutoAdvanceReadyTime(readyAt);
+        BizLessonAssignment rebuilt = new BizLessonAssignment();
+
+        ReflectionTestUtils.invokeMethod(service, "carryOverReadyTime", rebuilt, previous);
+
+        assertEquals(readyAt, rebuilt.getAutoAdvanceReadyTime());
+
+        BizLessonAssignment added = new BizLessonAssignment();
+        ReflectionTestUtils.invokeMethod(service, "carryOverReadyTime", added, null);
+        assertNull(added.getAutoAdvanceReadyTime());
     }
 
     @Test

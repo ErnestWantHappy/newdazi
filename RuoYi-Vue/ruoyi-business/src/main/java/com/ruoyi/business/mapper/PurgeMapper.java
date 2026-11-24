@@ -89,13 +89,25 @@ public interface PurgeMapper
 
     int deleteAiJobsByLessons(@Param("lessonIds") List<Long> lessonIds);
 
+    int deleteAiEventsByLessons(@Param("lessonIds") List<Long> lessonIds);
+
+    int deleteAiApplyAuditsByLessons(@Param("lessonIds") List<Long> lessonIds);
+
     int deleteScoreAdjustmentsByLessons(@Param("lessonIds") List<Long> lessonIds);
 
     int deleteAssignmentHistoryRowsByLessons(@Param("lessonIds") List<Long> lessonIds);
 
-    int clearAssignmentNextPointersByLessons(@Param("lessonIds") List<Long> lessonIds);
+    int deleteAssignmentHistoryRowsByNextLessonIds(@Param("lessonIds") List<Long> lessonIds);
+
+    int deleteGroupSnapshotMembersByLessons(@Param("lessonIds") List<Long> lessonIds);
+
+    int deleteGroupSnapshotGroupsByLessons(@Param("lessonIds") List<Long> lessonIds);
 
     int deleteGroupSnapshotsByLessons(@Param("lessonIds") List<Long> lessonIds);
+
+    int deleteTheoryRedoHistoryByLessons(@Param("lessonIds") List<Long> lessonIds);
+
+    int deleteTypingRedoHistoryByLessons(@Param("lessonIds") List<Long> lessonIds);
 
     int deleteClassScopesByLessons(@Param("lessonIds") List<Long> lessonIds);
 

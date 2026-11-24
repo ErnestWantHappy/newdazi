@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.stream.Collectors;
 import com.alibaba.druid.stat.DruidStatManagerFacade;
+import com.ruoyi.business.service.ConversionDiagnosisService;
 import com.ruoyi.business.utils.FileConversionUtils;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,6 +73,9 @@ public class SystemDiagnosisController
 
     @Autowired(required = false)
     private SqlSessionFactory sqlSessionFactory;
+
+    @Autowired
+    private ConversionDiagnosisService conversionDiagnosisService;
 
     /**
      * 单个探针超时预算：collectServer 内含固定 1 秒 OSHI tick 差分采样，
@@ -316,6 +320,22 @@ public class SystemDiagnosisController
         result.put("message", FileConversionUtils.cleanupAndRestartForMaintenance());
         result.put("libreOffice", FileConversionUtils.getHealthSnapshot());
         return AjaxResult.success(result);
+    }
+
+    @PreAuthorize("@ss.hasAnyRoles('admin,researcher')")
+    @PostMapping("/libre-office/self-test")
+    public AjaxResult selfTestLibreOffice()
+    {
+        return AjaxResult.success(conversionDiagnosisService.runSelfTest());
+    }
+
+    @PreAuthorize("@ss.hasAnyRoles('admin,researcher')")
+    @PostMapping("/libre-office/recover")
+    public AjaxResult recoverLibreOffice(
+            @RequestParam(value = "includeUnconvertible", defaultValue = "false") boolean includeUnconvertible,
+            @RequestParam(value = "recentHours", required = false) Integer recentHours)
+    {
+        return AjaxResult.success(conversionDiagnosisService.recoverStuckConversions(includeUnconvertible, recentHours));
     }
 
     /**
@@ -628,48 +648,7 @@ public class SystemDiagnosisController
 
     private Map<String, Object> collectConversion()
     {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("libreOffice", FileConversionUtils.getHealthSnapshot());
-        if (conversionExecutor == null)
-        {
-            data.put("available", false);
-            return data;
-        }
-        ThreadPoolExecutor executor = conversionExecutor.getThreadPoolExecutor();
-        int queueSize = executor.getQueue().size();
-        int remainingCapacity = executor.getQueue().remainingCapacity();
-        data.put("available", true);
-        data.put("activeCount", executor.getActiveCount());
-        data.put("poolSize", executor.getPoolSize());
-        data.put("corePoolSize", executor.getCorePoolSize());
-        data.put("maximumPoolSize", executor.getMaximumPoolSize());
-        data.put("queueSize", queueSize);
-        data.put("queueRemainingCapacity", remainingCapacity);
-        data.put("queueCapacity", queueSize + remainingCapacity);
-        data.put("completedTaskCount", executor.getCompletedTaskCount());
-        data.put("taskCount", executor.getTaskCount());
-        data.put("dailyWaitingCount", countBySql(
-                "select count(1) from biz_student_answer where preview_status in ('pending','converting')"));
-        data.put("dailyFailedCount", countBySql(
-                "select count(1) from biz_student_answer where preview_status = 'failed'"));
-        data.put("dailyFailedRecent7d", countBySql(
-                "select count(1) from biz_student_answer where preview_status = 'failed' "
-                        + "and coalesce(preview_last_retry_time, submit_time) >= date_sub(now(), interval 7 day)"));
-        data.put("countyWaitingCount", countBySql(
-                "select count(1) from biz_county_exam_answer where preview_status in ('pending','converting')"));
-        data.put("countyFailedCount", countBySql(
-                "select count(1) from biz_county_exam_answer where preview_status = 'failed'"));
-        data.put("countyFailedRecent7d", countBySql(
-                "select count(1) from biz_county_exam_answer where preview_status = 'failed' "
-                        + "and coalesce(preview_last_retry_time, submit_time) >= date_sub(now(), interval 7 day)"));
-        // 失败原因是累计值，先按原因分组，避免把 321 条历史失败误读成近 7 天新增。
-        data.put("previewErrorTop5", queryList(
-                "select coalesce(nullif(trim(preview_error_message), ''), '未记录原因') as errorMessage, "
-                        + "count(1) as total, max(coalesce(preview_last_retry_time, submit_time)) as lastTime "
-                        + "from biz_student_answer where preview_status = 'failed' "
-                        + "group by coalesce(nullif(trim(preview_error_message), ''), '未记录原因') "
-                        + "order by total desc limit 5"));
-        return data;
+        return conversionDiagnosisService.collectConversion(conversionExecutor);
     }
 
     private List<Map<String, Object>> collectSlowSql()
@@ -732,7 +711,7 @@ public class SystemDiagnosisController
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> buildHealth(Server server, Map<String, Object> cache, List<Map<String, Object>> slowSql,
+    Map<String, Object> buildHealth(Server server, Map<String, Object> cache, List<Map<String, Object>> slowSql,
             List<Map<String, Object>> errors, List<Map<String, Object>> slowOperations, Map<String, Object> conversion,
             int diagnosisHours)
     {
@@ -742,11 +721,11 @@ public class SystemDiagnosisController
         {
             risks.add("JVM 已用内存达到最大上限的 " + Math.round(jvmUsageOfMax) + "%，优先排查大文件预览、导出或批量查询。");
         }
-        if (server.getMem() != null && server.getMem().getUsage() >= 85)
+        if (server != null && server.getMem() != null && server.getMem().getUsage() >= 85)
         {
             risks.add("服务器内存使用率超过 85%，可能存在并发压力或进程占用。");
         }
-        if (!(Boolean) cache.getOrDefault("available", false))
+        if (cache == null || !(Boolean) cache.getOrDefault("available", false))
         {
             risks.add("Redis 缓存不可用，登录令牌、验证码、防重提交和限流可能受影响。");
         }
@@ -760,13 +739,25 @@ public class SystemDiagnosisController
         {
             risks.add("近 " + diagnosisHours + " 小时内有 " + actionableSlowOperations + " 个需关注慢接口，可能影响并发体验。");
         }
-        if (!slowSql.isEmpty() && actionableErrors == 0 && actionableSlowOperations == 0)
+        if (slowSql != null && !slowSql.isEmpty() && actionableErrors == 0 && actionableSlowOperations == 0)
         {
             risks.add("Druid 已记录 SQL 耗时，建议结合慢接口和操作日志定位用户行为。");
         }
         Map<String, Object> libreOffice = conversion == null ? null : (Map<String, Object>) conversion.get("libreOffice");
         if (libreOffice != null)
         {
+            if (Boolean.FALSE.equals(libreOffice.get("healthy")))
+            {
+                String unhealthyReason = String.valueOf(libreOffice.getOrDefault("unhealthyReason", ""));
+                risks.add("LibreOffice 健康检查异常："
+                        + (unhealthyReason.isEmpty() ? "请检查进程状态或执行转换自检" : unhealthyReason) + "。");
+            }
+            String probeError = String.valueOf(libreOffice.getOrDefault("lastProcessProbeError", ""));
+            if (!probeError.isEmpty())
+            {
+                risks.add("LibreOffice 系统进程探测异常（" + probeError
+                        + "），可能是运行环境或 JDK 升级导致，建议核查服务器并重启后端。");
+            }
             if (Boolean.TRUE.equals(libreOffice.get("excessiveProcesses")))
             {
                 risks.add("LibreOffice 进程数超过阈值，建议执行维护清理任务并观察转换队列。");
@@ -776,13 +767,22 @@ public class SystemDiagnosisController
                 risks.add("LibreOffice 服务池当前不可用，操作题预览转换可能排队或无法生成。");
             }
         }
+        if (conversion != null && Boolean.TRUE.equals(conversion.get("zombieBacklog")))
+        {
+            long stuckOrExhausted = Math.max(
+                    number(conversion.get("attachmentRecoverableCount")),
+                    number(conversion.get("attachmentStuckCount")) + number(conversion.get("attachmentExhaustedCount")));
+            risks.add("文档转换存在 " + stuckOrExhausted
+                    + " 份卡死或耗尽重试的有效作品，但转换线程池当前空闲，请在下方执行一键恢复。");
+        }
         if (conversion != null && number(conversion.get("queueSize")) > 0)
         {
             risks.add("文档转换队列存在等待任务，集中上传时请关注 conversion 线程池消费速度。");
         }
-        if (conversion != null && number(conversion.get("dailyFailedCount")) + number(conversion.get("countyFailedCount")) > 0)
+        if (conversion != null && (number(conversion.get("dailyFailedCount")) + number(conversion.get("countyFailedCount")) > 0
+                || number(conversion.get("attachmentFailed7dCount")) > 0))
         {
-            risks.add("存在文档预览转换失败记录，学生端会保持温和提示，后台需结合日志排查 LibreOffice。");
+            risks.add("存在文档预览转换失败记录，学生端会保持温和提示，后台需结合异常班级明细排查。");
         }
         Map<String, Object> health = new LinkedHashMap<>();
         health.put("level", risks.isEmpty() ? "stable" : "warning");
@@ -804,7 +804,7 @@ public class SystemDiagnosisController
     }
 
     @SuppressWarnings("unchecked")
-    private String buildReport(Map<String, Object> data, List<Map<String, Object>> adviceSummary, List<SysPerfEvent> perfEvents)
+    String buildReport(Map<String, Object> data, List<Map<String, Object>> adviceSummary, List<SysPerfEvent> perfEvents)
     {
         int hours = data.get("diagnosisHours") instanceof Number
                 ? ((Number) data.get("diagnosisHours")).intValue()
@@ -821,7 +821,7 @@ public class SystemDiagnosisController
 
         builder.append("【当前结论】\n");
         builder.append("- 资源：");
-        if (server.getMem() != null && server.getMem().getUsage() >= 85)
+        if (server != null && server.getMem() != null && server.getMem().getUsage() >= 85)
         {
             builder.append("服务器内存 ").append(Math.round(server.getMem().getUsage())).append("%，需关注\n");
         }
@@ -839,10 +839,21 @@ public class SystemDiagnosisController
         builder.append(slowOperations == null || slowOperations.isEmpty() ? "无慢接口\n" : "有 " + slowOperations.size() + " 个慢接口\n");
         if (conversion != null)
         {
-            builder.append("- 转换：活跃线程 ").append(conversion.getOrDefault("activeCount", 0))
+            boolean loHealthy = libreOffice != null && Boolean.TRUE.equals(libreOffice.get("healthy"));
+            String loReason = libreOffice == null ? "" : String.valueOf(libreOffice.getOrDefault("unhealthyReason", ""));
+            long sinceSuccessMs = libreOffice != null && libreOffice.get("sinceLastSuccessMs") instanceof Number
+                    ? ((Number) libreOffice.get("sinceLastSuccessMs")).longValue() : -1L;
+            String lastSuccessDesc = sinceSuccessMs >= 0 ? (sinceSuccessMs / 1000L) + " 秒前" : "启动后暂无";
+            builder.append("- 转换：引擎").append(loHealthy ? "健康" : "异常")
+                    .append(loReason.isEmpty() ? "" : "（" + loReason + "）")
+                    .append("，活跃线程 ").append(conversion.getOrDefault("activeCount", 0))
                     .append("，队列 ").append(conversion.getOrDefault("queueSize", 0))
                     .append("，LibreOffice 进程 ")
                     .append(libreOffice == null ? 0 : libreOffice.getOrDefault("processCount", 0))
+                    .append("，最近成功 ").append(lastSuccessDesc)
+                    .append("，卡死 ").append(conversion.getOrDefault("attachmentStuckCount", 0))
+                    .append("，耗尽重试 ").append(conversion.getOrDefault("attachmentExhaustedCount", 0))
+                    .append("，可恢复 ").append(conversion.getOrDefault("recoverableTotalCount", 0))
                     .append("\n");
         }
 

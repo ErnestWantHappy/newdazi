@@ -20,6 +20,9 @@ public interface BizLessonQuestionMapper
      */
     public BizLessonQuestion selectBizLessonQuestionById(Long id);
 
+    /** 按课程读取关联（含本课程打字时长覆盖），保存课程前用于保留旧覆盖。 */
+    public List<BizLessonQuestion> selectByLessonId(Long lessonId);
+
 
     /**
      * 查询课程-题目关联列表

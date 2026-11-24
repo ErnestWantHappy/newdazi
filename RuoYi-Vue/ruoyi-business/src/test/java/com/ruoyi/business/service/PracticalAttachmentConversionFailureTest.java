@@ -157,11 +157,107 @@ class PracticalAttachmentConversionFailureTest
         assertTrue(sql.contains("file_kind IN ('OFFICE', 'PDF', 'IMAGE')"));
         assertTrue(sql.contains("COALESCE(update_time, create_time) <= ?"));
         assertTrue(sql.contains("normalized_retry_count < ?"));
+        assertTrue(sql.contains("version_status = 'CURRENT'"));
+        assertTrue(sql.contains("NOT LIKE '%该文件无法转换为预览%'"));
         assertTrue(sql.contains("LIMIT 200"));
         String release = configuration.getMappedStatement("com.ruoyi.business.mapper.PracticalArtifactMapper.releaseAttachmentNormalizationClaim")
                 .getBoundSql(java.util.Collections.singletonMap("attachmentId", 1L)).getSql();
         org.junit.jupiter.api.Assertions.assertFalse(release.contains("normalized_retry_count"));
         assertTrue(release.contains("normalized_status = 'converting'"));
+    }
+
+    @Test
+    void legacyAnswerRetrySqlExcludesNewPracticalVersionRows() throws Exception {
+        org.apache.ibatis.session.Configuration configuration = new org.apache.ibatis.session.Configuration();
+        try (java.io.InputStream input = getClass().getClassLoader()
+                .getResourceAsStream("mapper/business/BizStudentAnswerMapper.xml")) {
+            new org.apache.ibatis.builder.xml.XMLMapperBuilder(input, configuration, "BizStudentAnswerMapper.xml",
+                    configuration.getSqlFragments()).parse();
+        }
+        java.util.Map<String, Object> autoParams = new java.util.HashMap<>();
+        autoParams.put("retryBefore", new java.util.Date());
+        autoParams.put("stuckBefore", new java.util.Date());
+        autoParams.put("maxRetryCount", 3);
+        String autoSql = configuration.getMappedStatement(
+                "com.ruoyi.business.mapper.BizStudentAnswerMapper.selectRecoverablePracticalAnswersForRetry")
+                .getBoundSql(autoParams).getSql().replaceAll("\\s+", " ");
+        assertTrue(autoSql.contains("a.practical_version_id IS NULL"));
+
+        java.util.Map<String, Object> manualParams = new java.util.HashMap<>();
+        manualParams.put("lessonId", 1L);
+        manualParams.put("questionId", 2L);
+        manualParams.put("classCode", "1");
+        manualParams.put("entryYear", "2026");
+        manualParams.put("deptId", 10L);
+        manualParams.put("stuckBefore", new java.util.Date());
+        String manualSql = configuration.getMappedStatement(
+                "com.ruoyi.business.mapper.BizStudentAnswerMapper.selectRecoverablePracticalAnswersForManualRetry")
+                .getBoundSql(manualParams).getSql().replaceAll("\\s+", " ");
+        assertTrue(manualSql.contains("a.practical_version_id IS NULL"));
+    }
+
+    @Test
+    void retryRollsBackRetryCountWhenConversionQueueIsFull() {
+        PracticalAttachment attachment = attachment(201L);
+        attachment.setNormalizedStatus("failed");
+        org.mockito.Mockito.when(artifactMapper.selectAttachmentById(201L)).thenReturn(attachment);
+        org.mockito.Mockito.when(artifactMapper.resetAttachmentNormalization(
+                org.mockito.ArgumentMatchers.eq(201L), org.mockito.ArgumentMatchers.any())).thenReturn(1);
+        PracticalAttachmentConversionService proxy = org.mockito.Mockito.mock(PracticalAttachmentConversionService.class);
+        ReflectionTestUtils.setField(service, "self", proxy);
+        org.mockito.Mockito.when(proxy.convertAsync(201L)).thenReturn(false);
+
+        org.junit.jupiter.api.Assertions.assertFalse(service.retry(201L));
+        org.mockito.Mockito.verify(artifactMapper).rollbackAttachmentRetryCount(201L);
+    }
+
+    @Test
+    void manualRetryUnlocksExhaustedAttachmentAndResetsLegacyRow() {
+        PracticalAttachment attachment = attachment(202L);
+        attachment.setFileOrder(0);
+        attachment.setVersionId(88L);
+        attachment.setFileKind("OFFICE");
+        attachment.setNormalizedStatus("converting");
+        attachment.setNormalizedRetryCount(3);
+        attachment.setPreviewStatus("pending");
+        attachment.setResourcePath("/profile/upload/nonexistent/a.docx");
+        org.mockito.Mockito.when(artifactMapper.selectAttachmentById(202L)).thenReturn(attachment);
+        org.mockito.Mockito.when(artifactMapper.resetAttachmentForManualRetry(
+                org.mockito.ArgumentMatchers.eq(202L), org.mockito.ArgumentMatchers.any())).thenReturn(1);
+        PracticalAttachmentConversionService proxy = org.mockito.Mockito.mock(PracticalAttachmentConversionService.class);
+        ReflectionTestUtils.setField(service, "self", proxy);
+        org.mockito.Mockito.when(proxy.convertAsync(202L)).thenReturn(true);
+
+        assertTrue(service.retry(202L, true, false));
+        org.mockito.Mockito.verify(artifactMapper).resetAttachmentForManualRetry(
+                org.mockito.ArgumentMatchers.eq(202L), org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verify(studentAnswerMapper).updatePreviewByPracticalVersion(88L, "pending", null, null);
+        org.mockito.Mockito.verify(proxy).convertAsync(202L);
+    }
+
+    @Test
+    void manualRetryBlocksUnconvertibleUnlessExplicitlyAllowed() {
+        PracticalAttachment attachment = attachment(203L);
+        attachment.setFileKind("OFFICE");
+        attachment.setNormalizedStatus("failed");
+        attachment.setPreviewErrorMessage(FileConversionUtils.UNCONVERTIBLE_MESSAGE);
+        attachment.setResourcePath("/profile/upload/nonexistent/b.docx");
+        org.mockito.Mockito.when(artifactMapper.selectAttachmentById(203L)).thenReturn(attachment);
+
+        org.junit.jupiter.api.Assertions.assertFalse(service.retry(203L, true, false));
+        org.mockito.Mockito.verify(artifactMapper, org.mockito.Mockito.never())
+                .resetAttachmentForManualRetry(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
+
+        org.mockito.Mockito.when(artifactMapper.resetAttachmentForManualRetry(
+                org.mockito.ArgumentMatchers.eq(203L), org.mockito.ArgumentMatchers.any())).thenReturn(1);
+        PracticalAttachmentConversionService proxy = org.mockito.Mockito.mock(PracticalAttachmentConversionService.class);
+        ReflectionTestUtils.setField(service, "self", proxy);
+        org.mockito.Mockito.when(proxy.convertAsync(203L)).thenReturn(true);
+
+        assertTrue(service.retry(203L, true, true));
+        org.mockito.Mockito.verify(artifactMapper).resetAttachmentForManualRetry(
+                org.mockito.ArgumentMatchers.eq(203L), org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verify(proxy).convertAsync(203L);
     }
 
     private PracticalAttachment attachment(Long id)

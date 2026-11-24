@@ -365,6 +365,11 @@ public class PracticalArtifactService
 
     public void enrichSubmissions(List<PracticalSubmissionVo> submissions)
     {
+        enrichSubmissions(submissions, true);
+    }
+
+    public void enrichSubmissions(List<PracticalSubmissionVo> submissions, boolean autoDispatchPending)
+    {
         if (submissions == null) return;
         for (PracticalSubmissionVo submission : submissions)
         {
@@ -387,11 +392,14 @@ public class PracticalArtifactService
                 submission.setAttachments(artifactMapper.selectAttachmentsByVersion(
                         submission.getPracticalVersionId()));
                 hydrateNormalizedPages(submission.getAttachments());
-                for (PracticalAttachment attachment : submission.getAttachments())
+                if (autoDispatchPending)
                 {
-                    if (attachment != null && "pending".equals(attachment.getNormalizedStatus()))
+                    for (PracticalAttachment attachment : submission.getAttachments())
                     {
-                        conversionService.convertAsync(attachment.getAttachmentId());
+                        if (attachment != null && "pending".equals(attachment.getNormalizedStatus()))
+                        {
+                            conversionService.convertAsync(attachment.getAttachmentId());
+                        }
                     }
                 }
             }
@@ -414,21 +422,51 @@ public class PracticalArtifactService
 
     public int retryFailedAttachments(List<PracticalSubmissionVo> submissions)
     {
-        int accepted = 0;
-        if (submissions == null) return accepted;
-        for (PracticalSubmissionVo submission : submissions)
+        Object triggered = retryFailedAttachmentsSummary(submissions).get("triggeredCount");
+        return triggered instanceof Number ? ((Number) triggered).intValue() : 0;
+    }
+
+    /** 教师手动触发当前班级的失败/卡死附件重转并返回精确统计。 */
+    public Map<String, Object> retryFailedAttachmentsSummary(List<PracticalSubmissionVo> submissions)
+    {
+        int matched = 0;
+        int triggered = 0;
+        int skipped = 0;
+        int skippedUnconvertible = 0;
+        if (submissions != null)
         {
-            if (submission == null || submission.getAttachments() == null) continue;
-            for (PracticalAttachment attachment : submission.getAttachments())
+            for (PracticalSubmissionVo submission : submissions)
             {
-                if (isRecoverableNormalization(attachment)
-                        && conversionService.retry(attachment.getAttachmentId()))
+                if (submission == null || submission.getAttachments() == null) continue;
+                for (PracticalAttachment attachment : submission.getAttachments())
                 {
-                    accepted++;
+                    if (isUnconvertibleAttachment(attachment))
+                    {
+                        skippedUnconvertible++;
+                        continue;
+                    }
+                    if (!isRecoverableNormalization(attachment))
+                    {
+                        continue;
+                    }
+                    matched++;
+                    if (conversionService.retry(attachment.getAttachmentId(), true, false))
+                    {
+                        triggered++;
+                    }
+                    else
+                    {
+                        skipped++;
+                    }
                 }
             }
         }
-        return accepted;
+        Map<String, Object> summary = new HashMap<String, Object>();
+        summary.put("matchedCount", matched);
+        summary.put("triggeredCount", triggered);
+        summary.put("skippedCount", skipped);
+        summary.put("skippedUnconvertibleCount", skippedUnconvertible);
+        return summary;
     }
 
     /** 小时任务兜底捞回失败或卡住的多附件页图任务。 */
@@ -505,20 +543,47 @@ public class PracticalArtifactService
         return result;
     }
 
-    /** 正常转换可能耗时，只有失败或超过十分钟的卡住任务才允许人工重试。 */
+    /**
+     * 教师手动重转准入判定：
+     * 仅拦截真正“不可转换毒文件”与 10 分钟内仍在正常执行的任务；
+     * 因系统故障烧满自动重试次数或卡死在 pending/converting 的有效作品必须允许教师一键救回。
+     */
     private boolean isRecoverableNormalization(PracticalAttachment attachment)
     {
         if (attachment == null || attachment.getAttachmentId() == null
-                || (attachment.getNormalizedRetryCount() != null && attachment.getNormalizedRetryCount() >= 3))
+                || "unsupported".equals(attachment.getNormalizedStatus())
+                || isUnconvertibleAttachment(attachment))
         {
             return false;
         }
         if ("failed".equals(attachment.getNormalizedStatus())) return true;
-        if (!"converting".equals(attachment.getNormalizedStatus())) return false;
-        Date reference = attachment.getNormalizedLastRetryTime();
-        if (reference == null) reference = attachment.getUpdateTime();
-        return reference != null
-                && System.currentTimeMillis() - reference.getTime() >= STUCK_NORMALIZATION_TIMEOUT_MILLIS;
+        if ("OFFICE".equals(attachment.getFileKind()) && "failed".equals(attachment.getPreviewStatus())) return true;
+        long now = System.currentTimeMillis();
+        if ("converting".equals(attachment.getNormalizedStatus())
+                || "pending".equals(attachment.getNormalizedStatus()))
+        {
+            Date normRef = attachment.getNormalizedLastRetryTime();
+            if (normRef == null) normRef = attachment.getUpdateTime();
+            if (normRef == null) normRef = attachment.getCreateTime();
+            if (normRef != null && now - normRef.getTime() >= STUCK_NORMALIZATION_TIMEOUT_MILLIS) return true;
+        }
+        if ("OFFICE".equals(attachment.getFileKind())
+                && ("converting".equals(attachment.getPreviewStatus())
+                || "pending".equals(attachment.getPreviewStatus())))
+        {
+            Date prevRef = attachment.getPreviewLastRetryTime();
+            if (prevRef == null) prevRef = attachment.getUpdateTime();
+            if (prevRef == null) prevRef = attachment.getCreateTime();
+            if (prevRef != null && now - prevRef.getTime() >= STUCK_NORMALIZATION_TIMEOUT_MILLIS) return true;
+        }
+        return false;
+    }
+
+    private boolean isUnconvertibleAttachment(PracticalAttachment attachment)
+    {
+        if (attachment == null) return false;
+        return com.ruoyi.business.utils.FileConversionUtils.isUnconvertibleMessage(attachment.getPreviewErrorMessage())
+                || com.ruoyi.business.utils.FileConversionUtils.isUnconvertibleMessage(attachment.getNormalizedErrorMessage());
     }
 
     private List<PracticalUploadTicket> resolveTickets(Long studentId,

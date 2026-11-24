@@ -1,5 +1,11 @@
 # 外部协议与实时链路
 
+## 2026-11-23 Excel 批改预览适应页宽（130 正式 1.30.107）
+
+`FileConversionUtils` → `SpreadsheetPreviewNormalizer` 用现有 POI 在临时 Excel 副本上设置一页宽、高度自动，沿用打印区域与纸张方向，去掉手动列分页，再由既有 LibreOffice 隔离进程转 PDF。预处理失败时使用原布局转换；课堂附件页图从当前 PDF 单独渲染，使用 `page-jpeg-v4-excel1` 资源地址。旧预览保留到定向重算。无 SQL 迁移或外置配置变更。
+
+本机 XLS/XLSX 双工作表长表均按纵向分页。正式 Linux 已为四年级 1 班指定两份 Excel 各生成一页 PDF 和一张批改页图，教师桌面与窄屏验证通过，原件字节一致。备份与回退见[发布日志](../../contexts/RELEASE_LOG.md)。
+
 ## 2026-10-15PPTX临时副本兼容（130正式1.30.51）
 
 公共FileConversionUtils在既有DOCX预处理后调用PptxPreviewNormalizer；已知PPTX直线/二至五段折线按保存几何展开成只读普通路径，保留负调整值和变换，避免Impress重新布线。短单行输入输出框在严格条件下禁止自动折行。未知形状保持原转换，原件身份/毒文件/隔离进程保持；PDF继续交既有页图v4，无新依赖、配置或渲染器版本变化。反馈四班40份已备份后重算成功，其他缓存不自动刷新，见[设计与边界](../../contexts/pptx-preview-fix-20261015/design.md)。

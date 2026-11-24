@@ -109,11 +109,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!-- 新增：批量新增课程指派记录 -->
     <insert id="batchInsert" parameterType="java.util.List">
         INSERT INTO biz_lesson_assignment
-            (lesson_id, entry_year, class_code, assigner_id, dept_id, assign_time, theory_open, practical_open)
+            (lesson_id, entry_year, class_code, assigner_id, dept_id, assign_time, theory_open, practical_open, auto_advance_ready_time)
         VALUES
         <foreach collection="list" item="item" separator=",">
             (#{item.lessonId}, #{item.entryYear}, #{item.classCode}, #{item.assignerId}, #{item.deptId}, #{item.assignTime},
-             #{item.theoryOpen}, #{item.practicalOpen})
+             #{item.theoryOpen}, #{item.practicalOpen}, #{item.autoAdvanceReadyTime})
         </foreach>
     </insert>
 

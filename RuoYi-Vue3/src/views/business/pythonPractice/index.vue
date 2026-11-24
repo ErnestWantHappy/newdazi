@@ -55,7 +55,7 @@
             <el-option v-for="item in managedClasses" :key="classKey(item)" :value="classKey(item)" :label="classLabel(item)" :disabled="!canSelectClass(item,editForm.classKeys)" />
           </el-select>
           <el-button @click="selectAllClasses(editForm)">全选管理班级</el-button>
-          <span class="draft-tip">已发布题单的修改先保存为草稿，重新发布后学生才看到变化。</span>
+          <span class="draft-tip">题库中修改 Python 题并保存后会实时同步到题单；增删题目或改班级后请点“发布题单”。</span>
         </section>
 
         <main class="designer-main">

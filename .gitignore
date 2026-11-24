@@ -71,3 +71,4 @@ scripts/*/__pycache__/
 
 # 本机 ZCode 会话计划等工具产物，不提交
 /.zcode/
+/.antigravity_progress.md

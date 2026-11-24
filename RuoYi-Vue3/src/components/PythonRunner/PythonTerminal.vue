@@ -245,7 +245,11 @@ watch(() => props.code, () => {
   hasRun.value = false
   reset()
 })
-onBeforeUnmount(() => runner.dispose())
+// 卸载也要作废票据：服务端模式 stop() 只能停本机 runner，拦不住已在途的 HTTP 请求迟到回写。
+onBeforeUnmount(() => {
+  sequence++
+  runner.dispose()
+})
 
 defineExpose({ start, stop, reset })
 </script>

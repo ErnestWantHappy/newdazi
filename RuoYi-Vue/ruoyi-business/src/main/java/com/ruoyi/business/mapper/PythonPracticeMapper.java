@@ -8,7 +8,8 @@ import org.apache.ibatis.annotations.Param;
 /** Python 刷题独立业务域数据访问。 */
 public interface PythonPracticeMapper {
     List<Map<String, Object>> selectPlans(@Param("deptId") Long deptId,
-                                          @Param("entryYear") String entryYear);
+                                          @Param("entryYear") String entryYear,
+                                          @Param("extensionClassId") Long extensionClassId);
     Map<String, Object> selectPlan(@Param("planId") Long planId);
     Map<String, Object> selectPlanByVersion(@Param("planVersionId") Long planVersionId);
     Map<String, Object> selectLatestDraftVersion(@Param("planId") Long planId);
@@ -67,7 +68,12 @@ public interface PythonPracticeMapper {
     int countPlanClasses(@Param("planVersionId") Long planVersionId);
 
     int insertSnapshot(Map<String, Object> params);
+    int updateSnapshot(Map<String, Object> params);
     int insertSnapshotCase(Map<String, Object> params);
+    int upsertSnapshotCase(Map<String, Object> params);
+    int deleteExcessSnapshotCases(@Param("snapshotId") Long snapshotId,
+                                  @Param("maxOrderNum") int maxOrderNum);
+    List<Long> selectPythonSnapshotIdsByQuestion(@Param("questionId") Long questionId);
     int insertPlanQuestion(Map<String, Object> params);
     int deletePlanQuestion(@Param("planVersionId") Long planVersionId,
                            @Param("questionId") Long questionId);

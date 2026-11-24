@@ -20,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.ruoyi.business.domain.PracticalAttachment;
 import com.ruoyi.business.domain.vo.PracticalSubmissionVo;
 import com.ruoyi.business.mapper.PracticalArtifactMapper;
+import com.ruoyi.business.utils.FileConversionUtils;
 
 @ExtendWith(MockitoExtension.class)
 class PracticalArtifactRetryServiceTest
@@ -57,23 +58,46 @@ class PracticalArtifactRetryServiceTest
     }
 
     @Test
-    void shouldRetryFailedAndStaleAttachmentsButProtectActiveOrExhaustedConversions()
+    void shouldRetryExhaustedAndStuckPendingAttachmentsWhileProtectingActiveAndUnconvertible()
     {
-        PracticalAttachment failed = attachment(1L, "failed", new Date(), 0);
-        PracticalAttachment stale = attachment(2L, "converting",
-                new Date(System.currentTimeMillis() - 11L * 60L * 1000L), 1);
-        PracticalAttachment active = attachment(3L, "converting", new Date(), 0);
-        PracticalAttachment exhausted = attachment(4L, "failed", new Date(), 3);
-        PracticalSubmissionVo submission = new PracticalSubmissionVo();
-        submission.setAttachments(Arrays.asList(failed, stale, active, exhausted));
-        when(conversionService.retry(1L)).thenReturn(true);
-        when(conversionService.retry(2L)).thenReturn(true);
+        Date now = new Date();
+        Date elevenMinutesAgo = new Date(System.currentTimeMillis() - 11L * 60L * 1000L);
+        PracticalAttachment failed = attachment(1L, "failed", now, 0);
+        PracticalAttachment staleConverting = attachment(2L, "converting", elevenMinutesAgo, 1);
+        PracticalAttachment exhaustedFailed = attachment(4L, "failed", now, 3);
+        PracticalAttachment stuckPending = attachment(5L, "pending", elevenMinutesAgo, 3);
+        PracticalAttachment officePreviewPendingStuck = attachment(6L, "success", elevenMinutesAgo, 3);
+        officePreviewPendingStuck.setFileKind("OFFICE");
+        officePreviewPendingStuck.setPreviewStatus("pending");
+        officePreviewPendingStuck.setPreviewLastRetryTime(elevenMinutesAgo);
 
-        assertEquals(2, service.retryFailedAttachments(Collections.singletonList(submission)));
-        verify(conversionService).retry(1L);
-        verify(conversionService).retry(2L);
-        verify(conversionService, never()).retry(3L);
-        verify(conversionService, never()).retry(4L);
+        PracticalAttachment active = attachment(3L, "converting", now, 0);
+        PracticalAttachment unconvertible = attachment(7L, "failed", now, 3);
+        unconvertible.setPreviewErrorMessage(FileConversionUtils.UNCONVERTIBLE_MESSAGE);
+
+        PracticalSubmissionVo submission = new PracticalSubmissionVo();
+        submission.setAttachments(Arrays.asList(
+                failed, staleConverting, active, exhaustedFailed, stuckPending,
+                officePreviewPendingStuck, unconvertible));
+        when(conversionService.retry(1L, true, false)).thenReturn(true);
+        when(conversionService.retry(2L, true, false)).thenReturn(true);
+        when(conversionService.retry(4L, true, false)).thenReturn(true);
+        when(conversionService.retry(5L, true, false)).thenReturn(true);
+        when(conversionService.retry(6L, true, false)).thenReturn(true);
+
+        Map<String, Object> summary = service.retryFailedAttachmentsSummary(Collections.singletonList(submission));
+        assertEquals(5, summary.get("matchedCount"));
+        assertEquals(5, summary.get("triggeredCount"));
+        assertEquals(0, summary.get("skippedCount"));
+        assertEquals(1, summary.get("skippedUnconvertibleCount"));
+
+        verify(conversionService).retry(1L, true, false);
+        verify(conversionService).retry(2L, true, false);
+        verify(conversionService).retry(4L, true, false);
+        verify(conversionService).retry(5L, true, false);
+        verify(conversionService).retry(6L, true, false);
+        verify(conversionService, never()).retry(eq(3L), eq(true), eq(false));
+        verify(conversionService, never()).retry(eq(7L), eq(true), eq(false));
     }
 
     @Test

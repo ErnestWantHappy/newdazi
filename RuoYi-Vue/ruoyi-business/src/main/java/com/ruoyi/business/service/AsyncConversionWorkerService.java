@@ -151,6 +151,7 @@ public class AsyncConversionWorkerService {
                 markFailed(answer, "PDF 文件生成失败");
             }
         } catch (Exception e) {
+            Thread.interrupted();
             log.error("【异步转换】异常 answerId={}, error={}", answerId, e.getMessage(), e);
             markFailed(answer, "转换执行异常：" + e.getMessage());
         }
@@ -227,6 +228,7 @@ public class AsyncConversionWorkerService {
             answer.setNormalizedErrorMessage(null);
             countyExamAnswerMapper.updatePreviewStatus(answer);
         } catch (Exception e) {
+            Thread.interrupted();
             log.error("【区域抽测页图】异常 answerId={}, error={}", answerId, e.getMessage(), e);
             markCountyFailed(answer, e.getMessage() == null ? "页图生成异常" : e.getMessage());
         }

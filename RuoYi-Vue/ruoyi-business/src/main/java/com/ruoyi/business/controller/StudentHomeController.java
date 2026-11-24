@@ -309,8 +309,9 @@ public class StudentHomeController extends BaseController
         assignmentQuery.setEntryYear(student.getEntryYear());
         assignmentQuery.setClassCode(student.getClassCode());
         assignmentQuery.setDeptId(deptId);
-        java.util.List<BizLessonAssignment> assignmentRows = lessonAssignmentMapper.selectBizLessonAssignmentList(assignmentQuery);
-        BizLessonAssignment currentAssignment = assignmentRows == null || assignmentRows.isEmpty() ? null : assignmentRows.get(0);
+        // 按已确定的当前 lessonId 精确取指派行；无序列表取首行在一班多指派时可能读到别的课。
+        BizLessonAssignment currentAssignment = lessonAssignmentMapper.selectBizLessonAssignmentList(assignmentQuery).stream()
+                .filter(row -> lessonId.equals(row.getLessonId())).findFirst().orElse(null);
         boolean theoryOpen = currentAssignment != null && Integer.valueOf(1).equals(currentAssignment.getTheoryOpen());
         boolean practicalOpen = currentAssignment != null && Integer.valueOf(1).equals(currentAssignment.getPracticalOpen());
 
@@ -367,6 +368,7 @@ public class StudentHomeController extends BaseController
      * 学生课堂签到（考勤课主路径；测评课也可点签到但不计作业分）
      */
     @PostMapping("/checkin")
+    @PreAuthorize("@studentSs.isStudent()")
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult checkin(@RequestBody Map<String, Object> body)
     {
@@ -574,6 +576,7 @@ public class StudentHomeController extends BaseController
      * 提交学生答案
      */
     @PostMapping("/submit-answers")
+    @PreAuthorize("@studentSs.isStudent()")
     public AjaxResult submitAnswers(@RequestBody SubmitAnswerRequest request)
     {
         LoginUser loginUser = SecurityUtils.getLoginUser();
@@ -919,10 +922,8 @@ public class StudentHomeController extends BaseController
 
     private void assertPracticalOpen(BizStudent student, Long deptId, Long lessonId, Long questionId)
     {
-        BizLessonAssignment query = new BizLessonAssignment();
-        query.setEntryYear(student.getEntryYear()); query.setClassCode(student.getClassCode()); query.setDeptId(deptId);
-        List<BizLessonAssignment> rows = lessonAssignmentMapper.selectBizLessonAssignmentList(query);
-        BizLessonAssignment current = rows == null || rows.isEmpty() ? null : rows.get(0);
+        BizLessonAssignment current = lessonAssignmentMapper.selectCurrentAssignment(
+                student.getEntryYear(), student.getClassCode(), deptId);
         if (current == null || !lessonId.equals(current.getLessonId())
                 || (!Integer.valueOf(1).equals(current.getPracticalOpen())
                     && !classroomTaskStateService.isReturned(student.getStudentId(), lessonId, questionId)))
@@ -932,10 +933,9 @@ public class StudentHomeController extends BaseController
     private String validateQuestionGates(BizStudent student, Long deptId, Long lessonId,
                                          Map<Long, String> answers, Map<Long, BizLessonQuestionDetailVo> questionMap)
     {
-        BizLessonAssignment query = new BizLessonAssignment();
-        query.setEntryYear(student.getEntryYear()); query.setClassCode(student.getClassCode()); query.setDeptId(deptId);
-        List<BizLessonAssignment> rows = lessonAssignmentMapper.selectBizLessonAssignmentList(query);
-        BizLessonAssignment current = rows == null || rows.isEmpty() ? null : rows.get(0);
+        // 与 validateSubmissionAccess 同源：当前课必须按 assign_time 排序并排除归档课，无序列表的 get(0) 在多行时不可靠。
+        BizLessonAssignment current = lessonAssignmentMapper.selectCurrentAssignment(
+                student.getEntryYear(), student.getClassCode(), deptId);
         boolean theoryOpen = current != null && lessonId.equals(current.getLessonId()) && Integer.valueOf(1).equals(current.getTheoryOpen());
         boolean practicalOpen = current != null && lessonId.equals(current.getLessonId()) && Integer.valueOf(1).equals(current.getPracticalOpen());
         for (Long questionId : answers.keySet()) {

@@ -209,6 +209,21 @@ DELETE FROM biz_practical_grading_deadline WHERE lesson_id IN
         <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
     </delete>
 
+    <!-- 事件与审计只带 job_id，必须先于任务表删除，否则删完任务就再也找不到它们。 -->
+    <delete id="deleteAiEventsByLessons">
+        DELETE FROM biz_practical_ai_event WHERE job_id IN (
+            SELECT job_id FROM biz_practical_ai_job WHERE lesson_id IN
+            <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        )
+    </delete>
+
+    <delete id="deleteAiApplyAuditsByLessons">
+        DELETE FROM biz_practical_ai_apply_audit WHERE job_id IN (
+            SELECT job_id FROM biz_practical_ai_job WHERE lesson_id IN
+            <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        )
+    </delete>
+
     <delete id="deleteScoreAdjustmentsByLessons">
         DELETE FROM biz_score_adjustment WHERE lesson_id IN
         <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
@@ -218,13 +233,39 @@ DELETE FROM biz_practical_grading_deadline WHERE lesson_id IN
 DELETE FROM biz_lesson_assignment_history WHERE lesson_id IN
         <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
     </delete>
-    <delete id="clearAssignmentNextPointersByLessons">
-UPDATE biz_lesson_assignment_history SET next_lesson_id = NULL WHERE next_lesson_id IN
+    <!-- next_lesson_id 建表即为 NOT NULL，不能置空；课程删除后指向它的推进历史已无意义，直接删行。 -->
+    <delete id="deleteAssignmentHistoryRowsByNextLessonIds">
+DELETE FROM biz_lesson_assignment_history WHERE next_lesson_id IN
         <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <!-- 子表只有 snapshot_id，父表删掉后子表行就成了学生删除守卫永远数到的孤儿。 -->
+    <delete id="deleteGroupSnapshotMembersByLessons">
+        DELETE FROM biz_lesson_group_snapshot_member WHERE snapshot_id IN (
+            SELECT snapshot_id FROM biz_lesson_group_snapshot WHERE lesson_id IN
+            <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        )
+    </delete>
+
+    <delete id="deleteGroupSnapshotGroupsByLessons">
+        DELETE FROM biz_lesson_group_snapshot_group WHERE snapshot_id IN (
+            SELECT snapshot_id FROM biz_lesson_group_snapshot WHERE lesson_id IN
+            <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        )
     </delete>
 
     <delete id="deleteGroupSnapshotsByLessons">
         DELETE FROM biz_lesson_group_snapshot WHERE lesson_id IN
+        <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <delete id="deleteTheoryRedoHistoryByLessons">
+        DELETE FROM biz_theory_redo_history WHERE lesson_id IN
+        <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <delete id="deleteTypingRedoHistoryByLessons">
+        DELETE FROM biz_typing_redo_history WHERE lesson_id IN
         <foreach collection="lessonIds" item="id" open="(" separator="," close=")">#{id}</foreach>
     </delete>
 

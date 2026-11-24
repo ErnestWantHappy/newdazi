@@ -61,8 +61,8 @@ public class PythonPracticeService {
     @Autowired @Qualifier("judge0MockClient") private Judge0Client mockClient;
     @Autowired private RedisCache redisCache;
 
-    public List<Map<String, Object>> teacherPlans(Long deptId, String entryYear) {
-        List<Map<String, Object>> plans = mapper.selectPlans(deptId, entryYear);
+    public List<Map<String, Object>> teacherPlans(Long deptId, String entryYear, Long extensionClassId) {
+        List<Map<String, Object>> plans = mapper.selectPlans(deptId, entryYear, extensionClassId);
         plans.removeIf(plan -> {
             if (!"extension".equals(plan.get("plan_scope")) && !"legacy".equals(plan.get("plan_scope"))) return false;
             try { extensionService.authorized(number(plan.get("extension_class_id")),false); return false; }
@@ -82,8 +82,9 @@ public class PythonPracticeService {
     public List<Map<String, Object>> managedClasses(Long userId, Long deptId) {
         List<Map<String, Object>> classes = mapper.selectManagedClasses(userId, deptId,
             SecurityUtils.isAdmin(userId) || SecurityUtils.hasRole("researcher"));
-        if (SecurityUtils.isAdmin(userId) || SecurityUtils.hasRole("admin") ||
-            (!SecurityUtils.hasRole("researcher") && SecurityUtils.hasRole("teacher"))) {
+        // 与 ExtensionClassService.requireTeacher 口径一致：兼任教研员的教师同样需要能创建拓展题单；
+        // 纯教研员没有 teacher 角色，仍不会看到拓展班目标班级。
+        if (SecurityUtils.isAdmin(userId) || SecurityUtils.hasRole("admin") || SecurityUtils.hasRole("teacher")) {
             for (Map<String,Object> group : extensionMapper.classes(deptId, extensionService.admin() ? null : userId)) {
                 if (!"ACTIVE".equals(group.get("status"))) continue;
                 group.put("student_count",group.get("member_count")); classes.add(group);
@@ -238,28 +239,94 @@ public class PythonPracticeService {
         validateTestCases(questionId);
         Long reusableSnapshotId = mapper.selectReusableSnapshot(planVersionId, questionId);
         if (reusableSnapshotId != null && dataLabMapper.selectSnapshot(planVersionId, questionId) != null) throw new ServiceException("本版本已存在实验快照，请另建题目");
-        Map<String, Object> snapshot = new HashMap<String, Object>();
-        snapshot.put("sourceType", "BASE_VERSION"); snapshot.put("sourceId", planVersionId); snapshot.put("questionId", questionId);
-        snapshot.put("snapshotHash", UUID.randomUUID().toString().replace("-", "")); snapshot.put("questionContent", question.getQuestionContent());
-        snapshot.put("questionTitle", config.getTitle()); snapshot.put("difficulty", question.getDifficulty()); snapshot.put("knowledgePoints", config.getKnowledgePoints()); snapshot.put("noInput", config.getNoInput());
-        snapshot.put("inputDescription", config.getInputDescription()); snapshot.put("outputDescription", config.getOutputDescription()); snapshot.put("sampleExplanation", config.getSampleExplanation());
-        snapshot.put("constraintsText", config.getConstraintsText()); snapshot.put("notesText", config.getNotesText()); snapshot.put("starterCode", config.getStarterCode());
-        snapshot.put("timeLimitSeconds", config.getTimeLimitSeconds()); snapshot.put("memoryLimitKb", config.getMemoryLimitKb()); snapshot.put("maxProcesses", config.getMaxProcesses()); snapshot.put("maxFileSizeKb", config.getMaxFileSizeKb()); snapshot.put("maxOutputKb", config.getMaxOutputKb()); snapshot.put("createBy", username);
+        Map<String, Object> snapshot = buildSnapshotPayload(planVersionId, question, config, username);
+        List<ProgrammingTestCase> cases = judgeMapper.selectTestCases(questionId);
         if (reusableSnapshotId == null) {
             mapper.insertSnapshot(snapshot);
-            List<ProgrammingTestCase> cases = judgeMapper.selectTestCases(questionId);
             int order = 1;
             for (ProgrammingTestCase item : cases) {
                 Map<String, Object> row = new HashMap<String, Object>(); row.put("snapshotId", snapshot.get("snapshotId")); row.put("caseName", item.getCaseName()); row.put("inputText", item.getInputText()); row.put("expectedOutput", item.getExpectedOutput()); row.put("isPublic", item.getIsPublic()); row.put("scoreWeight", item.getScoreWeight()); row.put("orderNum", order++); mapper.insertSnapshotCase(row);
             }
         } else {
-            // 保留已有快照及测试点，历史提交永远不因移出后重新加入而失去依据。
+            // 保留已有快照主键以维系历史提交，同时原地刷新为题库最新题面与测试点。
+            refreshSnapshotInPlace(reusableSnapshotId, snapshot, cases);
             snapshot.clear();
             snapshot.put("snapshotId", reusableSnapshotId);
         }
         Map<String, Object> link = new HashMap<String, Object>(); link.put("planVersionId", planVersionId); link.put("questionId", questionId); link.put("snapshotId", snapshot.get("snapshotId")); link.put("sortNo", resolveSortNo(planVersionId, sortNo)); link.put("stage", stage == null ? "BEGINNER" : stage); link.put("requiredFlag", "1"); mapper.insertPlanQuestion(link);
         snapshot.put("planVersionId", planVersionId);
         return snapshot;
+    }
+
+    /**
+     * 题库修改 Python 题面、判题配置或测试点后，原地同步所有关联题单的快照。
+     * 保持 snapshot_id 与同序号 snapshot_case_id 不变，不破坏学生草稿、历史提交和完成进度。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int syncQuestionSnapshots(Long questionId) {
+        if (questionId == null) return 0;
+        BizQuestion question = questionMapper.selectBizQuestionByQuestionId(questionId);
+        if (question == null || !"practical".equalsIgnoreCase(question.getQuestionType())
+            || !"PYTHON".equalsIgnoreCase(question.getPracticalMode())) {
+            return 0;
+        }
+        ProgrammingQuestionConfig config = judgeMapper.selectConfig(questionId);
+        if (config == null) return 0;
+        List<Long> snapshotIds = mapper.selectPythonSnapshotIdsByQuestion(questionId);
+        if (snapshotIds == null || snapshotIds.isEmpty()) return 0;
+        Map<String, Object> snapshot = buildSnapshotPayload(null, question, config, config.getUpdateBy());
+        List<ProgrammingTestCase> cases = judgeMapper.selectTestCases(questionId);
+        int synced = 0;
+        for (Long snapshotId : snapshotIds) {
+            if (snapshotId == null) continue;
+            refreshSnapshotInPlace(snapshotId, snapshot, cases);
+            synced++;
+        }
+        return synced;
+    }
+
+    private Map<String, Object> buildSnapshotPayload(Long planVersionId, BizQuestion question,
+                                                     ProgrammingQuestionConfig config, String username) {
+        Map<String, Object> snapshot = new HashMap<String, Object>();
+        snapshot.put("sourceType", "BASE_VERSION"); snapshot.put("sourceId", planVersionId); snapshot.put("questionId", question.getQuestionId());
+        snapshot.put("snapshotHash", UUID.randomUUID().toString().replace("-", "")); snapshot.put("questionContent", question.getQuestionContent());
+        snapshot.put("questionTitle", config.getTitle()); snapshot.put("difficulty", question.getDifficulty()); snapshot.put("knowledgePoints", config.getKnowledgePoints()); snapshot.put("noInput", config.getNoInput());
+        snapshot.put("inputDescription", config.getInputDescription()); snapshot.put("outputDescription", config.getOutputDescription()); snapshot.put("sampleExplanation", config.getSampleExplanation());
+        snapshot.put("constraintsText", config.getConstraintsText()); snapshot.put("notesText", config.getNotesText()); snapshot.put("starterCode", config.getStarterCode());
+        snapshot.put("timeLimitSeconds", config.getTimeLimitSeconds()); snapshot.put("memoryLimitKb", config.getMemoryLimitKb()); snapshot.put("maxProcesses", config.getMaxProcesses()); snapshot.put("maxFileSizeKb", config.getMaxFileSizeKb()); snapshot.put("maxOutputKb", config.getMaxOutputKb()); snapshot.put("createBy", username);
+        return snapshot;
+    }
+
+    private void refreshSnapshotInPlace(Long snapshotId, Map<String, Object> snapshot, List<ProgrammingTestCase> cases) {
+        Map<String, Object> update = new HashMap<String, Object>(snapshot);
+        update.put("snapshotId", snapshotId);
+        mapper.updateSnapshot(update);
+        if (hasValidPublicAndHiddenCases(cases)) {
+            int order = 1;
+            for (ProgrammingTestCase item : cases) {
+                Map<String, Object> row = new HashMap<String, Object>();
+                row.put("snapshotId", snapshotId);
+                row.put("caseName", item.getCaseName());
+                row.put("inputText", item.getInputText());
+                row.put("expectedOutput", item.getExpectedOutput());
+                row.put("isPublic", item.getIsPublic());
+                row.put("scoreWeight", item.getScoreWeight());
+                row.put("orderNum", order++);
+                mapper.upsertSnapshotCase(row);
+            }
+            mapper.deleteExcessSnapshotCases(snapshotId, cases.size());
+        }
+    }
+
+    private boolean hasValidPublicAndHiddenCases(List<ProgrammingTestCase> cases) {
+        if (cases == null || cases.isEmpty()) return false;
+        boolean hasPublic = false, hasHidden = false;
+        for (ProgrammingTestCase item : cases) {
+            if (item == null) continue;
+            if ("1".equals(item.getIsPublic())) hasPublic = true;
+            else hasHidden = true;
+        }
+        return hasPublic && hasHidden;
     }
 
     /** 题单序号受唯一键约束：位置已被占用时直接追加到末尾，而不是让数据库报重复键。 */

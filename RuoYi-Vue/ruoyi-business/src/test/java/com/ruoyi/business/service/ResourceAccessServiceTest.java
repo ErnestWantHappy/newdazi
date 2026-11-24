@@ -1,6 +1,9 @@
 package com.ruoyi.business.service;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
 import com.ruoyi.business.domain.BizLesson;
 import com.ruoyi.business.domain.BizQuestion;
 import com.ruoyi.business.domain.BizStudent;
@@ -13,6 +16,7 @@ import com.ruoyi.business.mapper.BizStudentMapper;
 import com.ruoyi.business.mapper.BizTeacherClassMapper;
 import com.ruoyi.business.mapper.CountyExamAnswerMapper;
 import com.ruoyi.business.mapper.ResourceAccessMapper;
+import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
@@ -229,6 +233,49 @@ class ResourceAccessServiceTest
         when(studentMapper.selectBizStudentByUserId(20L)).thenReturn(student(30L, 10L, "2025", "1"));
 
         assertEquals(path, service.assertCanRead(path));
+    }
+
+    @Test
+    void researchActivityImageIsReadableByTeacherAndResearcher()
+    {
+        String path = "/profile/upload/research-activity/images/2026/10/12/photo.png";
+
+        loginWithRoles(1885L, 108L, "teacher");
+        assertEquals(path, service.assertCanRead(path));
+
+        loginWithRoles(554L, 100L, "teacher", "researcher");
+        assertEquals(path, service.assertCanRead(path));
+
+        // 学生和其它无业务归属文件一样不能凭“已登录”读取教研图片。
+        login(20L, 10L);
+        assertThrows(ServiceException.class, () -> service.assertCanRead(path));
+    }
+
+    @Test
+    void avatarIsReadableByAnyAuthenticatedUser()
+    {
+        String path = "/profile/avatar/2026/05/29/avatar.png";
+        login(1885L, 108L);
+        assertEquals(path, service.assertCanRead(path));
+
+        login(20L, 10L);
+        assertEquals(path, service.assertCanRead(path));
+    }
+
+    private void loginWithRoles(Long userId, Long deptId, String... roleKeys)
+    {
+        SysUser user = new SysUser();
+        user.setUserId(userId);
+        user.setDeptId(deptId);
+        List<SysRole> roles = Arrays.stream(roleKeys).map(key -> {
+            SysRole role = new SysRole();
+            role.setRoleKey(key);
+            return role;
+        }).collect(Collectors.toList());
+        user.setRoles(roles);
+        LoginUser loginUser = new LoginUser(userId, deptId, user, Collections.emptySet());
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(loginUser, null, Collections.emptyList()));
     }
 
     private void login(Long userId, Long deptId)

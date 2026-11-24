@@ -41,17 +41,28 @@ public class QuestionWorkbookReader {
     private static final Map<String,String> IMAGE_HEADERS=new HashMap<>();
     private static final Pattern DISPIMG=Pattern.compile("(?i)DISPIMG\\s*\\(\\s*[\"']([^\"']+)[\"']");
     private static final String RICH_DATA_MESSAGE="检测到 Excel 新式单元格图片，暂不能自动读取；请改用浮动图片，或在预览中粘贴截图";
+    /** 表头匹配前归一化：去空白、全角数字/字母转半角、转小写，兼容 WPS/Excel 复制粘贴产生的变体表头。 */
+    private static String headerKey(String value) {
+        StringBuilder sb=new StringBuilder(value.length());
+        for(int i=0;i<value.length();i++){
+            char ch=value.charAt(i);
+            if(Character.isWhitespace(ch))continue;
+            if(ch>=0xFF01&&ch<=0xFF5E)ch=(char)(ch-0xFEE0);
+            sb.append(Character.toLowerCase(ch));
+        }
+        return sb.toString();
+    }
     static {
         for (String[] pair:new String[][]{{"题目类型","type"},{"题型","type"},{"题目内容","stem"},{"题干","stem"},
             {"选项A","A"},{"选项B","B"},{"选项C","C"},{"选项D","D"},{"A","A"},{"B","B"},{"C","C"},{"D","D"},
             {"标准答案","answer"},{"答案","answer"},{"题目解析","analysis"},{"解析","analysis"},{"年级","grade"},
-            {"学期","semester"},{"第几课","lesson"},{"是否公开","public"}}) HEADERS.put(pair[0],pair[1]);
+            {"学期","semester"},{"第几课","lesson"},{"是否公开","public"}}) HEADERS.put(headerKey(pair[0]),pair[1]);
         for (String[] pair:new String[][]{
             {"题干图片","stem"},{"题干图片1","stem"},{"题干图片2","stem"},{"题干图片3","stem"},
             {"题干图1","stem"},{"题干图2","stem"},{"题干图3","stem"},
             {"题目图片","stem"},{"题目图片1","stem"},{"题目图片2","stem"},{"题目图片3","stem"},
             {"选项A图片","A"},{"选项B图片","B"},{"选项C图片","C"},{"选项D图片","D"},
-            {"A图片","A"},{"B图片","B"},{"C图片","C"},{"D图片","D"}}) IMAGE_HEADERS.put(pair[0],pair[1]);
+            {"A图片","A"},{"B图片","B"},{"C图片","C"},{"D图片","D"}}) IMAGE_HEADERS.put(headerKey(pair[0]),pair[1]);
     }
     public boolean hasArtwork(byte[] data) {
         if(data==null || data.length==0 || data.length>MAX_FILE)throw new ServiceException("请选择不超过50MB的Excel文件");
@@ -109,8 +120,9 @@ public class QuestionWorkbookReader {
                     for(Map.Entry<Integer,String> c:imageColumns.entrySet()) {
                         Cell cell=row.getCell(c.getKey());
                         if(cell==null) continue;
-                        hasImageCell=true;
+                        // 只有公式/错误格（WPS DISPIMG 等）才算“此行有图”；复制模板行产生的空白格式格不能撑出空题目。
                         if(cell.getCellType()==CellType.FORMULA || cell.getCellType()==CellType.ERROR) {
+                            hasImageCell=true;
                             unresolvedImageCells.computeIfAbsent(r,key->new LinkedHashSet<>()).add(c.getKey());
                         } else if(!text(cell).isEmpty()) {
                             draft.issues.add(new Issue(c.getValue(),"图片列只放图片，请不要填写文字"));
@@ -169,14 +181,14 @@ public class QuestionWorkbookReader {
     }
     private Map<Integer,String> headers(Row row) {
         Map<Integer,String> result=new LinkedHashMap<>();if(row==null)return result;
-        for(Cell cell:row){String field=HEADERS.get(text(cell).trim());if(field!=null){if(result.containsValue(field))throw new ServiceException("同一字段存在重复表头，请保留一列");result.put(cell.getColumnIndex(),field);}}
+        for(Cell cell:row){String field=HEADERS.get(headerKey(text(cell)));if(field!=null){if(result.containsValue(field))throw new ServiceException("同一字段存在重复表头，请保留一列");result.put(cell.getColumnIndex(),field);}}
         return result;
     }
     private Map<Integer,String> imageHeaders(Row row) {
         Map<Integer,String> result=new LinkedHashMap<>();if(row==null)return result;
         Map<String,Integer> seen=new HashMap<>();
         for(Cell cell:row){
-            String field=IMAGE_HEADERS.get(text(cell).trim());
+            String field=IMAGE_HEADERS.get(headerKey(text(cell)));
             if(field==null)continue;
             // 题干图允许分成多列，选项图每项只能有一列，否则预览无法判断归属。
             if(!"stem".equals(field)&&seen.containsKey(field))throw new ServiceException("同一选项图片存在重复表头，请保留一列");

@@ -68,6 +68,10 @@ public class PracticalAttachmentConversionService
             File source = resourceFile(attachment.getResourcePath());
             if (!source.isFile())
             {
+                if ("OFFICE".equals(attachment.getFileKind()))
+                {
+                    markPreviewFailed(attachment, "源文件不存在");
+                }
                 markNormalizationFailed(attachment, "源文件不存在");
                 return;
             }
@@ -75,6 +79,10 @@ public class PracticalAttachmentConversionService
             if ("OFFICE".equals(attachment.getFileKind()))
             {
                 artifactMapper.claimAttachmentPreview(attachmentId, claimedAt);
+                attachment.setPreviewStatus("converting");
+                attachment.setPreviewPath(null);
+                attachment.setPreviewErrorMessage(null);
+                syncLegacyPreview(attachment);
                 if (!FileConversionUtils.isLibreOfficeInstalled())
                 {
                     markPreviewFailed(attachment, "LibreOffice 未安装或不可用");
@@ -104,38 +112,93 @@ public class PracticalAttachmentConversionService
                 return;
             }
 
-            // 页图缓存只省去渲染；PDF 预览必须属于当前附件，不能跳过状态回写。
-            PracticalAttachment cached = attachment.getSha256() == null ? null
+            boolean spreadsheet = "OFFICE".equals(attachment.getFileKind())
+                    && FileConversionUtils.isSpreadsheetPreviewSource(source);
+            String rendererVersion = spreadsheet ? PracticalPageRenderer.SPREADSHEET_RENDERER_VERSION
+                    : PracticalPageRenderer.RENDERER_VERSION;
+            attachment.setRendererVersion(rendererVersion);
+            // Excel 调整失败时可沿用原布局，页图始终从当前 PDF 渲染，避免复用不同分页的预览。
+            PracticalAttachment cached = spreadsheet || attachment.getSha256() == null ? null
                     : artifactMapper.selectReusableNormalization(
-                            attachment.getSha256(), PracticalPageRenderer.RENDERER_VERSION, attachmentId);
+                            attachment.getSha256(), rendererVersion, attachmentId);
             if (cached != null && normalizedFilesExist(cached.getNormalizedPagesJson()))
             {
                 List<String> copiedPages = pageRenderer.copyCachedPages(
                         attachment, source, parsePages(cached.getNormalizedPagesJson()));
-                markNormalized(attachment, copiedPages,
-                        PracticalPageRenderer.RENDERER_VERSION);
+                markNormalized(attachment, copiedPages, rendererVersion);
                 return;
             }
 
-            markNormalized(attachment, pageRenderer.render(attachment, visualSource),
-                    PracticalPageRenderer.RENDERER_VERSION);
+            markNormalized(attachment, pageRenderer.render(attachment, visualSource), rendererVersion);
         }
         catch (Exception e)
         {
+            // 自愈中断线程后必须清除中断标志，防止后续写库时触发 JDBC interrupted 异常。
+            Thread.interrupted();
             log.error("【逻辑作品页图】失败 attachmentId={}", attachmentId, e);
-            markNormalizationFailed(attachment,
-                    e.getMessage() == null ? "规范化渲染异常" : e.getMessage());
+            String reason = e.getMessage() == null ? "规范化渲染异常" : e.getMessage();
+            if ("OFFICE".equals(attachment.getFileKind()) && !"success".equals(attachment.getPreviewStatus()))
+            {
+                markPreviewFailed(attachment, reason);
+            }
+            markNormalizationFailed(attachment, reason);
         }
     }
 
     public boolean retry(Long attachmentId)
     {
+        return retry(attachmentId, false, false);
+    }
+
+    public boolean retry(Long attachmentId, boolean manualOverride, boolean allowUnconvertible)
+    {
         PracticalAttachment attachment = artifactMapper.selectAttachmentById(attachmentId);
         if (attachment == null || "unsupported".equals(attachment.getNormalizedStatus())) return false;
+        boolean unconvertible = FileConversionUtils.isUnconvertibleMessage(attachment.getPreviewErrorMessage())
+                || FileConversionUtils.isUnconvertibleMessage(attachment.getNormalizedErrorMessage());
+        if (unconvertible && !allowUnconvertible)
+        {
+            log.warn("【逻辑作品重转】附件已被判定不可转换，跳过重试 attachmentId={}", attachmentId);
+            return false;
+        }
+        if (allowUnconvertible && attachment.getResourcePath() != null)
+        {
+            FileConversionUtils.clearUnconvertibleMark(resourceFile(attachment.getResourcePath()).getAbsolutePath());
+        }
+        if (manualOverride)
+        {
+            if ("OFFICE".equals(attachment.getFileKind())
+                    && !"success".equals(attachment.getPreviewStatus())
+                    && reconcileExistingOfficePreview(attachmentId)
+                    && "success".equals(attachment.getNormalizedStatus()))
+            {
+                return true;
+            }
+            if (artifactMapper.resetAttachmentForManualRetry(attachmentId, new Date()) <= 0)
+            {
+                return false;
+            }
+            if ("OFFICE".equals(attachment.getFileKind())
+                    && !"success".equals(attachment.getPreviewStatus())
+                    && attachment.getFileOrder() != null
+                    && attachment.getFileOrder() == 0)
+            {
+                studentAnswerMapper.updatePreviewByPracticalVersion(
+                        attachment.getVersionId(), "pending", null, null);
+            }
+            return self.convertAsync(attachmentId);
+        }
         // 队列拒绝留下的待转换附件没有处理失败，直接原子领取，不消耗文件重试次数。
         if ("pending".equals(attachment.getNormalizedStatus())) return self.convertAsync(attachmentId);
         if (artifactMapper.resetAttachmentNormalization(attachmentId, new Date()) <= 0) return false;
-        return self.convertAsync(attachmentId);
+        boolean queued = self.convertAsync(attachmentId);
+        if (!queued)
+        {
+            // 投递转换队列满属于系统过载，必须回退刚加的 1 次计次，避免白烧重试上限。
+            artifactMapper.rollbackAttachmentRetryCount(attachmentId);
+            return false;
+        }
+        return true;
     }
 
     /** 对账旧版本已经生成的 PDF，避免重复转换并消除附件状态误报。 */

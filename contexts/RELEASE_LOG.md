@@ -1,5 +1,108 @@
 # AI 发布登记单（Agent Release Log）
 
+## 2026-11-23 · 1.30.108：课程删除修复 + Excel 图片导入 / Python 运行审计修复（前后端，无 DDL）
+
+- **根因**：教师删除“604临时”（课程 991066）报“数据处理失败”。130 日志 12:59:10 `/business/lesson/991066`：`UPDATE biz_lesson_assignment_history SET next_lesson_id = NULL` 触发 `Column 'next_lesson_id' cannot be null`。建表 `sql/lesson_auto_advance.sql` 即 `NOT NULL`，删除链路却要置空，整笔回滚。**所有被课堂推进过（含自动推进）的课程都删不掉**；该课未被推进过（`lesson_id` 侧 0 行），只是被推进到（`next_lesson_id` 侧 3 行，发布时已增至 5 行）。
+- **改动（后端）**：`PurgeMapper.xml` `clearAssignmentNextPointersByLessons` 改为 `deleteAssignmentHistoryRowsByNextLessonIds`（与同文件删 `lesson_id` 一侧一致，删行不置空）；`BizLessonServiceImpl` 调用同步；新增 `PurgeMapperAssignmentHistoryTest`（真实 MyBatis XML + SQLite `NOT NULL` 表，复现 990846→991066）。无表结构变更；下游免抽测查询均 `INNER JOIN biz_lesson`，课程删除后历史行自然不再被选中。
+- **审计修复（后端）**：`QuestionWorkbookReader` ①图片专用列“存在单元格对象”就算有图 → 改为仅公式/错误格（DISPIMG）才算，否则复制模板行/整列刷格式会把预览撑出几十条空题；②表头匹配前全角→半角、去空白、小写归一化，`题干图片１` 等变体不再静默丢图。新增 2 项测试（修改前 1 道被撑成 60 道、全角表头图 0 张）。`TeacherGradingController` 两个 `/python/run` 入口 64 KiB 校验由 `String.length()` 改为 UTF-8 字节，与服务层一致。
+- **审计修复（前端）**：`PythonTerminal.vue` `onBeforeUnmount` 未递增 `sequence` 票据，教师点运行后立刻切换学生作品，旧请求迟到回写 transcript；现卸载即作废。`serverInteractive.test.js` 新增源码断言 1 项。
+- **审计结论（无改动）**：题库工作台 5 项修复逐条核查无 bug，已随 1.30.72 稳定运行；3 处无害冗余未动。PY 运行的权限/配额/Judge0 参数/MIME/GBK 编码/错误回显均无问题。Excel v3 的 OneCellAnchor、TwoCellAnchor 跨行 off-by-one、合并单元格、DISPIMG、导出回导经 POI 4.1.2 真实 Workbook 实证正确。
+- **验证**：本机后端全量 1199 项 0 失败/4 跳过；前端 `build:prod` 通过（登录 9、机位 9、工作台 32、Python 运行 24、教材 12）；新 JAR 与线上 1.30.107 逐 class 比对，业务代码差异仅本次改动；前端归档去哈希归一化后差异仅 `PythonTerminal` 及引用链，无夹带。
+- **发布**：release `20261123_lesson_delete_fix_v1`，JAR 108,376,225 B，SHA-256 `025e4e8a42b8afe6b38feba5de97b26ca59ef05cdf6733547e9f80009d879834`；前端归档 43,438,363 B，SHA-256 `6195d3049ecc12c243b315be22a08bddd41150d51fa38cbf21bce3650540f757`（832 文件，首页 `2f4aa802e0932b2c56d251bc9fa3616dabf3a86a16bd52d3303f4f71356b7cca`）。17:59:45 CST 启动就绪，MainPID 3621986、NRestarts 0，首页/API 均 200，journal ERROR 0，`sys-error.log` 启动后 3 条均为 Druid 概览页 `slow sql`（已知，每次重启首刷都有）。发布时课堂活动 4 项均为 0，未用 `--allow-activity`。产品更新 **186 / 1.30.108 / PUBLISHED**。
+- **备份与回退**：`/data/backups/xueyeceping/20261123_175741_20261123_lesson_delete_fix_v1`，整库 61,404,097 B，SHA-256 `2dad67b4e33acf81105deb13000e076c303fec57375604e16c0d23512a8082ae`。回退：`python scripts/deploy/deploy_lesson_delete_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261123_175741_20261123_lesson_delete_fix_v1`，恢复 1.30.107 前后端并将更新 186 转 DRAFT，不整库回灌。
+- **未实测**：教师真实在页面删除 991066（发布后课程仍在，35 条学生答案、5 条推进历史；删除不可逆，待用户确认后再执行）；Excel v3 真实 WPS/Excel 多版本样本；真实 PY 上传→提交→教师运行完整链路。
+
+## 2026-11-23 · 1.30.107：Excel 作业批改预览适应页宽（仅后端）
+
+- **改动**：`.xls/.xlsx` 在转换副本上设为一页宽、纵向按需分页。课堂 Excel 页图使用 `page-jpeg-v4-excel1`。基于正式 1.30.106 JAR 替换 3 个类并新增 1 个类，无 DDL、前端、依赖或外置配置变更。
+- **发布**：130 release `20261123_excel_preview_fit_v1`，JAR 108,376,327 B，SHA-256 `81fdf188f459bb7bdbd3f4c7acc131a2a318b98e8c6fae32eadce166d00ad38e`。后端 12:08:57 CST 就绪，端口 3009、MainPID 3606946、NRestarts 0。重启期间一次登录探测返回 502，就绪后恢复，后端 journal 错误数 0。
+- **验收**：本机 72 项通过。正式四年级 1 班的附件 83232、83250 已定向重算，PDF 和批改页图均从两页变为一页，两张图表和 `47.8` 完整。原件哈希、提交时间、版本和分数复核一致。真实教师桌面 1440px、窄屏 390px 验证通过，产品更新 **185 / 1.30.107 / PUBLISHED** 可见。其他历史预览未批量重算。
+- **备份与回退**：`/data/backups/xueyeceping/20261123_120645_20261123_excel_preview_fit_v1`，整库 60,646,478 B，SHA-256 `fd2532dd49768aa6a45d3a75f968b2c3f4b85adc9a15e259085d9fe18676f326`，另含两份旧 PDF 和预览路径快照。执行 `python scripts/deploy/deploy_excel_preview_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261123_120645_20261123_excel_preview_fit_v1` 可回到 1.30.106，并将更新 185 转为 DRAFT。回退保留已生成的新预览，恢复旧布局须另用定向备份，无需整库回灌。验证证据 `output/release-20261123-excel-preview-130/`。
+
+## 2026-11-23 · 1.30.106：Python 刷题判题悬浮提示与题单实时同步（前后端，无 DDL）
+
+**根因与背景**：① 学生在 Python 刷题页（`RuoYi-Vue3/src/views/student/pythonPractice.vue`）点击“运行样例”或“提交”后，判题完成仅在右下角控制台顶部刷新一行小字，无明显弹窗提示，学生在代码区难以察觉判题已完成及通过/错误状态；② 教师在题库修改已加入题单的 Python 题（标题、题干、输入输出说明或测试点）后，由于题单读取快照表（`biz_python_practice_question_snapshot` / `biz_python_practice_snapshot_case`）且原 `PythonPracticeService.addQuestionToVersion` 在 `reusableSnapshotId != null` 时直接复用旧快照跳过内容更新，导致即使把题从题单移除再重新加入仍是旧标题和旧测试点，只能删除整个题单重建。
+
+**改动**：
+- **后端题单快照原地实时同步（`PythonPracticeMapper(.xml)`、`PythonPracticeService`、`ProgrammingSubmissionService`、`BizQuestionServiceImpl`）**：新增 `PythonPracticeService.syncQuestionSnapshots(questionId)` 及 `PythonPracticeMapper.{updateSnapshot,upsertSnapshotCase,deleteExcessSnapshotCases,selectPythonSnapshotIdsByQuestion}`。教师在题库更新 Python 题面（`updateBizQuestion`）、保存判题配置与测试点（`saveTeacherConfig`）或验证参考代码通过（`validateTeacherQuestion`）时，以及在题单移除题目后重新加入时，均保持原 `snapshot_id` 与同序号 `snapshot_case_id` 不变，原地刷新题面、配置与测试点（并清理多余旧序号测试点），100% 保留学生草稿、历史提交和刷题进度。无 DDL 变更。
+- **前端 Python 刷题判题结果悬浮弹窗（`RuoYi-Vue3/src/views/student/pythonPractice.vue`、`RuoYi-Vue3/src/views/business/pythonPractice/index.vue`）**：学生主动点击“运行样例”或“提交”并判题进入终态时，在工作区中上方（兼容全屏模式）弹出悬浮结果提醒卡，区分 `ACCEPTED`（翠绿动态打勾勋章 SVG + 3.6s 自动消失 + 正式提交通过带「下一题 →」快捷跳转按钮）、`PARTIAL`（琥珀闪电 SVG + 4.5s 自动消失）、未通过/报错（珊瑚红摇晃叉号告警 SVG + 具体错误类型与首行报错原因 + 4.6s 自动消失），底部带倒计时进度条，支持鼠标悬停暂停和手动关闭；同时更新题单设计页提示文案。
+
+**制品与发布**：release `20261123_python_practice_ux_sync_v1`；JAR `108,372,545B` / SHA-256 `caa8a91e6cbce1cd1e164653a3d60f7eebdfff0f5fa21ea5afa736a7811507c2`；前端 832 文件，归档 `43,435,627B` / SHA-256 `0c21175cf8c400a3e5185ab50b294c7cf75d76f337d3d715b0815e2fad760e87`，首页 SHA-256 `4ae9e8639672338ef69e3da870ee15f5b15e472b4cd616e7787f2cbd724e2fec`。服务 `active/running`（`2026-11-23 09:12:13 CST`）、MainPID `3600316`、NRestarts `0`；产品更新 **184/1.30.106/PUBLISHED**，真实教师 `/business/platform-update/list` 接口实测可见。check 时近 5 分钟 `answer5=248`（`checkin10=0, judging=0, ai=0`），按用户“现在发布替换”明确指令使用 `--allow-activity` 切换；切换窗口与切换后 Nginx 5xx 为 `0`、后端 journal ERROR 为 `0`。
+
+**备份与回退**：`/data/backups/xueyeceping/20261123_090932_20261123_python_practice_ux_sync_v1`，整库 `database.sql.gz` `60,455,269B` / SHA-256 `ab9dd24ede5fd187546bda9f5c662b72d2ea46ce293164ad1701aca1d2db8ada`。回退命令：`python scripts/deploy/deploy_python_practice_ux_sync_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261123_090932_20261123_python_practice_ux_sync_v1`（恢复 1.30.105 前后端并将更新 184 转 DRAFT，不整库回灌）。
+
+**验证**：本机 `PythonPractice*Test,Programming*Test` 62/62 PASS，前端 `pythonPracticeRace.test.js` 6/6 PASS、`npm run build:prod`（入口 gzip `562,790B`）通过；线上首页/JAR SHA-256 命中、验证码 200、真实教师 `19157727791` 登录查询 `/business/platform-update/list` 可见 `184/1.30.106/PUBLISHED`、查询 `/business/python-practice/teacher/plans` 返回 200（5 份题单），进程日志 0 ERROR、Nginx 0 个 5xx。证据见 `output/release-20261123-python-practice-ux-sync-130/{manifest,remote-state,online-verification}.json`。
+
+## 2026-11-20 · 1.30.105：文档转换自愈加固与诊断中心升级（前后端，无 DDL）
+
+**根因与背景**：11-20 上午 08:00–10:59 期间旧 JVM 因 `jspawnhelper` 版本不匹配无法启动 `ps`/`soffice.bin`，旧版 `FileConversionUtils` 在进程探测异常时静默返回 `0`、重启后不核实真实 `soffice` 存活即标可用、把环境故障与文件损坏混同误标“不可转换”，且在队列满时不回滚重试计数、超时中断后未清理线程 `interrupted` 标志，导致当日 109 份 `CURRENT` 有效学生作品（石浦中学金姿月课 991029《云计算》1 班 42 份、丹城六小课 990885《算法的多样性》4 班 33 份含 3 份误标不可转换、丹城六小课 990934《图表呈现》3 班 30 份、文峰学校课 991022《网页表格制作》2 班 4 份）耗尽 `retry_count=3` 后被教师端与后台重试永久锁死；系统诊断中心此前仅查旧表计数，缺乏当前版本附件积压、异常班级分布与在线自检/恢复入口。
+
+**改动**：
+- **引擎层（`FileConversionUtils`）**：Linux 进程探测只查 `soffice.bin`，失败返回 `-1`、记录 `lastProcessProbeError` 并 60s 节流 `WARN`；`startOfficeManagerInternal` 启动后最多等待 10s 实证 `soffice` 进程存活，无进程即标 `serviceAvailable=false`；新增 `IsolatedFailureKind` 将 `INFRA_FAILURE` 与 `DOCUMENT_FAILURE` 隔离（环境故障不再误标不可转换）；超时中断前若有探测错误则跳过毒文件记次；转换入口 `finally` 统一清理 `Thread.interrupted()`；新增单飞守护的端到端 `runConversionSelfTest()`。
+- **双通道收口与重转解锁（`BizStudentAnswerMapper`、`PracticalArtifactMapper`、`PracticalAttachmentConversionService`、`AsyncConversionWorkerService`、`PracticalArtifactService`、`TeacherGradingController`、`grading.vue`）**：旧通道仅扫 `practical_version_id IS NULL`，新附件通道仅扫 `CURRENT` 版本；队列满未入队时回滚重试计数；异常 `catch` 清理 `Thread.interrupted()` 并同步旧表预览状态；解锁 `retryCount>=3` 非不可转换作品及 `>=10min` 超时 `pending/converting`（含 `OFFICE` `previewStatus`）的人工重转；左侧学生列表状态优先取主附件实时状态。
+- **系统诊断中心重做（`ConversionDiagnosisService`、`SystemDiagnosisController`、`api/monitor/diagnosis.js`、`views/monitor/diagnosis/index.vue`）**：新增 `/monitor/diagnosis/libre-office/self-test` 与 `/monitor/diagnosis/libre-office/recover`；面板展示引擎真实健康/进程探测状态、僵尸积压告警（`zombieBacklog`）、6 组核心指标卡、异常班级与课程明细表、近 7 天失败原因分布表及带健康门禁的一键恢复弹窗。无 DDL 变更。
+
+**制品与发布**：release `20261120_libreoffice_diagnosis_v1`；JAR `108,370,999B` / SHA-256 `26eecde6ad248409c73e8e1fcd5d083140d60589851678ac805b1e53dbbfa93c`；前端 832 文件，归档 `43,427,751B` / SHA-256 `05dc6d83eb81bf76e292ac11ce0b36e5ba2069075ee404a56c8ea66e30ec3e9e`，首页 SHA-256 `9132ac9981e685d7795fc238db36b30f0017b6660de089a00f434097e77d861f`。服务 `active/running`、MainPID `3578169`、NRestarts `0`；产品更新 **183/1.30.105/PUBLISHED**，真实教师 `/business/platform-update/list` 接口实测可见。check 时近 5 分钟 `answer5=144`（`checkin10=0, judging=0, ai=0`），按用户“现在发布”明确指令使用 `--allow-activity` 切换；切换窗口 `16:28–16:29` 约 15 秒，Nginx 5xx `252` 条（最后一笔 `16:29:21`），`16:31` 后 5xx 为 `0`。
+
+**备份与回退**：`/data/backups/xueyeceping/20261120_162700_20261120_libreoffice_diagnosis_v1`，整库 `database.sql.gz` `60,362,152B` / SHA-256 `75738f3b6b39a9d83e468f07dbbee8b39f1492fa755e290811915924e88028c1`。回退命令：`python scripts/deploy/deploy_libreoffice_diagnosis_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261120_162700_20261120_libreoffice_diagnosis_v1`（恢复 1.30.104 前后端并将更新 183 转 DRAFT，不整库回灌）。
+
+**验证与线上恢复结果**：
+- 本机验证：`ruoyi-business` 定向单测 73/73 PASS、`ruoyi-admin` `SystemDiagnosisControllerConversionTest` 3/3 PASS、`ruoyi-business` 全量 1191 项（0 失败/0 错误/4 既有跳过）PASS；前端 `gradingRefresh`+`gradingRetryPreview` 20/20 PASS、`npm run build:prod`（入口 gzip `562,827B`）通过。
+- 线上自检与恢复：`POST /monitor/diagnosis/libre-office/self-test` 135ms 通过（产出 `10,465B` 有效 PDF，`healthy=true, processCount=2`）；调用 `POST /monitor/diagnosis/libre-office/recover?includeUnconvertible=true&recentHours=24` 匹配并触发 110 条任务。
+- 班级恢复核验：**石浦中学金姿月课 991029《云计算》1 班 42/42 全部转换成功**（该课其余 2/3/4/5/6/7/9/10 班同样 100% 成功）；**丹城六小课 990885《算法的多样性》4 班 33/33 全部转换成功**（含此前受 `jspawnhelper` 牵连误标不可转换的 3 份）；**丹城六小课 990934《图表呈现》3 班 30/30 全部转换成功**。文峰学校课 991022《网页表格制作》2 班的 4 份 `3.5MB` `.docx`（`85823/85825/85829/85831`）实测为损坏 ZIP/排版死循环毒文件（`DocxConnectorNormalizer` 报 `IllegalArgumentException`，送入 `soffice.bin` 会触发 100% CPU 超时），已被新隔离机制自动隔离并标记“该文件无法转换为预览”，池随即恢复 `healthy=true, processCount=2, inFlight=0`。证据见 `output/release-20261120-libreoffice-diagnosis-130/{manifest,remote-state,online-verification}.json`。
+
+## 2026-11-20 · 1.30.103/1.30.104：教研图片权限、通用资源 404 与文档转换恢复（两次后端发布，前端不变）
+
+**根因一（图片 404）**：`ResourceAccessMapper.selectQuestionOwnerByResource` 查询了 `biz_question.dept_id`，但该列在基础表与全部迁移中都不存在；本机库原 SQL 报 `ERROR 1054 Unknown column 'question.dept_id'`。教研活动图片、头像等没有答案/题目/区域抽测/免抽测归属的通用资源都会走到该查询，异常被 `CommonController` 通用 catch 转成 404；题库文件因提前命中归属分支不受影响。登录页图片走 `LoginPreviewService`，所以仍正常。
+
+**根因二（Word/Excel/PPT 转换）**：130 后端自 11-17 18:34 起运行在旧 JVM Java 21.0.13.0；系统 openjdk 包在 11-18/20 已升级到 21.0.13.1，旧 JVM 无法 spawn 新的 `jspawnhelper`，日志持续报 `Cannot run program "ps"/"soffice.bin": Failed to exec spawn helper` 与 `Incorrect Java version`，导致 soffice 起不来、`processCount=0`、队列积压。后端重启后新 JVM 与 jspawnhelper 对齐，未额外改系统包。
+
+**1.30.103**：删除 `question.dept_id` 选择，新增真实 MyBatis+SQLite 的 `ResourceAccessMapperSchemaTest`；release `20261120_resource_access_fix_v1`，JAR 108,352,806B / SHA-256 `984dfaa8e247a0a7cfa29c61e69cc5c4b8c4966b3bcbea7cc43582fa0e76d51f`，首页仍 `aabc71b2d63ea8c598442d0d29d155a1014fe0c5eb80139c392e79cdff26a161`。备份 `/data/backups/xueyeceping/20261120_122044_20261120_resource_access_fix_v1`，整库 59,556,026B / SHA-256 `b59422ea12ff6bd567cd1d6a0223c909977850686cd382fc0ee86466c082f678`；产品更新 **181/1.30.103/PUBLISHED**。发布时 5 分钟内有 13 条学生提交，按用户“现在部署”指令使用 `--allow-activity` 覆盖课堂活动门禁。
+
+**1.30.104**：补教师/教研员可读教研图片、已登录用户可读头像（学生仍不可读教研图片）；release `20261120_resource_access_role_fix_v1`，JAR 108,352,945B / SHA-256 `9262e376c26012778e238bbcd79c1ae07ba0af3d9aa47a8f931133b469b9e735`，前端沿用 1.30.102 构建；MainPID `3549207`、NRestarts 0、active/running。备份 `/data/backups/xueyeceping/20261120_123115_20261120_resource_access_role_fix_v1`，整库 59,556,803B / SHA-256 `64b05a93140cbf2fb26d08d0337a2809a7112136280eb415cc13ae71838e9d67`；产品更新 **182/1.30.104/PUBLISHED**。发布前课堂活动已归零。
+
+**发布窗口影响（如实记录）**：1.30.103 切换时旧 JVM 因历史卡死转换线程退出慢，12:22:34–12:24:04 约 90 秒；Nginx 5xx 4,001 条（绝大多数为机房 `seat-helper/student/status` 与 `device/pair/poll` 轮询），最后一条 12:24:24，之后恢复 0。1.30.104 切换 12:33:01–12:33:16 约 15 秒，5xx 857 条，最后 12:33:21，之后 0。两次均为用户明确要求“现在部署”；未发现成绩、答案或课程数据写入异常。
+
+**验证**：本机 `mvn -pl ruoyi-admin -am clean package -DforkCount=0` BUILD SUCCESS（业务模块 1174 项 0 失败/0 错误/4 跳过，admin 31 项 0 失败/0 错误；`ResourceAccessServiceTest` 14 项含教师/教研员/学生角色断言）。线上真实教师 681108、教研员 laoda、管理员请求教研图片/头像/题库 PDF 均 200；浏览器 1440 打开教研详情 6 张图全部 `naturalWidth>0`、0 个 `/common/resource/view` 失败（截图 `output/playwright/research-image-1.30.104.png`）。LibreOffice 重启后 `ps` 可见 2 个 `soffice.bin`，诊断 `healthy=true/process=2`；手动触发预览重试完成任务 38 个并刷新 `lastSuccessAt`。真实教师产品更新列表可见 1.30.104/1.30.103 PUBLISHED。
+
+**回退**：1.30.104 → `python scripts/deploy/deploy_resource_access_role_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261120_123115_20261120_resource_access_role_fix_v1`；再回 1.30.102 → `python scripts/deploy/deploy_resource_access_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261120_122044_20261120_resource_access_fix_v1`。只恢复旧应用配置与版本，不整库回灌。
+
+## 2026-11-17 · 1.30.102：电子教材选字、课程级打字时长、画程答案预览与拓展课座位号（前后端 + 2列DDL + 私有文字包）
+
+**改动**：电子教材原页支持鼠标选字/Ctrl+C，新增文字侧栏和临时改字；文字页接口沿用原教材页权限，逐页旁文件绑定页图SHA与尺寸。课程选题列表展示年级/学期/课次，教师可只读预览他人公开画程答案；打字题时长覆盖只写当前课程 `biz_lesson_question.typing_duration_override`（可空INT，1–30分钟），不改题库原题。拓展班新增 `biz_extension_class_member.seat_no`（可空INT），成员按座位号显示/排序、可逐个调整，班内冲突由服务拒绝；新成员按班内最大座位号递增。旧行政班学号仍留作学籍信息，但拓展课成员/签到UI改显示座位号。
+
+**工作簿序号复排（2026-11-17后续）**：用户指定按 `work/untrusted/python-roster/python编程-原始.xlsx` 序号排列。工作簿共30人；线上当前29名有效成员与工作簿除叶梓青外29人逐名匹配。按工作簿序号更新座位号：叶梓青为第2号并保留空位，不改签到历史快照、不改学籍。通过教师接口完成30次更新（含循环换位暂存号999并已清除）；最终核对29人座位完全对应序号、座位号唯一、无999；签到冻结名单仍有叶梓青历史记录且不分座位。更新前成员表备份 `/data/backups/xueyeceping/20261117_211631_python2026_seat_order_v1`，5,092B，SHA-256 `1d5b812a9429a6be3c4c0712490150ee72f79907b064ee15e89e7d4a240241f1`；操作报告 `output/python2026-seat-order-130/seat-order-result.json`。
+
+**制品与发布**：release `20261117_textbook_typing_seat_v1`；JAR 108,352,732B / SHA-256 `4078de9d0669cdd70537155a5ae7a3a54411a776c71aa328120edd5273b18c17`；前端832文件，归档43,418,807B / SHA `a492e1dc225ef080cdecff6e0d2b2de1cc8869f65be21ddf38f9aec75201fdc2`，首页SHA `aabc71b2d63ea8c598442d0d29d155a1014fe0c5eb80139c392e79cdff26a161`。切换前执行 `sql/lesson_typing_duration_override_v1.sql` 与 `sql/extension_member_seat_no_v1.sql`；两列后检可空INT、打字非法值0、拓展成员座位空值0/班内重复0。`TEXTBOOK_ROOT` 在线上 env 原已指向 `/data/apps/xueyeceping/shared/textbook`，文字包只含按册 `text/*.json`，不覆盖教材页图；1840文件逐个SHA核验一致。服务 active/running、MainPID `3500980`、NRestarts 0；首页和验证码 HTTP 200；发布后 journal ERROR 0。产品更新 **180/1.30.102/PUBLISHED**，真实教师 `/business/platform-update/list` 可见。
+
+**备份**：`/data/backups/xueyeceping/20261117_183302_20261117_textbook_typing_seat_v1`，整库 `database.sql.gz` 58,482,172B，SHA-256 `7772288d866fa676322349749403b69cfe5312146f616b9aafef061350f7df37`。回退入口：`python scripts/deploy/deploy_textbook_typing_seat_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261117_183302_20261117_textbook_typing_seat_v1`；只恢复旧应用配置与版本、不整库回灌，可保留可空DDL与教材文字旁文件。
+
+**验证**：本机后端全量1173项0失败/0错误/4跳过，前端测试及 `npm run build:prod` 通过。线上教师页文字接口200（页1 OCR方法、8行、46字符），匿名401；教师读取课程990847详情正常（其打字题读取10分钟默认值），公开画程题991905预览含 `answerJson`、无规则字段；拓展班成员API29行座位号已按工作簿1–30序号匹配（叶梓青预留2号），座位号唯一；签到冻结名单30行，叶梓青历史快照不分座位且未更改；更新180可见。**未完成专项**：浏览器UI登录操作超时，未完成正式UI冒烟；学生端页文字、真实保存课程覆盖值未在生产执行；无生产课程覆盖值或历史快照写入。
+
+## 2026-11-17 · 1.30.101：拓展课成员与 Python 题单修复（后端 + 前端 + 1 列 DDL）
+
+**背景**：郑东旭老师（大目湾小学部）`python2026` 拓展班 30 名学生，出现成员看不到登录账号、原班级显示成 `2021级50班`、签到不能补人/改名/看班级、Python 题单一直为空、新建题单目标班级没有拓展班等问题。数据侧当日已先修复：6 名正式账号替换占位账号并迁移今日签到、29 个 `2021级50班` 占位账号硬删除（保留叶梓青 1 个待补学籍），见 `output/python-class-datafix-20261117/report.json` 与备份 `20261117_165501_20261117_python_class_datafix_v1`。
+
+**改动**：后端 `ExtensionTeacherController/ExtensionClassService/BizExtensionClassMapper(.xml)` 增加成员登录账号、年级班级换算（`AcademicYearUtils`）、Excel 导入与模板、批量加人、拓展班内显示名（`renameMember`）、当前课补人（`addLessonMembers`）、签到看板 `absentMembers`；导入姓名先去掉 `^[\d\s]+` 序号前缀再按姓名+入学年份+班级匹配。`PythonPracticeService.managedClasses` 改为 `admin/teacher` 均可看到拓展班目标班级（修复 teacher+researcher 双角色被排除），`GET /teacher/plans` 支持 `extensionClassId` 过滤。前端 `ExtensionClassPanel` 成员抽屉新增登录账号/年级班级列、改名弹窗、Excel 导入与模板下载、年级/班级筛选，签到弹窗新增账号/年级班级列与「补入本课学生」。1.30.100 的验题提示修复一并保留。
+
+**发布**：`releases/20261117_extension_fix_v1`，JAR `73be7a80…`（108,343,504B），首页 `872ef98c…`（826 文件，归档 43,415,145B / SHA `cb2ccd2f…`）；MainPID `3496661`、NRestarts 0、active/running。切换前执行 `sql/extension_member_display_name_v1.sql`（幂等加 `biz_extension_class_member.display_name VARCHAR(30) NULL`，后检 1 列、0 自定义），产品更新 **179/1.30.101/PUBLISHED**，真实教师列表可见。备份 `/data/backups/xueyeceping/20261117_172645_20261117_extension_fix_v1`，整库 58,478,637B、SHA-256 `dfaa195d43d69a6cf2ef7e045813ed7740a4cb622de478eb8ab6f4b1fffd6189`。
+
+**验证**：本机后端全量 1170 项 0 失败/0 错误/4 跳过；前端 21 项 + `build:prod` 通过；本机真实接口冒烟（改名/清空回退、建课后补人幂等、absentMembers、导入 `02鲍泽毅` 归一化 1 成功/2 跳过/1 错误、候选 45 人四年级1班、题单目标含拓展班）；发布 jar 来自干净工作树，未夹带教材选字与打字时长在研改动。130 线上：成员 30 人全部有登录账号和年级班级，签到名单同列，题单 29（extension，PUBLISHED）可见，题单目标出现「拓展班 · python2026」，6 名昵称带序号前缀的成员已写入班内显示名（其余姓名本身无前缀）；教师端 Playwright 只读冒烟通过并截图 `output/playwright/extension-fix-130/`。
+
+**回退**：`python scripts/deploy/deploy_extension_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261117_172645_20261117_extension_fix_v1`，恢复 1.30.100 前端与 1.30.99 JAR，更新 179 转 DRAFT；`display_name` 列可保留（旧后端忽略），不整库回灌。发布脚本首次在 stage 阶段因本地包装函数自引用中断，未切换任何线上版本；修复后重跑成功，第一次备份 `20261117_172507_…` 仅作废未使用。
+
+**遗留**：叶梓青在正式学籍中不存在，仍使用占位账号（`2021715002`，显示六年级50班），待学校提供姓名/学号/班级后补建学籍并迁移成员；未重置任何学生密码。
+
+## 2026-11-16 · 1.30.100：Python题目验证错误提示修复（仅前端热替换）
+
+**改动**：语法错误、运行异常、超时等优先展示中文原因与原始详情；输入不足标记转可读说明；答案错误继续显示输出差异；空输出显示“（空）”；保留换行/缩进并清除旧题验证明细。陈艳蕾老师题991887旧代码缺引号/多输出前缀已于09:40由线上新保存版本纠正，本次不改业务题目。
+
+**发布**：前端 `releases/20261116_python_validation_hint_v1/frontend`，首页 `ecf709ba03627a62c4532b837f2afceeada1371e7aada59b38e94904552684d3`；前端归档43,392,940B、SHA `4f7ed001aa872e080a50b9acf35235be237b9bd9cc1d3b3457f4cbbf82b654af`，825文件，保留旧静态资源。后端仍为1.30.99目录及JAR `e5abdc7b946994a01aee6e52436941057ab6132d0bc0b162cb22e4aa5f59cef6`，MainPID3396873、NRestarts0不变，仅Nginx平滑reload。产品更新 **178/1.30.100/PUBLISHED**，真实教师681108列表可见；只执行 `sql/platform_update_1_30_100_20261116.sql`，无表结构/题目/成绩/权限变更。
+
+**验证**：本机前端72项/0失败、生产构建/资源门禁、实际表格模板模拟5类错误；热替换脚本3项通过。线上首页及变更脚本逐字节匹配、真实教师登录身份与题库查询200（1504题）、更新可见。09:53–09:57后端ERROR及Nginx5xx均0；未在正式环境创建错误题重跑保存链。普通check因课堂活动停止；按用户“发布前端热替换”要求以 `--allow-activity` 继续，check时近5分钟提交308、签到/判题/AI均0；版本/基线/索引检查保持，无后端重启。
+
+**备份与回退**：`/data/backups/xueyeceping/20261116_095359_20261116_python_validation_hint_v1/`，整库56,481,540B，SHA-256 `c11822c0105d731e1af9f7b091e6ef90f88bf5ee5adc8c66d488a2a2bb4f9e4d`；入口 `python scripts/deploy/deploy_python_validation_hint_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261116_095359_20261116_python_validation_hint_v1`，恢复1.30.99前端，更新178转DRAFT；不重启后端、不整库回灌。证据 `output/release-20261116-python-validation-hint-130/{manifest,remote-state,online-verification}.json`。
+
 ## 2026-11-13 · 1.30.99：画程提交防吞与提示修复（纯前端，后端制品与 1.30.98 一致）
 
 130 切至 `releases/20261113_flowchart_submit_fix_v1`：JAR 与 1.30.98 完全一致（SHA-256 `e5abdc7b946994a01aee6e52436941057ab6132d0bc0b162cb22e4aa5f59cef6`，发布脚本强制校验，后端零变化）；首页 `1eba5a7dad81023ff1dc0e51a58209d40651bb070fd6e28e131da201db9217af`，`frontend.tar.gz` 43,393,957B / SHA-256 `e35a7f019d9d80698384cc20ed93f555a84a19092c3bae2578e8e90738d149d7`，825 文件；MainPID `3396873`、NRestarts 0、active/running。产品更新 **177 / 1.30.99 / PUBLISHED**，真实教师 681108 `/business/platform-update/list` 实测可见。仅执行 `sql/platform_update_1_30_99_20261113.sql`，未改表结构。

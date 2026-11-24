@@ -54,9 +54,9 @@ flowchart LR
 
 新增biz_textbook_case_feedback：主键(case_id,user_id)，vote取1/-1/0，reason可空varchar(500)、last_invited_at、updated_at；未评价/撤销/邀请占位行不计赞踩，汇总本人态度的CASE非本人分支用NULL。biz_textbook_case_invitation按user_id主键保存抽样尝试/邀请时间。写入先以upsert取得教师行排他锁，事务READ_COMMITTED，避免锁升级和无变化更新读取旧快照；邀请读取本人记录用FOR UPDATE。省略/null理由保留、空串清空、撤销清空。已在130迁移，课例元数据52/196，菜单SQL及审核清单导入已执行；不修改成绩/账号角色。[发布与回退](../../contexts/textbook-cases/release-feedback-fix-20261103.md)。
 
-## 2026-10-30拓展课双空间（本机，未发布）
+## 拓展课双空间（130 已上线；1.30.101 增成员显示名）
 
-`sql/extension_class_v1.sql` 新增 `biz_extension_class`、活跃成员、课时名单、题单投放名单四表；学生档案不复制。载体为建班年份与同校同届未占用51–99班号，按学校锁分配，展示使用班名。学生唯一成员索引在移出/归档时释放。课时名单创建后不变；题单发布记录投放名单，新成员获得已发布题单时补记，移出/归档不删旧记录。新增lesson_scope/extension_class_id/lesson_date、plan_scope/extension_class_id、space_pref/space_selected共7列。新增表显式general_ci匹配旧业务表。迁移仅本机执行；130旧班逐人核验及历史登记/冻结未执行。[设计与备份](../../contexts/extension-class/tasks.md)。
+`sql/extension_class_v1.sql` 新增 `biz_extension_class`、活跃成员、课时名单、题单投放名单四表；学生档案不复制。载体为建班年份与同校同届未占用51–99班号，按学校锁分配，展示使用班名。学生唯一成员索引在移出/归档时释放。课时名单创建后不变；题单发布记录投放名单，新成员获得已发布题单时补记，移出/归档不删旧记录。新增lesson_scope/extension_class_id/lesson_date、plan_scope/extension_class_id、space_pref/space_selected共7列。新增表显式general_ci匹配旧业务表。1.30.101 再增 `display_name VARCHAR(30) NULL`，只覆盖拓展班显示名；1.30.102 增 `seat_no INT NULL`，班内唯一，加入时按最大号递增，服务更新时拒绝冲突；初始化按加入时间回填。两列均位于 `biz_extension_class_member`，正式库已迁移。1.30.102 座位号由发布回填后，2026-11-17再按郑东旭 `python2026` 拓展班工作簿序号通过教师接口复排；第2号给缺少有效学籍的叶梓青预留。更新前成员表备份及核验报告见[发布日志](../../contexts/RELEASE_LOG.md)。[设计与验收](../../contexts/extension-class/tasks.md)。
 
 ## 2026-10-29教师端电子教材（130正式1.30.61）
 
@@ -221,6 +221,7 @@ erDiagram
 - 协作保留既有房间/版本资料，CryptPad 迁移只扩展 Provider 能力，不删除历史 WPS 回滚材料。2026-09-06 工作台迁移（`sql/collaboration_workspace_v2.sql`，正式已执行）：快照加 `round_no` 且唯一键改为一课一班一轮次；活动加 `request_id/request_hash` 去重并发保存；方案加 `scheme_scope` 区分固定组与历史协作来源（旧协作自动方案精确标记为 `COLLAB_LEGACY`，数据零删）。小组房间用负 `question_id` 命名空间避开旧全班房间的 `(lesson,question,dept,year,class)` 唯一键。
 - 学生实验工具两类：`biz_lesson_tool`（本节课工具，随 lesson 去留）与 `biz_student_tool`+`biz_student_tool_scope`（常驻工具，scope 按 入学年份+班级，class_code 空=整个年级生效，dept_id 隔离学校）。学生端匹配：lessonTools 取当前课程 + residentTools 按 学校+年级+班级 匹配启用项。
 - 题目开放开关：`biz_lesson_assignment.theory_open/practical_open`（班级x当前课程）。`advanceCurrentAssignment` 推进下一课时默认开放为 1（自动和手动一致，2026-09-14）；成绩页 `/business/score/lesson-gate` 读写。课程设计器的 `initialTheoryOpen/initialPracticalOpen` 默认均为开启；课程保存采用“先读旧指派→重建→回填”策略，已有班级保留旧值，仅新指派班级使用设计器提交值，避免重存课程覆盖课堂状态。
+- `biz_lesson_question.typing_duration_override`（2026-11-17随1.30.102上线，可空 INT，1–30）保存本课程打字时长覆盖；为空时沿用 `biz_question.typing_duration`。课程保存只写该列，不再修改题库原题；学生取题、交卷评分和批改统一读取 `COALESCE` 后的有效时长。迁移 `sql/lesson_typing_duration_override_v1.sql` 已在正式后端切换前执行，历史课程不回填，初始覆盖0条。
 - 课程与 Python 题仍通过 `biz_lesson_question` 多行关联，不增加“一课一道 Python 题”唯一约束；合法性由全课程题目分值合计 100、题目启用和 `VALID` 状态共同约束。
 - `biz_student_answer.student_id` 严格保存 `biz_student.student_id`，批改、成绩、学情、课堂聚合和画像 JOIN 都必须使用 `a.student_id = s.student_id`，不得与 `sys_user.user_id` 或 `biz_student.user_id` 混用。只有同时匹配当前 `biz_lesson_question(lesson_id, question_id)` 的记录才能进入批改、成绩、学情、截止进度和预览恢复等在线统计。课程保存移除题目时，必须在同一事务内把在线答案显式列复制到 `biz_student_answer_orphan_archive`，写 `biz_student_answer_orphan_archive_meta` 批次元数据并核对数量后，才能删除在线行和题目关联；归档失败必须回滚课程保存。
 - `biz_ai_model_price` 保存模型输入/输出单价（元/千 token）、状态和说明；`biz_practical_ai_job` 保存新任务创建时的价格快照。任务理论费用只汇总 `biz_practical_ai_result` 已持久化的 token，用 `输入 token × 输入单价/1000 + 输出 token × 输出单价/1000` 计算，不等同于供应商账单。旧任务无快照时可引用当前价格，但必须在接口和页面标明口径。

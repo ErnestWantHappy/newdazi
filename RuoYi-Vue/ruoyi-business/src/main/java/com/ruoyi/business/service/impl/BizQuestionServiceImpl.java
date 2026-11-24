@@ -67,6 +67,9 @@ public class BizQuestionServiceImpl implements IBizQuestionService
     @Autowired
     private FlowchartMapper flowchartMapper;
 
+    @Autowired(required = false)
+    private com.ruoyi.business.service.PythonPracticeService pythonPracticeService;
+
     @Override
     public BizQuestion selectBizQuestionByQuestionId(Long questionId) {
         BizQuestion question = bizQuestionMapper.selectBizQuestionByQuestionId(questionId);
@@ -156,6 +159,9 @@ public class BizQuestionServiceImpl implements IBizQuestionService
         bizScoringItemMapper.deleteBizScoringItemByQuestion(bizQuestion.getQuestionId());
         insertScoringItems(bizQuestion);
         replacePracticalMaterials(bizQuestion);
+        if (isPythonPractical(bizQuestion) && pythonPracticeService != null) {
+            pythonPracticeService.syncQuestionSnapshots(bizQuestion.getQuestionId());
+        }
         
         // 操作题异步转换
         triggerAsyncConversionAfterCommit(bizQuestion);

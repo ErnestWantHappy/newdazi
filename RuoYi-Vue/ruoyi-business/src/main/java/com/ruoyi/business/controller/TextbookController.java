@@ -19,6 +19,7 @@ import com.ruoyi.business.domain.BizTextbookBook;
 import com.ruoyi.business.domain.BizTextbookPage;
 import com.ruoyi.business.service.TextbookCatalogService;
 import com.ruoyi.business.service.TextbookPdfService;
+import com.ruoyi.business.service.TextbookPageTextService;
 import com.ruoyi.business.service.TextbookStudentAccessService;
 import com.ruoyi.business.service.TextbookStorageService;
 import com.ruoyi.common.core.domain.AjaxResult;
@@ -45,6 +46,24 @@ public class TextbookController
 
     @Autowired
     private TextbookStudentAccessService studentAccessService;
+
+    @Autowired
+    private TextbookPageTextService pageTextService;
+
+    /** 页文字与页图使用同一权限边界，旁文件不作为静态资源公开。 */
+    @PreAuthorize("@ss.hasAnyRoles('admin,teacher,researcher') or @studentSs.isStudent()")
+    @GetMapping("/books/{bookId}/pages/{pageNo}/text")
+    public AjaxResult pageText(@PathVariable Long bookId, @PathVariable Integer pageNo,
+                               HttpServletResponse response)
+    {
+        response.setHeader("Cache-Control", "private, no-store");
+        response.setHeader("Vary", "Authorization");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        studentAccessService.assertCanReadBook(bookId);
+        BizTextbookPage page = catalogService.requirePage(bookId, pageNo);
+        BizTextbookBook book = catalogService.requireBook(bookId);
+        return AjaxResult.success(pageTextService.read(book.getBookCode(), page));
+    }
 
     /** 书架：上架册列表 */
     @GetMapping("/books")

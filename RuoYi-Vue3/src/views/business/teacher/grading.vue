@@ -177,7 +177,7 @@
                    <div
                      v-if="s.submitted"
                      class="s-preview-status"
-                     :class="getPreviewStatusClass(s.previewStatus)"
+                     :class="getPreviewStatusClass(effectivePreviewStatus(s))"
                    >
                      {{ getPreviewStatusText(s) }}
                    </div>
@@ -370,27 +370,35 @@
               :closable="false"
             />
             
-            <!-- 评分输入方式切换：键盘数字与鼠标五星二选一，不再同时出现 -->
-            <div class="scoring-mode-switch">
-               <el-switch
-                  v-model="starInputEnabled"
-                  :disabled="submitting || !deadlineStatus?.canGrade"
-                  active-text="五星打分"
-                  inactive-text="数字打分"
-                  @change="onStarModeChange"
-               />
-               <el-switch
-                  v-if="scoringItems.length > 0"
-                  v-model="useItemScoring"
-                  :disabled="submitting || !deadlineStatus?.canGrade"
-                  active-text="分项评分"
-                  inactive-text="直接打分"
-                  @change="onScoringModeChange"
-               />
-            </div>
+            <!-- 主设置：按整题给分，或按评分项逐项给分；决定是否生成成绩明细，故置于最前 -->
+            <el-segmented
+               v-if="scoringItems.length > 0"
+               v-model="useItemScoring"
+               class="scoring-mode-switch"
+               :options="[
+                  { label: '直接打分', value: false },
+                  { label: '分项评分', value: true }
+               ]"
+               block
+               :disabled="submitting || !deadlineStatus?.canGrade"
+               @change="onScoringModeChange"
+            />
             <!-- 直接打分模式 -->
             <div class="score-input-area" v-if="!useItemScoring">
-                <div class="input-label">得分：</div>
+                <div class="score-input-head">
+                   <span class="input-label">得分</span>
+                   <el-segmented
+                      v-model="starInputEnabled"
+                      class="input-mode-switch"
+                      size="small"
+                      :options="[
+                         { label: '数字', value: false },
+                         { label: '五星', value: true }
+                      ]"
+                      :disabled="submitting || !deadlineStatus?.canGrade"
+                      @change="onStarModeChange"
+                   />
+                </div>
                 <el-input-number
                    v-if="!starInputEnabled"
                    v-model="currentScore"
@@ -400,24 +408,41 @@
                    :precision="0"
                    controls-position="right"
                    size="large"
+                   class="score-input-number"
                    ref="scoreInputRef"
                    @change="onOverallNumericChange"
                    @keyup.enter="submitScore"
                 />
                 <div class="star-rating-helper" v-else>
-                   <el-rate
-                      :model-value="overallStarCount"
-                      :disabled="submitting || !deadlineStatus?.canGrade"
-                      clearable
-                      @change="onOverallRateChange"
-                   />
+                   <div class="star-rating-row">
+                      <el-rate
+                         :model-value="overallStarCount"
+                         :disabled="submitting || !deadlineStatus?.canGrade"
+                         clearable
+                         @change="onOverallRateChange"
+                      />
+                      <el-button link class="star-clear-btn" :disabled="submitting || !deadlineStatus?.canGrade" @click="clearOverallScore">清空</el-button>
+                   </div>
                    <span class="star-hint">{{ starSelectionText(currentStudent.maxScore, overallStarCount) }}</span>
                 </div>
-                <el-button link type="warning" :disabled="submitting || !deadlineStatus?.canGrade" @click="clearOverallScore">0 分/清零</el-button>
             </div>
             
-            <!-- P6: 分项评分模式 -->
+            <!-- 分项评分模式 -->
             <div class="item-scoring-area" v-else>
+                  <div class="score-input-head">
+                     <span class="input-label">分项得分</span>
+                     <el-segmented
+                        v-model="starInputEnabled"
+                        class="input-mode-switch"
+                        size="small"
+                        :options="[
+                           { label: '数字', value: false },
+                           { label: '五星', value: true }
+                        ]"
+                        :disabled="submitting || !deadlineStatus?.canGrade"
+                        @change="onStarModeChange"
+                     />
+                  </div>
                   <div v-for="(item, index) in scoringItems" :key="item.itemId" class="item-row">
                      <span class="item-name">{{ item.itemName }}</span>
                      <div class="item-input">
@@ -442,7 +467,7 @@
                            @keydown.enter="onItemEnter(index)"
                         />
                          <span class="item-max">/ {{ item.maxScore }} 分</span>
-                         <el-button link type="warning" :disabled="submitting || !deadlineStatus?.canGrade" @click="clearItemScore(item)">清零</el-button>
+                         <el-button v-if="starInputEnabled" link class="star-clear-btn" :disabled="submitting || !deadlineStatus?.canGrade" @click="clearItemScore(item)">清空</el-button>
                      </div>
                   </div>
                   <div class="item-total">
@@ -1472,7 +1497,21 @@ async function batchAdoptSystemScores() {
         });
         const data = res.data || {};
         const skipped = Number(data.skippedCount || 0);
-        ElMessage.success(`已采用系统分 ${Number(data.adoptedCount || 0)} 人${skipped ? `，跳过 ${skipped} 人` : ''}`);
+        const adopted = Number(data.adoptedCount || 0);
+        const skippedStudents = Array.isArray(data.skippedStudents) ? data.skippedStudents : [];
+        if (skipped > 0 && skippedStudents.length > 0) {
+            // 只报数字教师不知道该补谁；跳过的人必须点名，并说明为什么要单独处理。
+            const lines = skippedStudents.map(item =>
+                `· ${item.studentName || item.studentNo || item.studentId}：${item.reason || '需单独核对'}`
+            );
+            await ElMessageBox.alert(
+                `<div>已采用系统分 <b>${adopted}</b> 人，以下 <b>${skipped}</b> 人未采用，请单独核对手动批改：</div><div style="margin-top:8px;max-height:260px;overflow:auto;line-height:1.8">${lines.join('<br/>')}</div>`,
+                '批量采用系统分',
+                { dangerouslyUseHTMLString: true, confirmButtonText: '知道了' }
+            ).catch(() => {});
+        } else {
+            ElMessage.success(`已采用系统分 ${adopted} 人${skipped ? `，跳过 ${skipped} 人` : ''}`);
+        }
         await loadSubmissions({ silent: true, acceptServerSnapshot: true });
         await loadDeadlineStatus();
     } catch (_) {
@@ -1486,19 +1525,43 @@ const gradedCount = computed(() => submissions.value.filter(s => s.submitted && 
 
 // 已提交学生数量
 const submittedCount = computed(() => submissions.value.filter(s => s.submitted).length);
+function isUnconvertibleError(errorMessage) {
+    if (!errorMessage) return false;
+    const text = String(errorMessage);
+    return text.includes('该文件无法转换为预览') || text.includes('文件内容异常，已隔离');
+}
+
 function isRecoverablePreview(student) {
     if (!student?.submitted) return false;
     const attachments = Array.isArray(student.attachments) ? student.attachments : [];
     if (attachments.length) {
         return attachments.some(attachment => {
-            if ((attachment.normalizedRetryCount || 0) >= 3) return false;
+            if (!attachment || attachment.normalizedStatus === 'unsupported') return false;
+            if (isUnconvertibleError(attachment.previewErrorMessage)
+                    || isUnconvertibleError(attachment.normalizedErrorMessage)) {
+                return false;
+            }
             if (attachment.normalizedStatus === 'failed') return true;
-            if (attachment.normalizedStatus !== 'converting') return false;
-            const referenceTime = attachment.normalizedLastRetryTime || attachment.updateTime || student.submitTime;
-            return referenceTime && Date.now() - new Date(referenceTime).getTime() >= STUCK_PREVIEW_TIMEOUT_MS;
+            if (attachment.fileKind === 'OFFICE' && attachment.previewStatus === 'failed') return true;
+            const now = Date.now();
+            if (attachment.normalizedStatus === 'converting' || attachment.normalizedStatus === 'pending') {
+                const referenceTime = attachment.normalizedLastRetryTime || attachment.updateTime || student.submitTime;
+                if (referenceTime && now - new Date(referenceTime).getTime() >= STUCK_PREVIEW_TIMEOUT_MS) {
+                    return true;
+                }
+            }
+            if (attachment.fileKind === 'OFFICE'
+                    && (attachment.previewStatus === 'converting' || attachment.previewStatus === 'pending')) {
+                const previewRef = attachment.previewLastRetryTime || attachment.updateTime || student.submitTime;
+                if (previewRef && now - new Date(previewRef).getTime() >= STUCK_PREVIEW_TIMEOUT_MS) {
+                    return true;
+                }
+            }
+            return false;
         });
     }
     if (student.previewPath) return false;
+    if (isUnconvertibleError(student.previewErrorMessage)) return false;
     const answerPath = (student.studentAnswer || '').toLowerCase();
     const isWordFile = answerPath.endsWith('.docx') || answerPath.endsWith('.doc');
     if (!isWordFile) return false;
@@ -2238,14 +2301,28 @@ async function returnCurrentTask() {
 
 function getPreviewStatusText(student) {
     if (!student?.submitted) return '';
-    if (student.previewStatus === 'success') return '可预览';
-    if (student.previewStatus === 'pending') return '待转换';
-    if (student.previewStatus === 'converting') return '转换中';
-    if (student.previewStatus === 'failed') {
-        const retryCount = student.previewRetryCount || 0;
+    const primary = Array.isArray(student.attachments) && student.attachments.length ? student.attachments[0] : null;
+    const status = effectivePreviewStatus(student);
+    const errMsg = primary?.previewErrorMessage || primary?.normalizedErrorMessage || student.previewErrorMessage;
+    if (status === 'success') return '可预览';
+    if (status === 'pending') return '待转换';
+    if (status === 'converting') return '转换中';
+    if (status === 'failed') {
+        if (isUnconvertibleError(errMsg)) return '文件无法转换';
+        const retryCount = primary?.previewRetryCount ?? primary?.normalizedRetryCount ?? student.previewRetryCount ?? 0;
         return retryCount > 0 ? `转换失败，已重试${retryCount}次` : '转换失败';
     }
-    return student.previewPath ? '可预览' : '已提交';
+    return primary?.previewPath || student.previewPath ? '可预览' : '已提交';
+}
+
+function effectivePreviewStatus(student) {
+    if (!student?.submitted) return '';
+    const primary = Array.isArray(student.attachments) && student.attachments.length ? student.attachments[0] : null;
+    if (primary) {
+        if (primary.previewStatus === 'failed' || primary.normalizedStatus === 'failed') return 'failed';
+        return primary.previewStatus || primary.normalizedStatus || student.previewStatus || '';
+    }
+    return student.previewStatus || '';
 }
 
 function getPreviewStatusClass(status) {
@@ -2284,11 +2361,17 @@ async function handleRetryFailedPreviews() {
         const matchedCount = data.matchedCount || 0;
         const triggeredCount = data.triggeredCount || 0;
         const skippedCount = data.skippedCount || 0;
+        const skippedUnconvertibleCount = data.skippedUnconvertibleCount || 0;
 
-        if (matchedCount === 0) {
+        if (matchedCount === 0 && skippedUnconvertibleCount > 0) {
+            ElMessage.warning(`当前班级有 ${skippedUnconvertibleCount} 份作品文件本身无法转换，请下载原文件或请学生重新导出`);
+        } else if (matchedCount === 0) {
             ElMessage.info('当前班级暂无异常文件需要重转');
         } else {
-            ElMessage.success(`已触发 ${triggeredCount} 条重转任务，跳过 ${skippedCount} 条`);
+            const unconvTip = skippedUnconvertibleCount > 0
+                ? `；另有 ${skippedUnconvertibleCount} 份无法转换的异常文件已跳过`
+                : '';
+            ElMessage.success(`已触发 ${triggeredCount} 条重转任务，跳过 ${skippedCount} 条${unconvTip}`);
         }
         loadSubmissions();
     } catch (error) {
@@ -2991,15 +3074,28 @@ function autoFocusItem() {
      .ai-confidence { margin: 6px 0 10px; color: #909399; font-size: 12px; }
   }
   
+  // 打分区与上方信息卡左对齐，块间距统一为 16px，避免控件居中后与卡片边缘错位
   .score-input-area {
-     margin-bottom: 30px;
-     text-align: center;
+     margin-bottom: 16px;
+  }
+  
+  .score-input-head {
+     display: flex;
+     align-items: center;
+     justify-content: space-between;
+     gap: 8px;
+     margin-bottom: 10px;
      
      .input-label {
         font-size: 16px;
-        margin-bottom: 10px;
+        font-weight: 600;
         color: #303133;
      }
+  }
+  
+  // 输入框撑满面板，右侧增减按钮保留，教师可直接输入 0 分，无需额外的清零按钮
+  .score-input-number {
+     width: 100%;
   }
   
   .submit-btn {
@@ -3013,22 +3109,25 @@ function autoFocusItem() {
      button { flex: 1; margin: 0 5px; }
   }
   
-  // P6: 评分模式切换
+  // 主设置：整题给分或按评分项给分，撑满面板宽度
   .scoring-mode-switch {
-     margin-bottom: 15px;
-     text-align: center;
+     margin-bottom: 16px;
   }
   
-  // P6: 分项评分区域
+  // 输入方式只是个人习惯，用小号分段弱化，与“得分”标题同一行
+  .input-mode-switch {
+     flex-shrink: 0;
+  }
+  
+  // 分项评分区域
   .item-scoring-area {
-     margin-bottom: 20px;
+     margin-bottom: 16px;
      
      .item-row {
         display: flex;
            flex-direction: column;
-        justify-content: space-between;
-        align-items: center;
-        padding: 8px 0;
+        align-items: flex-start;
+        padding: 10px 0;
         border-bottom: 1px dashed #ebeef5;
         
         .item-name {
@@ -3051,7 +3150,6 @@ function autoFocusItem() {
      
      .item-total {
         margin-top: 15px;
-        text-align: right;
         font-size: 16px;
         color: #409EFF;
         
@@ -3102,19 +3200,31 @@ function autoFocusItem() {
 .star-rating-helper {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-top: 10px;
-  padding: 6px 10px;
-  background: #fdf6ec;
+  padding: 10px 12px;
+  background: #f5f7fa;
   border-radius: 6px;
-  border: 1px dashed #f5dab1;
 
   .star-hint {
     font-size: 12px;
-    color: #e6a23c;
-    font-weight: 500;
+    color: #909399;
   }
+}
+
+.star-rating-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+
+// 五星模式下保留低对比度的“清空”，避免像原“0 分/清零”那样被误触
+.star-clear-btn {
+  font-size: 12px;
+  color: #909399;
 }
 
 .item-star-rate {

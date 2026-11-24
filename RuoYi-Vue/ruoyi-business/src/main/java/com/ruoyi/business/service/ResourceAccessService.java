@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.ruoyi.business.constant.ResearchActivityConstants;
 import com.ruoyi.business.domain.BizLesson;
 import com.ruoyi.business.domain.BizQuestion;
 import com.ruoyi.business.domain.BizStudent;
@@ -63,6 +64,21 @@ public class ResourceAccessService
             throw new ServiceException("请先登录");
         }
         String resource = normalizeResource(rawResource);
+        String lowerResource = resource.toLowerCase(Locale.ROOT);
+        // 头像在安全配置中本就允许匿名读取，通用预览只需登录，不能因无业务归属而 403。
+        if (lowerResource.startsWith("/profile/avatar/"))
+        {
+            return resource;
+        }
+        // 教研图片没有独立归属表；可读角色必须与教研活动模块保持一致（管理员/教师/教研员）。
+        if (lowerResource.startsWith("/profile/upload/research-activity/images/")
+                && (isAdmin(loginUser)
+                    || hasRole(loginUser, ResearchActivityConstants.ROLE_ADMIN)
+                    || hasRole(loginUser, ResearchActivityConstants.ROLE_TEACHER)
+                    || hasRole(loginUser, ResearchActivityConstants.ROLE_RESEARCHER)))
+        {
+            return resource;
+        }
         // 实验图表必须按提交归属鉴权，不能落入教师通用文件的放行分支。
         if (resource.toLowerCase(Locale.ROOT).startsWith("/profile/datalab/"))
         {

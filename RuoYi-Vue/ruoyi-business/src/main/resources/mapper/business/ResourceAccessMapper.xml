@@ -78,11 +78,11 @@
         limit 1
     </select>
 
-    <!-- 参考答案等未落业务表的通用上传，按路径反查题目创建者与学校 -->
+    <!-- 参考答案等未落业务表的通用上传，按路径反查题目创建者。
+         不能查 biz_question.dept_id：该列从未在基础表或迁移中存在，缺列会让所有无归属资源 404。 -->
     <select id="selectQuestionOwnerByResource" resultType="java.util.LinkedHashMap">
         select question.question_id as questionId,
-               question.creator_id as creatorId,
-               question.dept_id as deptId
+               question.creator_id as creatorId
         from biz_practical_question_material material
         inner join biz_question question on question.question_id = material.question_id
         where material.resource_path = #{resource}

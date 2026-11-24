@@ -2,11 +2,16 @@ package com.ruoyi.business.utils;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -288,5 +293,95 @@ class FileConversionUtilsHealthTest {
     void onlyNonSofficeLinesAreIgnoredWhenCountingPids() {
         // pid 解析只认 soffice.*，其他进程不得混入，否则身份判定失真
         assertNotNull(FileConversionUtils.listOfficeProcessPids());
+    }
+
+    // ==================== 2026-11-20 回归：假启动探活 / 探测异常 / 环境失败隔离 ====================
+
+    @Test
+    void unhealthyWhenProcessProbeFails() {
+        String reason = FileConversionUtils.evaluateUnhealthyReason(
+                true, -1, 25, 2, 0, 3, 0, 0L, 120_000L, -1L);
+        assertNotNull(reason);
+        assertTrue(reason.contains("进程探测失败"));
+    }
+
+    @Test
+    void unhealthyWhenTwoInstancesDropToOneWithFailure() {
+        String reason = FileConversionUtils.evaluateUnhealthyReason(
+                true, 1, 25, 2, 1, 3, 0, 0L, 120_000L, -1L);
+        assertNotNull(reason);
+        assertTrue(reason.contains("进程数严重偏少"));
+    }
+
+    @Test
+    void waitForOfficeProcessesReadyHandlesImmediateDelayedAndTimeout() {
+        assertTrue(FileConversionUtils.waitForOfficeProcessesReady(() -> 2, 200L, 10L));
+
+        AtomicInteger polls = new AtomicInteger(0);
+        assertTrue(FileConversionUtils.waitForOfficeProcessesReady(
+                () -> polls.incrementAndGet() >= 3 ? 1 : 0, 500L, 10L));
+
+        assertFalse(FileConversionUtils.waitForOfficeProcessesReady(() -> 0, 50L, 10L));
+        assertFalse(FileConversionUtils.waitForOfficeProcessesReady(() -> -1, 50L, 10L));
+    }
+
+    @Test
+    void infraFailureDoesNotMarkUnconvertibleWhileDocumentFailureDoes() {
+        assertFalse(FileConversionUtils.shouldMarkUnconvertibleAfterIsolatedFailure(
+                FileConversionUtils.IsolatedConversionResult.infraFailure("spawn helper")));
+        assertFalse(FileConversionUtils.shouldMarkUnconvertibleAfterIsolatedFailure(
+                FileConversionUtils.IsolatedConversionResult.success("/tmp/ok.pdf")));
+        assertTrue(FileConversionUtils.shouldMarkUnconvertibleAfterIsolatedFailure(
+                FileConversionUtils.IsolatedConversionResult.documentFailure("exitCode=1")));
+    }
+
+    @Test
+    void poisonRegistrationSkippedDuringProcessProbeError() {
+        assertFalse(FileConversionUtils.shouldRegisterPoisonOnInterrupt(
+                150_000L, 120_000L, "/tmp/work.docx", "Cannot run program ps"));
+        assertTrue(FileConversionUtils.shouldRegisterPoisonOnInterrupt(
+                150_000L, 120_000L, "/tmp/work.docx", ""));
+    }
+
+    @Test
+    void clearUnconvertibleMarkRemovesBothMaps() {
+        String file = "/data/upload/upload/student-answer-artifact/clear-mark-test/normal.docx";
+        FileConversionUtils.registerPoisonFileHit(file);
+        FileConversionUtils.markUnconvertible(file, "误判恢复测试");
+        assertTrue(FileConversionUtils.isPoisonFileIsolated(file));
+        assertTrue(FileConversionUtils.isUnconvertible(file));
+
+        FileConversionUtils.clearUnconvertibleMark(file);
+        assertFalse(FileConversionUtils.isPoisonFileIsolated(file));
+        assertFalse(FileConversionUtils.isUnconvertible(file));
+    }
+
+    @Test
+    void minimalSelfTestDocxAndPdfHeaderValidation() throws Exception {
+        byte[] docx = FileConversionUtils.buildMinimalSelfTestDocx();
+        assertTrue(docx.length > 100);
+        Set<String> entryNames = new LinkedHashSet<>();
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(docx))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                entryNames.add(entry.getName());
+            }
+        }
+        assertTrue(entryNames.contains("[Content_Types].xml"));
+        assertTrue(entryNames.contains("_rels/.rels"));
+        assertTrue(entryNames.contains("word/document.xml"));
+
+        File tempPdf = Files.createTempFile("lo-header-", ".pdf").toFile();
+        File tempBad = Files.createTempFile("lo-bad-", ".pdf").toFile();
+        try {
+            Files.write(tempPdf.toPath(), "%PDF-1.4\n".getBytes());
+            Files.write(tempBad.toPath(), "HTML".getBytes());
+            assertTrue(FileConversionUtils.isValidPdfHeader(tempPdf));
+            assertFalse(FileConversionUtils.isValidPdfHeader(tempBad));
+            assertFalse(FileConversionUtils.isValidPdfHeader(null));
+        } finally {
+            tempPdf.delete();
+            tempBad.delete();
+        }
     }
 }

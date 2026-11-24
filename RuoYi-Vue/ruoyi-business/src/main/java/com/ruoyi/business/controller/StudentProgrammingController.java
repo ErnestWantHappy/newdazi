@@ -18,7 +18,9 @@ import com.ruoyi.business.domain.ProgrammingDraft;
 import com.ruoyi.business.domain.ProgrammingQuestionConfig;
 import com.ruoyi.business.domain.ProgrammingSubmission;
 import com.ruoyi.business.domain.vo.StudentProgrammingSubmissionVo;
+import com.ruoyi.business.domain.BizLessonAssignment;
 import com.ruoyi.business.mapper.BizStudentMapper;
+import com.ruoyi.business.mapper.BizLessonAssignmentMapper;
 import com.ruoyi.business.service.GuideSheetAccessService;
 import com.ruoyi.business.service.ProgrammingSubmissionService;
 import com.ruoyi.business.service.ProgrammingSubmissionWorker;
@@ -35,6 +37,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 @PreAuthorize("@studentSs.isStudent()")
 public class StudentProgrammingController extends BaseController {
     @Autowired private BizStudentMapper studentMapper;
+    @Autowired private BizLessonAssignmentMapper lessonAssignmentMapper;
     @Autowired private GuideSheetAccessService guideSheetAccessService;
     @Autowired private ProgrammingSubmissionService programmingSubmissionService;
     @Autowired private ProgrammingSubmissionWorker programmingSubmissionWorker;
@@ -81,8 +84,17 @@ public class StudentProgrammingController extends BaseController {
         ProgrammingSubmission submission = programmingSubmissionService.submit(student, SecurityUtils.getDeptId(), request.lessonId, request.questionId, request.sourceCode, request.customInput, request.submissionKey, kind, httpRequest.getRemoteAddr(), programmingSubmissionWorker);
         // 判题服务异常时学生还没拿到结果，不能把课堂任务标成已提交。
         if (!"SERVICE_ERROR".equals(submission.getStatusCode()))
-            taskStateService.markSafely(student, student.getDeptId(), request.lessonId, request.questionId,
-                    "SUBMIT".equals(kind) ? ClassroomTaskStateService.SUBMITTED : ClassroomTaskStateService.WORKING);
+        {
+            // 推进与提交几乎同时发生时，判题线程会因"已非当前课"拒绝回写答案；
+            // 这里若仍把旧课标成已提交并广播，教师大屏就会看到一个永远不会有作品的"已提交"。
+            BizLessonAssignment current = lessonAssignmentMapper.selectCurrentAssignment(
+                    student.getEntryYear(), student.getClassCode(), SecurityUtils.getDeptId());
+            if (current != null && request.lessonId.equals(current.getLessonId()))
+            {
+                taskStateService.markSafely(student, student.getDeptId(), request.lessonId, request.questionId,
+                        "SUBMIT".equals(kind) ? ClassroomTaskStateService.SUBMITTED : ClassroomTaskStateService.WORKING);
+            }
+        }
         List<StudentProgrammingSubmissionVo> history = programmingSubmissionService.getStudentHistory(student, SecurityUtils.getDeptId(), request.lessonId, request.questionId);
         StudentProgrammingSubmissionVo safe = history.stream().filter(item -> submission.getSubmissionId().equals(item.getSubmissionId())).findFirst().orElse(null);
         String message = "RUN".equals(kind) ? "示例运行已进入队列" : ("CUSTOM_RUN".equals(kind) ? "自定义运行已进入队列" : "正式提交已进入队列");

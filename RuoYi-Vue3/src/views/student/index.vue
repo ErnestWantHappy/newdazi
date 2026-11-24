@@ -3316,11 +3316,28 @@ onUnmounted(() => {
   font-weight: normal;
   letter-spacing: 0;
   line-height: 1.5;
+  padding-inline: 2px;
 }
-.text-content {
+
+/* 共用文字起点和排字宽度，避免边框或滚动条改变断行位置。 */
+.text-content,
+.typing-input :deep(textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 15px;
+  border: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  font-family: Consolas, "Courier New", monospace, "Microsoft YaHei";
   font-size: 18px;
   line-height: 2;
   letter-spacing: 1px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-wrap: normal;
+}
+
+.text-content {
   color: #c00;
   /* 防止学生选中、复制、拖拽原文 */
   user-select: none;
@@ -3328,16 +3345,6 @@ onUnmounted(() => {
   -moz-user-select: none;
   -ms-user-select: none;
   pointer-events: none;
-  pointer-events: none;
-  font-family: Consolas, "Courier New", monospace, "Microsoft YaHei"; /* 使用等宽字体确保对齐 */
-  word-break: break-all; /* 强制换行策略一致 */
-  white-space: pre-wrap; /* 保留空白符 */
-  
-  /* 盒模型与输入框完全一致 */
-  box-sizing: border-box;
-  padding: 5px 15px; /* 与el-textarea默认一致 */
-  border: 1px solid transparent; 
-  width: 100%;
 }
 
 .char-pending {
@@ -3363,17 +3370,9 @@ onUnmounted(() => {
   color: #303133;
 }
 
-/* 打字输入框与原文字体对齐 */
 .typing-input :deep(textarea) {
   color: #000;
   -webkit-text-fill-color: #000;
-  font-size: 18px !important;
-  line-height: 2 !important;
-  letter-spacing: 1px !important;
-  font-family: Consolas, "Courier New", monospace, "Microsoft YaHei" !important;
-  word-break: break-all !important;
-  padding: 5px 15px !important; /* 统一 Padding */
-  box-sizing: border-box !important;
 }
 
 /* 理论测试 */

@@ -47,6 +47,7 @@ public class PracticalPageRenderer
     // v4：Linux 字体度量与 WPS 不同，浮动图形可能被推到页框外而被整段裁掉；
     //     本版渲染时会自动把越界内容纳入页图，故必须失效 v3 页图缓存重算。
     public static final String RENDERER_VERSION = "page-jpeg-v4";
+    public static final String SPREADSHEET_RENDERER_VERSION = RENDERER_VERSION + "-excel1";
     private static final int MAX_PAGES = 50;
     private static final int MAX_EDGE = 2000;
     private static final int RENDER_DPI = 150;
@@ -167,7 +168,9 @@ public class PracticalPageRenderer
         String hash = attachment.getSha256() == null || attachment.getSha256().trim().isEmpty()
                 ? "nohash" : attachment.getSha256();
         // 版本升级使用新资源地址，避免浏览器仍显示旧页图，并保留旧文件供精确回退。
-        String cacheKey = hash + "-attachment-" + attachment.getAttachmentId() + "-" + RENDERER_VERSION;
+        String rendererVersion = SPREADSHEET_RENDERER_VERSION.equals(attachment.getRendererVersion())
+                ? SPREADSHEET_RENDERER_VERSION : RENDERER_VERSION;
+        String cacheKey = hash + "-attachment-" + attachment.getAttachmentId() + "-" + rendererVersion;
         File outputDir = new File(visualSource.getParentFile(),
                 "normalized-v1" + File.separator + cacheKey);
         if (!outputDir.exists() && !outputDir.mkdirs())
