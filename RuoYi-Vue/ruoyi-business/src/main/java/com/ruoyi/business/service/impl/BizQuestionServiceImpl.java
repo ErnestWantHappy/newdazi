@@ -176,6 +176,12 @@ public class BizQuestionServiceImpl implements IBizQuestionService
         if (isFilePractical(bizQuestion) && bizQuestion.getScoringItems() != null) {
             int order = 0;
             for (BizScoringItem item : bizQuestion.getScoringItems()) {
+                // item_name 非空且无默认值：空名称项会被动态 SQL 跳列，落到数据库才报
+                // "Field 'item_name' doesn't have a default value"，教师只看到保存失败。
+                // 前置校验换成可读提示（2026-11-24 线上汉章小学教师实测触发）。
+                if (item == null || StringUtils.isBlank(item.getItemName())) {
+                    throw new ServiceException("评分项名称不能为空，请补全第 " + (order + 1) + " 项评分项的名称后再保存");
+                }
                 item.setQuestionId(bizQuestion.getQuestionId());
                 item.setOrderNum(order++);
                 bizScoringItemMapper.insertBizScoringItem(item);

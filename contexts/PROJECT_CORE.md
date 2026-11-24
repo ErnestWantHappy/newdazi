@@ -1,11 +1,20 @@
 # 信息科技学业测评平台：当前核心事实
 
-> 上下文版本 **v5.71**，更新日期 **2026-11-24**。正式环境 **1.30.108**（课程删除修复 + Excel 图片导入 / Python 运行审计修复）。逐项发布证据、备份与回退见[发布日志](RELEASE_LOG.md)。
+> 上下文版本 **v5.72**，更新日期 **2026-11-25**。正式环境 **1.30.110**（题库评分项空名称保存失败修复）。逐项发布证据、备份与回退见[发布日志](RELEASE_LOG.md)。
 
-## 当前焦点：阶段一审计本机修复（未发布，待用户确认后发 130）
+## 当前焦点：1.30.110 评分项保存校验已上线 130（2026-11-25 00:13，定时巡检首例自动修复）
 
-- 2026-11-24 按《专属深度 Bug 审查提示词》完成阶段一（成绩与课堂主链）只读审计，随后本机修复 5 项；本机后端全量 **1204 项 / 0 失败 / 4 跳过**，前端 86 项门禁 + `build:prod` 通过。**未实测**：真实浏览器批量采用弹窗、推进瞬间 Python 提交的真实并发。
+- **来源**：每日 00:00 定时巡检（automation-2128ccd9）诊断时间线发现 11-24 10:43 汉章小学教师 683484 两次保存文件操作题 500：评分项名称为空时动态 SQL 跳过 `item_name` 列，该列非空无默认值直接 SQL 异常，教师只看到保存失败且无提示。
+- **改动**：仅后端 `BizQuestionServiceImpl.insertScoringItems` 前置校验（含 null/空白），空则抛「评分项名称不能为空，请补全第 N 项评分项的名称后再保存」；新增/更新题目共用。无 DDL、无前端改动、无业务规则变更（非法输入从数据库拒绝改为友好拒绝）。
+- **验证与发布**：新增 `BizQuestionScoringItemNameTest` 3 项 + 全量 **1207/0/0/4**；release `20261125_scoring_item_name_guard_v1`，JAR `c4d8cd62…`、首页 `bb5b7490…`（不变）、MainPID 3646245、NRestarts 0；部署后 journal ERROR 0；产品更新 **188/PUBLISHED** 真实教师可见。备份 `/data/backups/xueyeceping/20261125_001312_20261125_scoring_item_name_guard_v1`（`daa9fb10…`）。**未实测**：真实浏览器保存弹提示（靠单测覆盖）。
+- **回退**：`python scripts/deploy/deploy_scoring_item_name_guard_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261125_001312_20261125_scoring_item_name_guard_v1`，恢复 1.30.109、更新 188 转 DRAFT，不整库回灌。
+- **巡检背景**：11-19～11-24 定时触发未产出报告（仅 11-20 有半程产物），本轮恢复后一次性覆盖检查；巡检工具 `scripts/deploy/inspect_diagnosis_130.py` 未入库。诊断中心把业务校验拒绝记为 critical 的分类噪音改进建议仍待办。
+
+## 上一版：1.30.109 阶段一审计修复 + 打字原文对齐（2026-11-24 18:58）
+
+- 2026-11-24 按《专属深度 Bug 审查提示词》完成阶段一（成绩与课堂主链）只读审计，修复 5 项并连同另一会话的打字题原文对齐 CSS 修复发布为 **1.30.109**：release `20261124_stage1_audit_fix_v1`，JAR `d160befc…`，首页 `bb5b7490…`，MainPID 3643107、NRestarts 0、active/running；产品更新 **187/PUBLISHED** 真实教师接口可见。备份 `/data/backups/xueyeceping/20261124_185541_20261124_stage1_audit_fix_v1`（62,224,575 B，SHA-256 `fd5fd297…`）。无 DDL。回退：`python scripts/deploy/deploy_stage1_audit_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261124_185541_20261124_stage1_audit_fix_v1`。本机后端全量 **1204 项 / 0 失败 / 4 跳过**，前端 86 项门禁 + `build:prod` 通过。**未实测**：真实浏览器批量采用弹窗、推进瞬间 Python 提交的真实并发、学生端打字长段落真实显示。
 - **批量采用系统分跳过名单（P1）**：`TeacherGradingController.batchAdoptPythonSystemScores` 新增返回 `skippedStudents[{studentId,studentName,studentNo,reason}]`，7 种跳过原因各给教师可读文案；`grading.vue` 跳过时改为 `ElMessageBox.alert` 逐人列名+原因，不再只报数字。
+- **打字原文对齐（前端 CSS）**：`student/index.vue` 原文字层与输入框共用同一套字体、盒模型、换行策略与 `scrollbar-gutter`，长段落不再错位；仅样式，`typingPinyin.test.js` 7 项通过。
 - **保存课程重置自动推进计时（P2）**：`BizLessonServiceImpl.saveLessonDetails` 重建指派时经 `carryOverReadyTime` 保留 `auto_advance_ready_time`，`BizLessonAssignmentMapper.batchInsert` 补写该列；此前教师每保存一次课程，已达阈值等待中的班级要重新等一个完整窗口。
 - **推进瞬间 Python 提交把旧课标"已提交"（P2）**：`StudentProgrammingController.submit` 在 `markSafely` 前用 `selectCurrentAssignment` 复核当前课，已非当前课则不写六态、不广播。
 - **课程删除孤儿表（P2）**：`PurgeMapper` 新增 6 条删除（`biz_practical_ai_event`/`_apply_audit` 按 `job_id` 先于任务表删；`biz_lesson_group_snapshot_member`/`_group` 按 `snapshot_id` 先于父表删；`biz_theory_redo_history`/`biz_typing_redo_history` 按 `lesson_id`），真实 MyBatis + SQLite 回归 `PurgeMapperOrphanTablesTest` 4 项固定。改为子查询写法（MySQL/SQLite 通用）。
@@ -111,10 +120,10 @@
 - **备份**：`/data/backups/xueyeceping/20261113_091330_overview_index_score_v1/database.sql.gz`（55,435,764B，SHA-256 `88d76b24…bdd01`）。**回退**：索引按 SQL 末尾注释 ALTER 回三列；参数恢复 16777216/16777216/134217728 并删除 `mysqld.cnf` 追加段。
 - 下一步：观察 1-2 天诊断中心 slow_sql 是否回落到正常水位；11-12 的 6 条业务异常（学生管理/课程设计与指派）仍待按服务器错误日志定位。
 
-## 正式基线：1.30.108（2026-11-23 17:59 发布后已线上核对）
+## 正式基线：1.30.109（2026-11-24 18:58 发布后已线上核对）
 
-- 130 前后端 `releases/20261123_lesson_delete_fix_v1`（JAR `025e4e8a…`，首页 `2f4aa802…`），MainPID 3621986、NRestarts 0、active/running。更新 186/PUBLISHED。回退命令及整库备份见上方当前焦点和[发布日志](RELEASE_LOG.md)。
-- 同日历史版本：1.30.107（`20261123_excel_preview_fit_v1`，JAR `81fdf188…`）、1.30.106（`20261123_python_practice_ux_sync_v1`，JAR `caa8a91e…`，首页 `4ae9e863…`）。
+- 130 前后端 `releases/20261124_stage1_audit_fix_v1`（JAR `d160befc…`，首页 `bb5b7490…`），MainPID 3643107、NRestarts 0、active/running。更新 187/PUBLISHED。回退命令及整库备份见上方当前焦点和[发布日志](RELEASE_LOG.md)。
+- 前一版：1.30.108（`20261123_lesson_delete_fix_v1`，JAR `025e4e8a…`，首页 `2f4aa802…`）；同日历史：1.30.107（`20261123_excel_preview_fit_v1`，JAR `81fdf188…`）、1.30.106（`20261123_python_practice_ux_sync_v1`，JAR `caa8a91e…`）。
 
 ### 历史基线：1.30.105（2026-11-20）
 

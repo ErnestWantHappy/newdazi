@@ -1,5 +1,25 @@
 # AI 发布登记单（Agent Release Log）
 
+## 2026-11-25 · 1.30.110：题库评分项空名称保存失败修复（仅后端，无 DDL）
+
+- **来源**：每日 00:00 定时巡检（automation-2128ccd9）诊断时间线定位——11-24 10:43 汉章小学教师 683484 两次保存文件操作题 500：`BizScoringItemMapper.insertBizScoringItem` 动态 SQL 对空 `item_name` 跳列，`biz_scoring_item.item_name` 非空无默认值直接 SQL 异常，教师只看到保存失败。
+- **改动（后端）**：`BizQuestionServiceImpl.insertScoringItems` 前置校验评分项名称（含 null/空白），空则抛 `ServiceException`「评分项名称不能为空，请补全第 N 项评分项的名称后再保存」；新增/更新题目两条路径共用。前端与 1.30.109 逐字节一致，无表结构变更。
+- **验证**：新增 `BizQuestionScoringItemNameTest` 3 项（空白/null 拒绝+序号提示、合法双项正常插入）+ 相邻既有 `BizQuestionPracticalImageMaxCountTest` 5 项全过；后端全量 **1207 项 0 失败/0 错误/4 跳过**；fat jar 打包通过。**未实测**：真实浏览器保存文件操作题弹提示（无生产环境复现条件，靠单测与逻辑审查）。
+- **发布**：release `20261125_scoring_item_name_guard_v1`，JAR 108,377,556 B，SHA-256 `c4d8cd625c4d9c79593b4499b622f6bfeecae8854b600c5eb86127d28132980c`；前端归档与 1.30.109 相同（首页 `bb5b7490…` 不变，832 文件）。MainPID 3646245、NRestarts 0、active/running；部署后 journal ERROR 0；真实教师登录 OK、产品更新 **188 / 1.30.110 / PUBLISHED** 可见、诊断接口 200。发布时课堂活动 4 项均为 0，未用 `--allow-activity`。
+- **备份与回退**：`/data/backups/xueyeceping/20261125_001312_20261125_scoring_item_name_guard_v1`，整库 62,226,389 B，SHA-256 `daa9fb108c7264f9de5268fb57d9ebcf0d25140ae14fe042eed128e042dc8ebe`。回退：`python scripts/deploy/deploy_scoring_item_name_guard_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261125_001312_20261125_scoring_item_name_guard_v1`，恢复 1.30.109 并将更新 188 转 DRAFT，不整库回灌。
+- **发布脚本**：`scripts/deploy/deploy_scoring_item_name_guard_130.py`（复用 1.30.99 骨架）。巡检报告：`output/daily-inspection/2026-11-25.md`。
+
+## 2026-11-24 · 1.30.109：阶段一审计修复 + 打字原文对齐（前后端，无 DDL）
+
+- **来源**：按《专属深度 Bug 审查提示词》完成阶段一（成绩与课堂主链）只读审计，修复 5 项；同时纳入另一会话的打字题原文与输入框对齐 CSS 修复（`student/index.vue`，仅样式，`typingPinyin.test.js` 7 项通过）。审计曾把"教师可删有答案课程"定为 P0，经追查 `BUSINESS_BOUNDARIES.md` 2026-09-10 条目与 `contexts/unified-deletion-20260910/ADR-001` 确认为用户既定设计，未改行为。
+- **改动（后端）**：①`TeacherGradingController.batchAdoptPythonSystemScores` 返回 `skippedStudents[{studentId,studentName,studentNo,reason}]`，7 种跳过原因各给教师可读文案；②`BizLessonServiceImpl.saveLessonDetails` 经 `carryOverReadyTime` 保留 `auto_advance_ready_time`，`BizLessonAssignmentMapper.batchInsert` 补写该列；③`StudentProgrammingController.submit` 在 `markSafely` 前用 `selectCurrentAssignment` 复核当前课；④`PurgeMapper` 新增 6 条删除（AI 事件/采用审计按 `job_id` 先于任务表、分组快照成员/组按 `snapshot_id` 先于父表、理论/打字重做历史按 `lesson_id`），子查询写法 MySQL/SQLite 通用；⑤`StudentHomeController` 三处当前课判定改用 `selectCurrentAssignment`，`checkin`/`submitAnswers` 补 `@PreAuthorize`。`BizLessonServiceImpl` 删除链路抽为 `purgeInternal` 供普通删除与旧 purge 接口共用，纯重构。
+- **改动（前端）**：`grading.vue` 批量采用跳过时改为 `ElMessageBox.alert` 逐人列名+原因；`student/index.vue` 原文字层与输入框共用同一套字体、盒模型、换行策略与 `scrollbar-gutter`，长段落不再错位。
+- **验证**：本机后端全量 **1204 项 0 失败/4 跳过**（新增 `PurgeMapperOrphanTablesTest` 4 项真实 MyBatis + SQLite、`carryOverReadyTime` 1 项；`BugReviewRegressionTest` mock 同步改为 `selectCurrentAssignment`）；前端 `build:prod` 通过（登录 9、机位 9、工作台 32、Python 运行 24、教材 12），`gradingRefresh.test.js` 14 项、`typingPinyin.test.js` 7 项；新 JAR 内 `PurgeMapper.xml` 6 条新语句与 `batchInsert` 新列逐项核对就位；dist 内含打字对齐 CSS。**未实测**：真实浏览器批量采用弹窗、推进瞬间 Python 提交的真实并发、学生端打字长段落真实显示。
+- **发布**：release `20261124_stage1_audit_fix_v1`，JAR 108,377,424 B，SHA-256 `d160befc896c6cb03b25de4c220d58db20deb62b437dddc37ebae1df487ac9bc`；前端归档 43,436,837 B，SHA-256 `69f742de02293b2519883339edc4bb77180d513110987f7c76b13b7299a4c8c8`（832 文件，首页 `bb5b7490ad002ce8725a35f1a379c72d8dab68bd29f29c6212ab832fcf53bdf0`）。18:58:01 CST systemd Started，MainPID 3643107、NRestarts 0，首页/API 均 200；journal ERROR 0，`sys-error.log` 启动后 3 条均为 Druid 概览页 `slow sql`（已知，每次重启首刷都有）。发布时课堂活动 4 项均为 0，未用 `--allow-activity`。切换窗口 Nginx 5xx 30 条，最后一条 18:58:20，之后归零。产品更新 **187 / 1.30.109 / PUBLISHED**，真实教师 `/business/platform-update/list` 可见。
+- **备份与回退**：`/data/backups/xueyeceping/20261124_185541_20261124_stage1_audit_fix_v1`，整库 62,224,575 B，SHA-256 `fd5fd297b0063c76122d0422e46c224dd4fff1a762544381a00e998beb563787`。回退：`python scripts/deploy/deploy_stage1_audit_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261124_185541_20261124_stage1_audit_fix_v1`，恢复 1.30.108 前后端并将更新 187 转 DRAFT，不整库回灌。
+- **发布脚本**：`scripts/deploy/deploy_stage1_audit_fix_130.py`（复用 1.30.99 骨架）、`scripts/deploy/verify_stage1_audit_fix_130.py`（服务/日志/5xx/哈希/产品更新/真实教师只读验证）。
+- **纪律记录**：审计阶段查本机库密码时误将 `secrets.local.md` 两行凭据回显到终端，已建议用户轮换 130 MySQL/Redis 密码。
+
 ## 2026-11-23 · 1.30.108：课程删除修复 + Excel 图片导入 / Python 运行审计修复（前后端，无 DDL）
 
 - **根因**：教师删除“604临时”（课程 991066）报“数据处理失败”。130 日志 12:59:10 `/business/lesson/991066`：`UPDATE biz_lesson_assignment_history SET next_lesson_id = NULL` 触发 `Column 'next_lesson_id' cannot be null`。建表 `sql/lesson_auto_advance.sql` 即 `NOT NULL`，删除链路却要置空，整笔回滚。**所有被课堂推进过（含自动推进）的课程都删不掉**；该课未被推进过（`lesson_id` 侧 0 行），只是被推进到（`next_lesson_id` 侧 3 行，发布时已增至 5 行）。
