@@ -38,6 +38,7 @@ public class BizQuestionController extends BaseController
     @Autowired
     private IBizQuestionService bizQuestionService;
     @Autowired private com.ruoyi.business.service.QuestionSaveService questionSaveService;
+    @Autowired private com.ruoyi.business.service.QuestionReferenceService questionReferenceService;
     @Autowired private com.ruoyi.business.service.QuestionWorkbookWriter questionWorkbookWriter;
     @Autowired private com.ruoyi.business.service.QuestionWorkbookReader questionWorkbookReader;
 
@@ -130,6 +131,16 @@ public class BizQuestionController extends BaseController
     {
         java.util.Map<String,Object> saved=questionSaveService.save(bizQuestion,true);
         return success(saved).put("questionId",saved.get("questionId")).put("saveMode",saved.get("saveMode"));
+    }
+
+    /** 引用生成当前教师自己的新题，原题及其测试点、课程和成绩保持不变。 */
+    @PreAuthorize("@ss.hasPermi('business:question:add')")
+    @Log(title = "题库管理", businessType = BusinessType.INSERT)
+    @PostMapping("/{questionId}/reference")
+    public AjaxResult reference(@PathVariable Long questionId)
+    {
+        return success(questionReferenceService.reference(questionId, SecurityUtils.getUserId(),
+                SecurityUtils.getUsername(), SecurityUtils.isAdmin(SecurityUtils.getUserId())));
     }
 
     /**

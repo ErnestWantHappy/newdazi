@@ -66,6 +66,13 @@ test('查看/预览/编辑/删除按权限与归属动态判断，不留统一�
   assert.ok(!/v-hasPermi=\[\s*'business:question:(edit|remove)'\s*\]\s*\n?\s*>\s*(修改|删除)/.test(source), '模板仍硬编码编辑/删除按钮')
 })
 
+test('工作台与查看全部都能引用，成功后打开新题编号', () => {
+  assert.ok((source.match(/@reference="handleReference/g) || []).length >= 4, '工作台和查看全部未全部绑定引用事件')
+  assert.ok(script.includes('referenceQuestion(row.questionId)'), '未调用引用接口')
+  assert.ok(/result\.questionId[\s\S]{0,500}handleUpdate\(\{ questionId: result\.questionId \}\)/.test(script), '引用后未打开服务端返回的新题')
+  assert.ok(!/handleUpdate\(\{ questionId: row\.questionId \}\)[\s\S]{0,80}引用/.test(script), '引用后误打开原题')
+})
+
 test('保存与删除后刷新四个模块，并提示新题可能被筛选隐藏', () => {
   assert.ok(/function refreshAll\(\)[\s\S]{0,300}loadModule\("typing"\)[\s\S]{0,120}loadModule\("choice"\)[\s\S]{0,120}loadModule\("judgment"\)[\s\S]{0,120}loadModule\("practical"\)/.test(script), '刷新未覆盖全部模块')
   assert.ok(script.includes('newQuestionFilterHint'), '缺少新题不匹配筛选时的提示')

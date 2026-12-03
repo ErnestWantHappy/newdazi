@@ -296,19 +296,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                    SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'PYTHON'
                              THEN IFNULL(answer.score, 0) ELSE 0 END) AS python_practical_score,
                    SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'FLOWCHART'
-                             THEN IFNULL(answer.score, 0) ELSE 0 END) AS flowchart_practical_score,
-                   SUM(CASE WHEN question.question_type = 'typing'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS typing_total,
-                   SUM(CASE WHEN question.question_type IN ('choice', 'judgment')
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS theory_total,
-                   SUM(CASE WHEN question.question_type = 'practical'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS practical_total
-                   ,SUM(CASE WHEN question.question_type = 'practical' AND IFNULL(question.practical_mode, 'FILE') = 'FILE'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS file_practical_total
-                   ,SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'PYTHON'
-                             THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS python_practical_total
-                   ,SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'FLOWCHART'
-                             THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS flowchart_practical_total
+                             THEN IFNULL(answer.score, 0) ELSE 0 END) AS flowchart_practical_score
             FROM biz_student_answer answer
             INNER JOIN selected_lesson selected ON selected.lesson_id = answer.lesson_id
             INNER JOIN biz_lesson_question lesson_question
@@ -320,22 +308,36 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         ),
         lesson_total AS (
             SELECT lesson_question.lesson_id,
-                   SUM(IFNULL(lesson_question.question_score, 0)) AS total_score
+                   SUM(IFNULL(lesson_question.question_score, 0)) AS total_score,
+                   SUM(CASE WHEN question.question_type = 'typing'
+                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS typing_total,
+                   SUM(CASE WHEN question.question_type IN ('choice', 'judgment')
+                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS theory_total,
+                   SUM(CASE WHEN question.question_type = 'practical'
+                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS practical_total,
+                   SUM(CASE WHEN question.question_type = 'practical' AND IFNULL(question.practical_mode, 'FILE') = 'FILE'
+                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS file_practical_total,
+                   SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'PYTHON'
+                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS python_practical_total,
+                   SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'FLOWCHART'
+                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS flowchart_practical_total
             FROM biz_lesson_question lesson_question
             INNER JOIN selected_lesson selected ON selected.lesson_id = lesson_question.lesson_id
+            INNER JOIN biz_question question ON question.question_id = lesson_question.question_id
             GROUP BY lesson_question.lesson_id
         )
+        <!-- 分母与分项满分都取课程全部题目：学生漏做的题按 0 分计入，避免分母比各分项之和大。 -->
         SELECT lesson.lesson_id AS lessonId,
                lesson.lesson_title AS lessonTitle,
                IFNULL(lesson_total.total_score, 0) AS totalScore,
                IFNULL(answer_metric.my_score, 0) AS myScore,
                answer_metric.submit_time AS submitTime,
-               CONCAT(IFNULL(answer_metric.typing_score, 0), '/', IFNULL(answer_metric.typing_total, 0)) AS typingScore,
-               CONCAT(IFNULL(answer_metric.theory_score, 0), '/', IFNULL(answer_metric.theory_total, 0)) AS theoryScore,
-               CONCAT(IFNULL(answer_metric.practical_score, 0), '/', IFNULL(answer_metric.practical_total, 0)) AS practicalScore
-               ,CONCAT(IFNULL(answer_metric.file_practical_score, 0), '/', IFNULL(answer_metric.file_practical_total, 0)) AS filePracticalScore
-               ,CONCAT(IFNULL(answer_metric.python_practical_score, 0), '/', IFNULL(answer_metric.python_practical_total, 0)) AS pythonPracticalScore
-               ,CONCAT(IFNULL(answer_metric.flowchart_practical_score, 0), '/', IFNULL(answer_metric.flowchart_practical_total, 0)) AS flowchartPracticalScore
+               CONCAT(IFNULL(answer_metric.typing_score, 0), '/', IFNULL(lesson_total.typing_total, 0)) AS typingScore,
+               CONCAT(IFNULL(answer_metric.theory_score, 0), '/', IFNULL(lesson_total.theory_total, 0)) AS theoryScore,
+               CONCAT(IFNULL(answer_metric.practical_score, 0), '/', IFNULL(lesson_total.practical_total, 0)) AS practicalScore
+               ,CONCAT(IFNULL(answer_metric.file_practical_score, 0), '/', IFNULL(lesson_total.file_practical_total, 0)) AS filePracticalScore
+               ,CONCAT(IFNULL(answer_metric.python_practical_score, 0), '/', IFNULL(lesson_total.python_practical_total, 0)) AS pythonPracticalScore
+               ,CONCAT(IFNULL(answer_metric.flowchart_practical_score, 0), '/', IFNULL(lesson_total.flowchart_practical_total, 0)) AS flowchartPracticalScore
         FROM answer_metric
         INNER JOIN biz_lesson lesson ON lesson.lesson_id = answer_metric.lesson_id
         LEFT JOIN lesson_total ON lesson_total.lesson_id = answer_metric.lesson_id

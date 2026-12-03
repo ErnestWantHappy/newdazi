@@ -13,6 +13,7 @@ export function recommendTeacherQuestions(planVersionId, count = 12) { return re
 export function removeTeacherQuestion(planVersionId, questionId) { return request({ url: `/business/python-practice/teacher/versions/${planVersionId}/questions/${questionId}`, method: 'delete' }) }
 export function publishTeacherPlan(planId, planVersionId) { return request({ url: `/business/python-practice/teacher/plans/${planId}/versions/${planVersionId}/publish`, method: 'post' }) }
 export function getTeacherAnalytics(params) { return request({ url: '/business/python-practice/teacher/analytics', method: 'get', params }) }
+export function getTeacherAnalyticsStudent(params) { return request({ url: '/business/python-practice/teacher/analytics/student', method: 'get', params }) }
 
 export function getStudentPracticeOverview(params = {}) { return request({ url: '/business/python-practice/student/overview', method: 'get', params, silentError: params.space === 'extension' }) }
 export function getStudentPracticeQuestion(params) { return request({ url: '/business/python-practice/student/question', method: 'get', params }) }

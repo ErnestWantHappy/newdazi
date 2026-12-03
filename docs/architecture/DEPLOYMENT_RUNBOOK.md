@@ -1,5 +1,21 @@
 # 部署与回滚约定
 
+## 2026-12-03 正式 1.30.114（课堂学号、Python 学情、题库引用与学生成绩分母，前后端）
+
+130 前后端切至 `releases/20261203_classroom_analytics_score_v1`（JAR `34a7aa49…`，首页 `63f55d91…`），MainPID 3800627、NRestarts 0。入口 `scripts/deploy/deploy_classroom_analytics_score_130.py`（复用 1.30.99 骨架；线上基线前后端同在 `20261201_research_publish_entries_v1`），`inspect`→`package`→`check`→`deploy` 一次通过；整库备份后切换、重启约 20 秒，仅执行产品更新 SQL，产品更新 **192/PUBLISHED** 真实教师可见；课堂活动四项为 0 未用 `--allow-activity`。切换窗口 5xx 80 条全在 18:24 分钟内，18:25 后 0 条；journal ERROR 0。备份 `/data/backups/xueyeceping/20261203_182132_20261203_classroom_analytics_score_v1`（整库 66,612,875 B，SHA-256 `a4e0c384…`）。回退：`python scripts/deploy/deploy_classroom_analytics_score_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261203_182132_20261203_classroom_analytics_score_v1`，恢复 1.30.113 前后端并将 192 转 DRAFT，不整库回灌。验证 `scripts/deploy/verify_classroom_analytics_score_130.py`。详见[发布日志](../../contexts/RELEASE_LOG.md)。
+
+## 2026-12-01 历史 1.30.113（教研活动发布入口拆分，前后端）
+
+130 前后端切至 `releases/20261201_research_publish_entries_v1`（JAR `06fb08db…`，首页 `45124736…`），MainPID 3748768、NRestarts 0。入口 `scripts/deploy/deploy_research_publish_entries_130.py`（复用 1.30.99 骨架；本次线上基线是前端 `20261130_class_average_v1` + 后端 `20261125_scoring_item_name_guard_v1` 的混搭，`OLD_FRONTEND` 与 `OLD_JAR/OLD_BACKEND` 分别指定），整库备份后切换、重启约 22 秒，仅执行产品更新 SQL，产品更新 **191/PUBLISHED** 真实教师可见。备份 `/data/backups/xueyeceping/20261201_193718_20261201_research_publish_entries_v1`（整库 64,507,018 B，SHA-256 `03819119…`）。回退：`python scripts/deploy/deploy_research_publish_entries_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261201_193718_20261201_research_publish_entries_v1`，恢复 1.30.112 前端与 1.30.110 后端并将 191 转 DRAFT，不整库回灌。详见[发布日志](../../contexts/RELEASE_LOG.md)。
+
+## 2026-11-30 正式 1.30.112（成绩查询班级均分对比，仅前端）
+
+130 前端切至 `releases/20261130_class_average_v1/frontend`，首页 `f872470a…`；后端仍为 `20261125_scoring_item_name_guard_v1/ruoyi-admin.jar`（`c4d8cd62…`），MainPID 3646245、NRestarts 0。入口 `output/release-20261130-class-average-130/deploy-score.py`，仅执行产品更新 SQL，产品更新 **190/PUBLISHED** 真实教师可见。备份 `/data/backups/xueyeceping/20261130_122954_20261130_class_average_v1`（整库 62,601,383 B，SHA-256 `30ff4467…`）。回退：`python output/release-20261130-class-average-130/deploy-score.py --mode rollback --backup-dir /data/backups/xueyeceping/20261130_122954_20261130_class_average_v1`，仅恢复旧前端并将 190 转 DRAFT，不重启后端、不回灌数据库。详见[发布日志](../../contexts/RELEASE_LOG.md)。
+
+## 2026-11-30 正式 1.30.111（课例资源整理与压缩课件，仅数据）
+
+`release/plan.json` 绑定 91 份制品：227 条课例资源基线、13 条课程指南基线、13 新增、195 更新、32 归并。执行入口 `output/teaching-resource-audit-20261130/publish_release.py apply`，真实教师核验 13 个新增原件的下载、预览和视频，产品更新 **189/PUBLISHED**。备份 `/data/backups/xueyeceping/20261130_121940_20261130_textbook_resources_cleanup`，整库 SHA-256 `37129563…`，同目录 `rollback.sql` 可精确恢复本批资源记录与更新状态。无 DDL、应用重启。
+
 ## 2026-11-23 正式 1.30.107（Excel 批改预览适应页宽，仅后端）
 
 130 的后端 JAR 位于 `releases/20261123_excel_preview_fit_v1`，前端沿用 1.30.106。发布入口 `scripts/deploy/deploy_excel_preview_130.py`，产品更新 185/PUBLISHED。已定向重算四年级 1 班两份旧 Excel 预览。应用回退恢复旧 JAR 并撤下更新公告，无需整库回灌。备份、命令与验收证据见[发布日志](../../contexts/RELEASE_LOG.md)。

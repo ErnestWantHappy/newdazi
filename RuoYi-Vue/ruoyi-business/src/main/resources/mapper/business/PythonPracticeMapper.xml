@@ -204,7 +204,10 @@
 
   <select id="countPlanClass" resultType="int">SELECT COUNT(*) FROM biz_python_practice_plan_class WHERE plan_version_id=#{planVersionId} AND dept_id=#{deptId} AND CAST(entry_year AS BINARY)=CAST(#{entryYear} AS BINARY) AND CAST(class_code AS BINARY)=CAST(#{classCode} AS BINARY)</select>
   <select id="selectPlanAnalyticsStudents" resultType="map">
-    SELECT s.student_id,s.student_no,u.nick_name student_name,pc.entry_year,pc.class_code,
+    SELECT s.student_id,s.student_no,u.user_name,
+      COALESCE(cm.display_name,u.nick_name) student_name,
+      s.entry_year,s.class_code,pc.entry_year plan_entry_year,pc.class_code plan_class_code,
+      cm.seat_no,ec.extension_class_id,ec.class_name extension_class_name,
       COUNT(DISTINCT q.question_id) question_count,
       COUNT(DISTINCT CASE WHEN pr.progress_id IS NOT NULL OR lab.submission_id IS NOT NULL THEN q.question_id END) attempted_count,
       COALESCE(SUM(CASE WHEN pr.passed_flag='1' OR lab.score=lab.max_score THEN 1 ELSE 0 END),0) passed_count,
@@ -219,18 +222,22 @@
       OR (EXISTS(SELECT 1 FROM biz_python_practice_plan_version av JOIN biz_python_practice_plan ap ON ap.plan_id=av.plan_id WHERE av.plan_version_id=pc.plan_version_id AND ap.plan_scope='regular')
         AND CAST(s.entry_year AS BINARY)=CAST(pc.entry_year AS BINARY) AND CAST(s.class_code AS BINARY)=CAST(pc.class_code AS BINARY)))
     JOIN sys_user u ON u.user_id=s.user_id AND u.dept_id=pc.dept_id
+    LEFT JOIN biz_extension_class_member cm ON cm.student_id=s.student_id AND cm.extension_class_id=#{extensionClassId}
+    LEFT JOIN biz_extension_class ec ON ec.extension_class_id=cm.extension_class_id
     JOIN biz_python_practice_plan_question q ON q.plan_version_id=pc.plan_version_id
     LEFT JOIN biz_python_practice_progress pr ON pr.student_id=s.student_id AND pr.source_type='BASE_VERSION' AND pr.source_id=pc.plan_version_id AND pr.question_id=q.question_id
     LEFT JOIN biz_data_lab_submission lab ON lab.student_id=u.user_id AND lab.source_type='BASE_VERSION' AND lab.source_id=pc.plan_version_id AND lab.question_id=q.question_id
     WHERE pc.plan_version_id=#{planVersionId} AND pc.dept_id=#{deptId}
       <if test="entryYear != null and entryYear != ''">AND CAST(pc.entry_year AS BINARY)=CAST(#{entryYear} AS BINARY)</if>
       <if test="classCode != null and classCode != ''">AND CAST(pc.class_code AS BINARY)=CAST(#{classCode} AS BINARY)</if>
-    GROUP BY s.student_id,s.student_no,u.nick_name,pc.entry_year,pc.class_code
-    ORDER BY pc.entry_year, CAST(pc.class_code AS UNSIGNED), pc.class_code,
+    GROUP BY s.student_id,s.student_no,u.user_name,u.nick_name,cm.display_name,s.entry_year,s.class_code,
+             pc.entry_year,pc.class_code,cm.seat_no,ec.extension_class_id,ec.class_name
+    ORDER BY s.entry_year, CAST(s.class_code AS UNSIGNED), s.class_code,
              CAST(s.student_no AS UNSIGNED), s.student_no
   </select>
   <select id="selectPlanAnalyticsQuestions" resultType="map">
-    SELECT q.question_id,snap.question_title,snap.difficulty,snap.knowledge_points,
+    SELECT q.question_id,q.sort_no,snap.question_title,snap.difficulty,snap.knowledge_points,
+      CASE WHEN dl.snapshot_id IS NULL THEN 'PYTHON' ELSE 'DATA_LAB' END practical_mode,
       COUNT(DISTINCT s.student_id) target_student_count,
       COUNT(DISTINCT CASE WHEN pr.progress_id IS NOT NULL OR lab.submission_id IS NOT NULL THEN s.student_id END) attempted_student_count,
       COUNT(DISTINCT CASE WHEN pr.passed_flag='1' OR lab.score=lab.max_score THEN s.student_id END) passed_student_count,
@@ -248,11 +255,94 @@
     JOIN sys_user u ON u.user_id=s.user_id AND u.dept_id=pc.dept_id
     LEFT JOIN biz_python_practice_progress pr ON pr.student_id=s.student_id AND pr.source_type='BASE_VERSION' AND pr.source_id=q.plan_version_id AND pr.question_id=q.question_id
     LEFT JOIN biz_data_lab_submission lab ON lab.student_id=u.user_id AND lab.source_type='BASE_VERSION' AND lab.source_id=q.plan_version_id AND lab.question_id=q.question_id
+    LEFT JOIN biz_data_lab_snapshot dl ON dl.snapshot_id=snap.snapshot_id
     WHERE q.plan_version_id=#{planVersionId} AND pc.dept_id=#{deptId}
       <if test="entryYear != null and entryYear != ''">AND CAST(pc.entry_year AS BINARY)=CAST(#{entryYear} AS BINARY)</if>
       <if test="classCode != null and classCode != ''">AND CAST(pc.class_code AS BINARY)=CAST(#{classCode} AS BINARY)</if>
-    GROUP BY q.question_id,q.sort_no,snap.question_title,snap.difficulty,snap.knowledge_points
+    GROUP BY q.question_id,q.sort_no,snap.question_title,snap.difficulty,snap.knowledge_points,
+             CASE WHEN dl.snapshot_id IS NULL THEN 'PYTHON' ELSE 'DATA_LAB' END
     ORDER BY q.sort_no
+  </select>
+  <select id="selectPlanAnalyticsCells" resultType="map">
+    SELECT s.student_id,q.question_id,q.sort_no,snap.question_title,snap.difficulty,snap.knowledge_points,
+      CASE WHEN dl.snapshot_id IS NULL THEN 'PYTHON' ELSE 'DATA_LAB' END practical_mode,
+      pr.progress_id,pr.best_score,pr.passed_flag,pr.submit_count progress_submit_count,
+      pr.first_pass_time,pr.last_practice_time,
+      ls.submission_id,ls.status_code,ls.status_message,ls.score,ls.passed_case_count,ls.total_case_count,
+      ls.submitted_at,ls.judged_at,
+      lab.submission_id lab_submission_id,lab.score lab_score,lab.max_score lab_max_score,
+      lab.submitted_at lab_submitted_at,lab.revision lab_revision
+    FROM biz_python_practice_plan_class pc
+    JOIN biz_student s ON (
+      EXISTS(SELECT 1 FROM biz_python_practice_plan_version av JOIN biz_python_practice_plan ap ON ap.plan_id=av.plan_id
+        JOIN biz_extension_plan_member am ON am.plan_version_id=av.plan_version_id AND am.student_id=s.student_id
+        WHERE av.plan_version_id=pc.plan_version_id AND ap.plan_scope IN ('extension','legacy'))
+      OR (EXISTS(SELECT 1 FROM biz_python_practice_plan_version av JOIN biz_python_practice_plan ap ON ap.plan_id=av.plan_id WHERE av.plan_version_id=pc.plan_version_id AND ap.plan_scope='regular')
+        AND CAST(s.entry_year AS BINARY)=CAST(pc.entry_year AS BINARY) AND CAST(s.class_code AS BINARY)=CAST(pc.class_code AS BINARY)))
+    JOIN sys_user u ON u.user_id=s.user_id AND u.dept_id=pc.dept_id
+    JOIN biz_python_practice_plan_question q ON q.plan_version_id=pc.plan_version_id
+    JOIN biz_python_practice_question_snapshot snap ON snap.snapshot_id=q.snapshot_id
+    LEFT JOIN biz_data_lab_snapshot dl ON dl.snapshot_id=snap.snapshot_id
+    LEFT JOIN biz_python_practice_progress pr ON pr.student_id=s.student_id AND pr.source_type='BASE_VERSION'
+      AND pr.source_id=pc.plan_version_id AND pr.question_id=q.question_id
+    LEFT JOIN biz_python_practice_submission ls ON ls.submission_id=(
+      SELECT sub.submission_id FROM biz_python_practice_submission sub
+      WHERE sub.student_id=s.student_id AND sub.source_type='BASE_VERSION'
+        AND sub.source_id=q.plan_version_id AND sub.question_id=q.question_id
+        AND sub.submit_type='SUBMIT'
+      ORDER BY sub.submitted_at DESC,sub.submission_id DESC LIMIT 1)
+    LEFT JOIN biz_data_lab_submission lab ON lab.student_id=u.user_id AND lab.source_type='BASE_VERSION'
+      AND lab.source_id=pc.plan_version_id AND lab.question_id=q.question_id
+    WHERE pc.plan_version_id=#{planVersionId} AND pc.dept_id=#{deptId}
+      <if test="entryYear != null and entryYear != ''">AND CAST(pc.entry_year AS BINARY)=CAST(#{entryYear} AS BINARY)</if>
+      <if test="classCode != null and classCode != ''">AND CAST(pc.class_code AS BINARY)=CAST(#{classCode} AS BINARY)</if>
+      <if test="studentId != null">AND s.student_id=#{studentId}</if>
+    ORDER BY s.student_id,q.sort_no,q.question_id
+  </select>
+  <select id="selectPlanAnalyticsSubmissionTrend" resultType="map">
+    SELECT t.date,SUM(t.submissions) submissions,SUM(t.passed) passed
+    FROM (
+      SELECT DATE_FORMAT(sub.submitted_at,'%Y-%m-%d') date,COUNT(*) submissions,
+        SUM(CASE WHEN sub.status_code='ACCEPTED' THEN 1 ELSE 0 END) passed
+      FROM biz_python_practice_submission sub
+      JOIN biz_python_practice_plan_question q ON q.plan_version_id=#{planVersionId} AND q.question_id=sub.question_id
+      JOIN biz_python_practice_plan_class pc ON pc.plan_version_id=q.plan_version_id
+      JOIN biz_student s ON (
+        EXISTS(SELECT 1 FROM biz_python_practice_plan_version av JOIN biz_python_practice_plan ap ON ap.plan_id=av.plan_id
+          JOIN biz_extension_plan_member am ON am.plan_version_id=av.plan_version_id AND am.student_id=s.student_id
+          WHERE av.plan_version_id=pc.plan_version_id AND ap.plan_scope IN ('extension','legacy'))
+        OR (EXISTS(SELECT 1 FROM biz_python_practice_plan_version av JOIN biz_python_practice_plan ap ON ap.plan_id=av.plan_id WHERE av.plan_version_id=pc.plan_version_id AND ap.plan_scope='regular')
+          AND CAST(s.entry_year AS BINARY)=CAST(pc.entry_year AS BINARY) AND CAST(s.class_code AS BINARY)=CAST(pc.class_code AS BINARY)))
+      JOIN sys_user u ON u.user_id=s.user_id AND u.dept_id=pc.dept_id
+      WHERE sub.source_type='BASE_VERSION' AND sub.source_id=#{planVersionId}
+        AND sub.submit_type='SUBMIT' AND sub.submitted_at &gt;= DATE_SUB(NOW(),INTERVAL #{days} DAY)
+        AND pc.dept_id=#{deptId}
+        <if test="entryYear != null and entryYear != ''">AND CAST(pc.entry_year AS BINARY)=CAST(#{entryYear} AS BINARY)</if>
+        <if test="classCode != null and classCode != ''">AND CAST(pc.class_code AS BINARY)=CAST(#{classCode} AS BINARY)</if>
+      GROUP BY DATE_FORMAT(sub.submitted_at,'%Y-%m-%d')
+      UNION ALL
+      SELECT DATE_FORMAT(lab.submitted_at,'%Y-%m-%d') date,COUNT(*) submissions,
+        SUM(CASE WHEN lab.max_score IS NOT NULL AND lab.score &gt;= lab.max_score THEN 1 ELSE 0 END) passed
+      FROM biz_data_lab_submission lab
+      JOIN biz_python_practice_plan_question q ON q.plan_version_id=#{planVersionId} AND q.question_id=lab.question_id
+      JOIN biz_python_practice_plan_class pc ON pc.plan_version_id=q.plan_version_id
+      JOIN biz_student s ON (
+        EXISTS(SELECT 1 FROM biz_python_practice_plan_version av JOIN biz_python_practice_plan ap ON ap.plan_id=av.plan_id
+          JOIN biz_extension_plan_member am ON am.plan_version_id=av.plan_version_id AND am.student_id=s.student_id
+          WHERE av.plan_version_id=pc.plan_version_id AND ap.plan_scope IN ('extension','legacy'))
+        OR (EXISTS(SELECT 1 FROM biz_python_practice_plan_version av JOIN biz_python_practice_plan ap ON ap.plan_id=av.plan_id WHERE av.plan_version_id=pc.plan_version_id AND ap.plan_scope='regular')
+          AND CAST(s.entry_year AS BINARY)=CAST(pc.entry_year AS BINARY) AND CAST(s.class_code AS BINARY)=CAST(pc.class_code AS BINARY)))
+      JOIN sys_user u ON u.user_id=s.user_id AND u.dept_id=pc.dept_id
+      WHERE lab.source_type='BASE_VERSION' AND lab.source_id=#{planVersionId}
+        AND lab.student_id=u.user_id
+        AND lab.submitted_at &gt;= DATE_SUB(NOW(),INTERVAL #{days} DAY)
+        AND pc.dept_id=#{deptId}
+        <if test="entryYear != null and entryYear != ''">AND CAST(pc.entry_year AS BINARY)=CAST(#{entryYear} AS BINARY)</if>
+        <if test="classCode != null and classCode != ''">AND CAST(pc.class_code AS BINARY)=CAST(#{classCode} AS BINARY)</if>
+      GROUP BY DATE_FORMAT(lab.submitted_at,'%Y-%m-%d')
+    ) t
+    GROUP BY t.date
+    ORDER BY t.date
   </select>
   <select id="selectStudentProgress" resultType="map">SELECT source_type,source_id,question_id,best_score,passed_flag,submit_count,first_pass_time,last_practice_time FROM biz_python_practice_progress WHERE student_id=#{studentId}</select>
   <insert id="upsertProgress">INSERT INTO biz_python_practice_progress(student_id,source_type,source_id,question_id,best_score,passed_flag,submit_count,first_pass_time,last_practice_time) VALUES(#{studentId},#{sourceType},#{sourceId},#{questionId},#{bestScore},#{passedFlag},1,#{firstPassTime},NOW()) ON DUPLICATE KEY UPDATE best_score=GREATEST(best_score,VALUES(best_score)),passed_flag=IF(VALUES(passed_flag)='1','1',passed_flag),submit_count=submit_count+1,first_pass_time=IF(first_pass_time IS NULL,VALUES(first_pass_time),first_pass_time),last_practice_time=NOW()</insert>

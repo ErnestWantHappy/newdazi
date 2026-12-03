@@ -96,6 +96,7 @@
         @retry="loadModule('typing')"
         @load-more="loadMore('typing')"
         @view="handleDetail"
+        @reference="handleReference"
         @edit="handleUpdate"
         @remove="handleDelete"
         @primary="handleDetail"
@@ -118,6 +119,7 @@
           @retry="loadModule('choice')"
           @load-more="loadMore('choice')"
           @view="handleDetail"
+          @reference="handleReference"
           @edit="handleUpdate"
           @remove="handleDelete"
           @primary="handleDetail"
@@ -137,6 +139,7 @@
           @retry="loadModule('judgment')"
           @load-more="loadMore('judgment')"
           @view="handleDetail"
+          @reference="handleReference"
           @edit="handleUpdate"
           @remove="handleDelete"
           @primary="handleDetail"
@@ -159,6 +162,7 @@
         @load-more="loadMore('practical')"
         @view="handleDetail"
         @preview="handlePreview"
+        @reference="handleReference"
         @edit="handleUpdate"
         @remove="handleDelete"
         @primary="handlePrimary"
@@ -212,6 +216,7 @@
               :semester-dict="biz_semester"
               @view="handleDetail(row)"
               @preview="handlePreview(row)"
+              @reference="handleReference(row)"
               @edit="handleUpdate(row)"
               @remove="handleDelete(row)"
               @primary="handlePrimary(row)"
@@ -722,6 +727,7 @@ import {
   delQuestion,
   addQuestion,
   updateQuestion,
+  referenceQuestion,
 } from "@/api/business/question";
 import { getProgrammingQuestion, saveProgrammingQuestion, validateProgrammingQuestion, previewProgrammingImport, confirmProgrammingImport, generateProgrammingOutputs } from "@/api/business/programming";
 import { programmingValidationReason, programmingValidationOutput } from "@/utils/programmingValidation";
@@ -747,7 +753,7 @@ import {
   supportsGradeScope,
 } from "@/utils/questionWorkbench";
 import { computed, getCurrentInstance, nextTick, reactive, ref, toRefs, watch } from "vue";
-import { ElLoading, ElMessage } from "element-plus"; // P6 import
+import { ElLoading, ElMessage, ElMessageBox } from "element-plus"; // P6 import
 import * as XLSX from "xlsx";
 import {
   handleSessionExpired,
@@ -862,6 +868,7 @@ const originalFlowchartConfig = ref(null);
 const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detailQuestion = ref(null);
+const referenceLoading = ref(false);
 let detailRequestId = 0;
 
 const data = reactive({
@@ -1752,6 +1759,36 @@ function handleUpdate(row) {
       showEditor();
     }
   });
+}
+
+/**
+ * 引用只生成当前教师自己的新题；成功后必须打开返回的新 questionId，
+ * 不能误打开原题，否则老师会以为在修改别人的题目。
+ */
+async function handleReference(row) {
+  if (!row?.questionId || referenceLoading.value) return;
+  referenceLoading.value = true;
+  try {
+    const response = await referenceQuestion(row.questionId);
+    const result = response.data || {};
+    if (!result.questionId) throw new Error("引用成功但未返回新题编号");
+    await refreshAll();
+    if (viewingAll.value) await loadAllList();
+    if (Array.isArray(result.warnings) && result.warnings.length) {
+      try {
+        await ElMessageBox.alert(result.warnings.join("\n"), "引用完成，请留意", {
+          type: "warning",
+          confirmButtonText: "继续编辑新题",
+        });
+      } catch { /* 关闭提示也必须继续打开新题编辑器。 */ }
+    }
+    ElMessage.success("已生成你的新题，原题保持不变");
+    handleUpdate({ questionId: result.questionId });
+  } catch (error) {
+    if (error !== "cancel" && error !== "close") ElMessage.error(error?.message || "引用失败，请稍后重试");
+  } finally {
+    referenceLoading.value = false;
+  }
 }
 
 /**

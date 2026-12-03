@@ -42,3 +42,11 @@ export function delQuestion(questionId) {
     method: 'delete'
   })
 }
+
+// 引用生成当前教师自己的新题，原题保持不变。
+export function referenceQuestion(questionId) {
+  return request({
+    url: `/business/question/${questionId}/reference`,
+    method: 'post'
+  })
+}

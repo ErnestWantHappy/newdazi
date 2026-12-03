@@ -2,7 +2,7 @@
   <el-card class="chart-card" shadow="hover" ref="cardRef" :class="{ 'is-fullscreen': isFullscreen }">
     <template #header>
       <div class="card-header">
-        <span class="header-title">📊 班级平均分对比</span>
+        <span class="header-title">📊 {{ scoreLabel }}对比（满分 100）</span>
         <div class="chart-actions">
            <el-button 
             :icon="Back" 
@@ -26,7 +26,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch, nextTick, onUnmounted } from 'vue';
+import { computed, ref, onMounted, watch, nextTick, onUnmounted } from 'vue';
 import * as echarts from 'echarts';
 import { FullScreen, Back } from '@element-plus/icons-vue';
 
@@ -34,18 +34,20 @@ const props = defineProps({
   data: {
     type: Array,
     required: true
-  }
+  },
+  multiCourse: Boolean
 });
 
+const scoreLabel = computed(() => props.multiCourse ? '班级课均分' : '班级均分');
 const chartRef = ref(null);
 const cardRef = ref(null);
 let chartInstance = null;
 const isFullscreen = ref(false);
 const originalHeight = '400px';
 
-watch(() => props.data, () => {
+watch([() => props.data, scoreLabel], () => {
   nextTick(() => renderChart());
-}, { deep: true });
+});
 
 onMounted(() => {
   nextTick(() => {
@@ -90,27 +92,40 @@ function renderChart() {
   props.data.forEach(s => {
     const cls = s.className;
     if (!classMap.has(cls)) {
-      classMap.set(cls, { total: 0, count: 0 });
+      classMap.set(cls, { scoreSum: 0, studentCount: 0, lessonCount: 0, pendingLessonCount: 0 });
     }
-    classMap.get(cls).total += s.filteredTotal;
-    classMap.get(cls).count += 1;
+    const stats = classMap.get(cls);
+    stats.scoreSum += s.filteredAverage;
+    stats.studentCount++;
+    stats.lessonCount += s.validLessonCount;
+    stats.pendingLessonCount += s.pendingLessonCount;
   });
   
-  const classNames = [];
-  const avgScores = [];
-  
-  Array.from(classMap.entries())
-    .sort((a, b) => a[0] - b[0])
-    .forEach(([cls, data]) => {
-      classNames.push(cls + '班');
-      avgScores.push((data.total / data.count).toFixed(1));
-    });
+  const classStats = Array.from(classMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b, 'zh-CN', { numeric: true }));
   
   const option = {
-    tooltip: { trigger: 'axis' },
+    tooltip: {
+      trigger: 'axis',
+      renderMode: 'richText',
+      formatter: ([point]) => {
+        if (!point) return '';
+        const [, stats] = classStats[point.dataIndex];
+        const lines = [
+          point.name,
+          `${scoreLabel.value}：${point.value.toFixed(1)} 分`,
+          `计入人数：${stats.studentCount} 人`,
+          `人均有效课次：${(stats.lessonCount / stats.studentCount).toFixed(1)} 节`
+        ];
+        if (stats.pendingLessonCount > 0) {
+          lines.push(`含 ${stats.pendingLessonCount} 条操作待批成绩（按已有分计入）`);
+        }
+        return lines.join('\n');
+      }
+    },
     xAxis: {
       type: 'category',
-      data: classNames,
+      data: classStats.map(([cls]) => cls + '班'),
       axisLabel: { 
         rotate: 0,
         fontSize: isFullscreen.value ? 16 : 12
@@ -118,12 +133,14 @@ function renderChart() {
     },
     yAxis: { 
       type: 'value', 
-      name: '平均分',
+      name: '分数',
+      min: 0,
+      max: 100,
       nameTextStyle: { fontSize: isFullscreen.value ? 16 : 12 }
     },
     series: [{
       type: 'bar',
-      data: avgScores,
+      data: classStats.map(([, stats]) => Number((stats.scoreSum / stats.studentCount).toFixed(1))),
       itemStyle: {
         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
           { offset: 0, color: '#409EFF' },
@@ -133,6 +150,7 @@ function renderChart() {
       label: { 
         show: true, 
         position: 'top',
+        formatter: ({ value }) => value.toFixed(1),
         fontSize: isFullscreen.value ? 14 : 12
       }
     }],

@@ -23,6 +23,7 @@
     <div v-if="actions.length" class="qcard__actions">
       <el-button v-if="actions.includes('view')" link type="primary" @click="emit('view')">查看</el-button>
       <el-button v-if="actions.includes('preview')" link type="primary" @click="emit('preview')">预览</el-button>
+      <el-button v-if="actions.includes('reference')" link type="primary" @click="emit('reference')">引用</el-button>
       <el-button v-if="actions.includes('edit')" link type="primary" @click="emit('edit')">编辑</el-button>
       <el-button v-if="actions.includes('remove')" link class="qcard__danger" @click="emit('remove')">删除</el-button>
     </div>
@@ -46,7 +47,7 @@ const props = defineProps({
   gradeDict: { type: Array, default: () => [] },
   semesterDict: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['view', 'preview', 'edit', 'remove', 'primary'])
+const emit = defineEmits(['view', 'preview', 'reference', 'edit', 'remove', 'primary'])
 
 const title = computed(() => cardTitle(props.question))
 const options = computed(() => (props.question.questionType === 'choice' ? choiceOptions(props.question).slice(0, 4) : []))

@@ -23,14 +23,19 @@ class PythonPracticeMapperScopeTest {
         }
         Map<String, Object> params = new HashMap<String, Object>();
         params.put("planVersionId", 1L); params.put("deptId", 2L);
+        params.put("extensionClassId", 3L); params.put("days", 14);
         for (String id : new String[] {
                 "com.ruoyi.business.mapper.PythonPracticeMapper.selectPlanAnalyticsStudents",
-                "com.ruoyi.business.mapper.PythonPracticeMapper.selectPlanAnalyticsQuestions" }) {
+                "com.ruoyi.business.mapper.PythonPracticeMapper.selectPlanAnalyticsQuestions",
+                "com.ruoyi.business.mapper.PythonPracticeMapper.selectPlanAnalyticsCells",
+                "com.ruoyi.business.mapper.PythonPracticeMapper.selectPlanAnalyticsSubmissionTrend" }) {
             String sql = configuration.getMappedStatement(id).getBoundSql(params).getSql()
                     .replaceAll("\\s+", " ");
             assertTrue(sql.contains("ap.plan_scope IN ('extension','legacy')"), id);
             assertTrue(sql.contains("ap.plan_scope='regular'"), id);
-            assertEquals(1, count(sql, "ap.plan_scope IN ('extension','legacy')"), id);
+            // 趋势查询合并 Python 与数据分析实验两条分支，扩展成员范围应各出现一次。
+            int expected = id.endsWith("SubmissionTrend") ? 2 : 1;
+            assertEquals(expected, count(sql, "ap.plan_scope IN ('extension','legacy')"), id);
         }
     }
 

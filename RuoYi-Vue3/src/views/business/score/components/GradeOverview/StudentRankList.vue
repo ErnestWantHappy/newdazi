@@ -63,7 +63,7 @@
         </template>
       </el-table-column>
       
-      <el-table-column prop="filteredTotal" label="总分" align="center" width="80" sortable>
+      <el-table-column prop="filteredTotal" :label="scoreLabel" align="center" width="108" sortable>
         <template #default="scope">
           <span class="score-text">{{ Math.round(scope.row.filteredTotal || 0) }}</span>
         </template>
@@ -108,7 +108,8 @@ const props = defineProps({
   limit: {
     type: Number,
     default: 50
-  }
+  },
+  multiCourse: Boolean
 });
 
 const router = useRouter();
@@ -119,6 +120,7 @@ function naturalCodeCompare(a, b) {
 }
 
 const displayLimit = ref(props.limit);
+const scoreLabel = computed(() => props.multiCourse ? '累计作业分' : '作业分');
 const excludeZero = ref(false);
 const showChart = ref(false);
 const chartRef = ref(null);
@@ -148,6 +150,10 @@ const sortedData = computed(() => {
   // 4. 截取
   return list.slice(0, displayLimit.value);
 });
+
+watch([sortedData, scoreLabel], () => {
+  if (showChart.value) initChart();
+}, { flush: 'post' });
 
 function toggleChartMode() {
     showChart.value = !showChart.value;
@@ -183,7 +189,7 @@ function initChart() {
                         <b>NO.${idx + 1} ${item.studentName}</b> (${item.studentNo})<br/>
                         班级: ${item.className}班<br/>
                         <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${params[0].color};margin-right:5px"></span>
-                        总分: <b>${item.filteredTotal}</b>
+                        ${scoreLabel.value}: <b>${item.filteredTotal}</b>
                         </div>`;
             }
         },

@@ -31,6 +31,10 @@ echo "=== 启动标记 ==="
 journalctl -u xueyeceping-130 --since '15 minutes ago' --no-pager | grep -E 'Started|Application run failed' | tail -3
 echo "=== Nginx 5xx（切换后）==="
 awk -v d="$(date -d '6 minutes ago' '+%d/%b/%Y:%H:%M')" '$4 >= "["d' /var/log/nginx/access.log 2>/dev/null | awk '$9 ~ /^5/' | wc -l
+echo "=== Nginx 5xx 最后 5 条时间 ==="
+awk -v d="$(date -d '6 minutes ago' '+%d/%b/%Y:%H:%M')" '$4 >= "["d' /var/log/nginx/access.log 2>/dev/null | awk '$9 ~ /^5/ {print $4}' | tail -5
+echo "=== 后端启动就绪时间 ==="
+journalctl -u xueyeceping-130 --since '15 minutes ago' --no-pager | grep -E 'Started .* in|Tomcat started on port' | tail -2
 echo "=== 对外首页 & API ==="
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3009/captchaImage
@@ -44,12 +48,13 @@ select 'update', update_id, version_no, status, published_at from biz_platform_u
 
 def verify_teacher_api() -> None:
     api = auth.Api()
-    token = auth.login(api, auth.teacher_credentials())
+    credentials = auth.teacher_credentials()
+    token = auth.login(api, lambda: credentials)
     status, info = api.call("GET", "/getInfo", token=token)
     roles = info.get("roles") or []
     print("=== TEACHER API ===")
     print("getInfo status=%s roles_has_teacher=%s" % (status, "teacher" in roles))
-    status, updates = api.call(
+    status, updates = api.call_relaxed(
         "GET", "/business/platform-update/list?keyword=%s&pageNum=1&pageSize=50" % VERSION, token=token)
     rows = (updates.get("rows") or updates.get("data") or [])
     if isinstance(rows, dict):
@@ -59,7 +64,42 @@ def verify_teacher_api() -> None:
         status, [(r.get("versionNo"), r.get("status")) for r in hit]))
 
 
+def _install_relaxed_get(api_class) -> None:
+    """原 Api.call 有只读白名单且硬编码了 1.30.96 的查询路径；这里补一个仅放宽 GET 平台更新列表的入口。"""
+    import json
+    import urllib.error
+    import urllib.request
+
+    def call_relaxed(self, method, path, data=None, token=None):
+        if method != "GET" or not path.startswith("/business/platform-update/list"):
+            raise auth.VerificationError("放宽入口只允许 GET 平台更新列表")
+        body = json.dumps(data).encode("utf-8") if data is not None else None
+        request = urllib.request.Request(auth.BASE + path, body, method=method)
+        request.add_header("Content-Type", "application/json;charset=utf-8")
+        if token:
+            request.add_header("Authorization", "Bearer " + token)
+        try:
+            response = self.opener.open(request, timeout=120)
+        except urllib.error.HTTPError as error:
+            response = error
+        except Exception:
+            raise auth.VerificationError("请求失败，原始网络异常已隐藏") from None
+        with response:
+            status = response.code
+            raw = response.read(4 * 1024 * 1024 + 1)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError()
+        except (ValueError, UnicodeError):
+            payload = {}
+        return status, payload
+
+    api_class.call_relaxed = call_relaxed
+
+
 def main() -> int:
+    _install_relaxed_get(auth.Api)
     jump, client, _ = remote130.connect()
     try:
         code, out, err = remote130.run(client, CMD, timeout=120)
@@ -75,23 +115,6 @@ def main() -> int:
     finally:
         client.close()
         jump.close()
-    # 上一段白名单不含 1.30.109 的 platform-update 路径，这里用独立 Api 实例并放宽该一条。
-    original_call = auth.Api.call
-
-    def relaxed_call(self, method, path, data=None, token=None):
-        if method == "GET" and path.startswith("/business/platform-update/list"):
-            body = None
-            import json as _json
-            import urllib.request
-            request = urllib.request.Request(auth.BASE + path, body, method=method)
-            request.add_header("Content-Type", "application/json;charset=utf-8")
-            if token:
-                request.add_header("Authorization", "Bearer " + token)
-            with self.opener.open(request, timeout=30) as response:
-                return response.status, _json.loads(response.read().decode("utf-8"))
-        return original_call(self, method, path, data, token)
-
-    auth.Api.call = relaxed_call
     verify_teacher_api()
     return 0
 

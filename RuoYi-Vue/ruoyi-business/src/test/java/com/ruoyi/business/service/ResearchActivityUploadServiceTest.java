@@ -75,6 +75,34 @@ class ResearchActivityUploadServiceTest
     }
 
     @Test
+    void acceptsLegacyRarMimeAliasesWithRar4AndRar5Headers() throws Exception
+    {
+        byte[] rar4 = hex(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00);
+        byte[] rar5 = hex(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00);
+        for (String mime : new String[] { "application/x-rar", "application/x-compressed", "application/x-compress" })
+        {
+            assertDoesNotThrow(() -> service.validatePackage(file("a.rar", mime, 100, rar4)), mime);
+            assertDoesNotThrow(() -> service.validatePackage(file("a.rar", mime, 100, rar5)), mime);
+        }
+    }
+
+    @Test
+    void legacyRarMimeAliasesStillRequireRarSignature() throws Exception
+    {
+        for (String mime : new String[] { "application/x-rar", "application/x-compressed", "application/x-compress" })
+        {
+            // 改后缀的普通文本、ZIP 都不能借宽松 MIME 过关
+            assertThrows(ServiceException.class, () -> service.validatePackage(
+                    file("fake.rar", mime, 100, "plain".getBytes("US-ASCII"))), mime);
+            assertThrows(ServiceException.class, () -> service.validatePackage(
+                    file("fake.rar", mime, 100, hex(0x50, 0x4B, 0x03, 0x04))), mime);
+        }
+        // 新增 MIME 只对 rar 生效，zip 后缀配这些 MIME 仍拒绝
+        assertThrows(ServiceException.class, () -> service.validatePackage(
+                file("fake.zip", "application/x-rar", 100, hex(0x50, 0x4B, 0x03, 0x04))));
+    }
+
+    @Test
     void rejectsDisguisedArchiveByExtensionMimeOrHeader() throws Exception
     {
         assertThrows(ServiceException.class, () -> service.validatePackage(

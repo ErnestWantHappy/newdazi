@@ -116,11 +116,22 @@ public interface PythonPracticeMapper {
     List<Map<String, Object>> selectPlanAnalyticsStudents(@Param("planVersionId") Long planVersionId,
                                                           @Param("deptId") Long deptId,
                                                           @Param("entryYear") String entryYear,
-                                                          @Param("classCode") String classCode);
+                                                          @Param("classCode") String classCode,
+                                                          @Param("extensionClassId") Long extensionClassId);
     List<Map<String, Object>> selectPlanAnalyticsQuestions(@Param("planVersionId") Long planVersionId,
                                                            @Param("deptId") Long deptId,
                                                            @Param("entryYear") String entryYear,
                                                            @Param("classCode") String classCode);
+    List<Map<String, Object>> selectPlanAnalyticsCells(@Param("planVersionId") Long planVersionId,
+                                                       @Param("deptId") Long deptId,
+                                                       @Param("entryYear") String entryYear,
+                                                       @Param("classCode") String classCode,
+                                                       @Param("studentId") Long studentId);
+    List<Map<String, Object>> selectPlanAnalyticsSubmissionTrend(@Param("planVersionId") Long planVersionId,
+                                                                 @Param("deptId") Long deptId,
+                                                                 @Param("entryYear") String entryYear,
+                                                                 @Param("classCode") String classCode,
+                                                                 @Param("days") int days);
     int countPlanClass(@Param("planVersionId") Long planVersionId,
                        @Param("deptId") Long deptId,
                        @Param("entryYear") String entryYear,

@@ -152,6 +152,11 @@ export function gradeScopeText(row, gradeDict = [], semesterDict = []) {
   return [grade, semester, lesson].filter(Boolean).join(' · ')
 }
 
+export function isPublicQuestion(row) {
+  const value = row?.isPublic
+  return value === 'Y' || value === 'y' || value === '1' || value === 1 || value === true
+}
+
 /**
  * 卡片上可见的操作按钮。
  * 权限（按钮级）、归属（创建者或管理员）与服务端最终校验三层一致：
@@ -160,13 +165,19 @@ export function gradeScopeText(row, gradeDict = [], semesterDict = []) {
 export function cardActions(row, { permissions = [], userId = null, isAdmin = false } = {}) {
   const has = perm => permissions.includes('*:*:*') || permissions.includes(perm)
   const owned = isAdmin || String(row?.creatorId ?? '') === String(userId ?? '')
+  const sharedPreview = owned || isPublicQuestion(row)
   const actions = []
   if (row?.questionType === 'practical') {
-    if (row.practicalMode === 'PYTHON' && has('business:question:query')) actions.push('preview')
+    if (row.practicalMode === 'PYTHON' && sharedPreview && has('business:question:query')) actions.push('preview')
     // 流程图可走只读预览；文件作品只有转换出预览页才有预览入口，不造假入口。
-    else if (row.practicalMode === 'FLOWCHART' || row.previewPath) actions.push('preview')
+    else if ((row.practicalMode === 'FLOWCHART' && sharedPreview) || row.previewPath) actions.push('preview')
   } else if (has('business:question:query')) {
     actions.push('view')
+  }
+  if (has('business:question:add') && row?.questionType === 'practical'
+    && (row.practicalMode === 'PYTHON' || row.practicalMode === 'FLOWCHART')
+    && (owned || isPublicQuestion(row))) {
+    actions.push('reference')
   }
   if (owned && has('business:question:edit')) actions.push('edit')
   if (owned && has('business:question:remove')) actions.push('remove')

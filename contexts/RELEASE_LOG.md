@@ -1,5 +1,47 @@
 # AI 发布登记单（Agent Release Log）
 
+## 2026-12-03 · 1.30.114：课堂学号、Python 学情、题库引用与学生历史成绩分母（前后端，无 DDL）
+
+- **来源与改动**：按用户要求把 12-02、12-03 两批本机改动一起发布。①课堂监控普通/分组视图学生卡片统一以学号为主身份、不带 `#`，机位/IP 移到第二行小字，无学号显示“学号未登记”；②拓展课操作行新增“Python 学情”，新增 `GET /business/python-practice/teacher/analytics/student`，汇总接口扩展账号、真实班级、座位号、学生×题目矩阵、完成/通过口径与 5 组图表；③题库 Python/画程题新增 `POST /business/question/{id}/reference`，他人公开 Python 题不复制隐藏测试点、参考代码与 `analysis`，Python 引用题不带年级/学期；④移除题单题目确认文案改为如实说明版本机制；⑤学生历史成绩 `selectHistoryScores` 分母与分项满分统一按课程全部题计算，漏做题显示 `0/满分`（根因引入于 `2aaa949`，本机库复现 8,205 个口径分裂组合）。
+- **独立审查修复**：12-02 两名子代理只读审计后修复薄弱题“常见问题”对真实判题码显示“未做”、知识点通过率口径不一致、学情 `practical_mode` 判定与学生侧不一致、题目比率分母信任独立 SQL 聚合 4 项；新增 `PythonPracticeAnalyticsTest` 6 项、`StudentHistoryScoresMapperTest` 3 项（真实 MyBatis + SQLite 执行，旧 SQL 下 2 项失败且失败值即截图现象）、`QuestionReferenceServiceTest` 补 `analysis`/年级学期断言。
+- **范围**：后端 `PythonPracticeService`、`PythonPracticeMapper(.xml)`、`QuestionReferenceService`（新）、`PythonPracticeTeacherController`、`BizQuestionController`、`BizStudentAnswerMapper.xml`；前端 `classroomDesktop/index.vue`、`studentIdentity.js`（新）、`ExtensionClassPanel`、`pythonPractice/index.vue`、`analytics.js`（新）、`PythonAnalyticsDrawer.vue`（新）、`question/index.vue` 及三个子组件、`questionWorkbench.js`。工作区同时含 1.30.111–113 已上线源码，本次制品为当前工作区全量，无夹带未复核改动。
+- **本地验证**：后端全量 **1224 项 0 失败/4 跳过**；前端 `build:prod` 7 组门禁 **100/100**（登录 9、课堂身份 13、题库 34、学情 8、Python 运行 24、教材 12）+ 构建通过；`mvn clean package` 成功。
+- **发布**：release `20261203_classroom_analytics_score_v1`，JAR 108,391,232 B，SHA-256 `34a7aa4952db409fcb224975837d58632fc129e3fe46977d6977144d7329645f`；前端归档 43,461,410 B，SHA-256 `0c82cd9268a72fdd6916f3c1393510c77794ad5fe8b74f83919ea73562d503cf`，836 文件，首页 `63f55d911fbd16b00212ac37e928a587e0ca44c0a31b559cfa9be653f753e07b`；MainPID 3800627、NRestarts 0、active/running。发布时课堂活动四项均为 0，未用 `--allow-activity`。systemd 18:24:15 Started；切换窗口 Nginx 5xx 80 条全部在 18:24 分钟内（后端启动约 20 秒），**18:25:00 之后 0 条**；journal ERROR 0；`sys-error.log` 4 条均为重启后 Druid 冷缓存慢 SQL（1.1–4.0 s），无业务异常。产品更新 **192 / 1.30.114 / PUBLISHED**（18:24:36）。
+- **现场复核**：`inspect` 前后端均指向新 release，JAR/首页 SHA 与制品一致；首页 200、验证码 200；真实教师 `getInfo` 200、`platform-update/list` 见 192/1.30.114/PUBLISHED、`teacher/plans` 200（5 份）、**新学情接口真实命中**（已发布题单 32 名学生 × 12 题 = 384 个单元格，200）。**未实测**：真实学生账号历史成绩弹窗、真实拓展班“Python 学情”入口浏览器验收、真实机位助手 IP/分组视图。
+- **备份与回退**：`/data/backups/xueyeceping/20261203_182132_20261203_classroom_analytics_score_v1`，整库 66,612,875 B，SHA-256 `a4e0c3845286ad4c931a10a282d8d08eecb0960b3b16f5e298652f958dc8d6d0`。回退：`python scripts/deploy/deploy_classroom_analytics_score_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261203_182132_20261203_classroom_analytics_score_v1`，恢复 1.30.113 前后端并将更新 192 转 DRAFT，不整库回灌。
+- **发布脚本**：`scripts/deploy/deploy_classroom_analytics_score_130.py`（复用 1.30.99 骨架）；验证 `scripts/deploy/verify_classroom_analytics_score_130.py`；制品 `output/release-20261203-classroom-analytics-score-130-v1/`。
+- **遗留**：学情是否按 `plan_id` 聚合历史版本进度（方案 b）待用户决策；本批源码仍未提交 Git。
+
+## 2026-12-01 · 1.30.113：教研活动发布入口拆分（前后端，无 DDL）
+
+- **来源与改动**：郑琦老师反馈"上传有问题、听课反思和课程资源分不开"。详情页「发布留言」拆为「发课堂反思 / 发活动纪实 / 发课程资源」三个独立入口（悬浮说明，课程资源为主按钮，≤600px 换行）；弹窗删除"内容类型"切换，标题/保存按钮/成功提示固定为入口类型。课程资源前端必填校验（含数字课次的课次号>0）并定位到第一个未填项；附件合计超 50 MB 提示带具体 MB；修复原有缺陷——被拒附件因 el-upload 在 `ElMessage.error` 渲染时回传 v-model 而残留并随保存提交，现改为回传完成后再剔除。后端仅 `ResearchActivityUploadService` 的 rar MIME 白名单补 `application/x-rar`、`application/x-compressed`、`application/x-compress`，RAR4/RAR5 文件头校验不变。
+- **范围**：前端 `researchActivity/detail.vue`、`components/PostComposer.vue`、`components/AttachmentFields.vue`；后端 1 个类 + 新增单测 2 项。与线上逐条目比对：JAR 仅 `ResearchActivityUploadService.class`（及其内部类的行号表）不同；前端 505 文件中仅 5 个变化（上述三组件的 js/css），无夹带。证据 `output/jar-diff-20261201/{comparison.json,frontend-comparison.json}`。
+- **本地验证**：后端全量 **1209 项 0 失败/0 错误/4 跳过** + `ruoyi-admin` 34 项；前端 8/8 与 `build:prod` 通过；本机浏览器实测三入口、空表单保存 0 请求、经 Bandizip 校验的真实 RAR4/RAR5 以三种新 MIME 上传成功、改名 `.rar` 的文本被拒、超限提示带 MB、三类编辑保存。**未实测**：真实教师手动选文件（生产不造测试留言）。
+- **发布**：release `20261201_research_publish_entries_v1`，JAR 108,377,603 B，SHA-256 `06fb08dbd3887cfc43b29c41d78ce7ba30ecbf3ec6da9e64494793e5ec99e91a`；前端归档 43,440,555 B，SHA-256 `394cdd16c7d8e1e4452fcdd58c41aa332a08903dbd60ae2cb1841ebdec72173f`，832 文件，首页 `45124736b5f468569f5d286273d9eae9dcf89ca599b6ee05184866542046305a`；MainPID 3748768、NRestarts 0、active/running。发布时课堂活动四项均为 0，未用 `--allow-activity`。systemd 19:40:20 重启，切换窗口 Nginx 5xx 47 条（全部 502：座位助手轮询 32、验证码 7、在线状态 6、心跳 1、会话 1），19:40:46 后为 0；journal ERROR 0；`sys-error.log` 仅 4 条 Druid 慢 SQL 提示（3 条为重启后冷缓存 1.9–3.9 s，无异常）。产品更新 **191 / 1.30.113 / PUBLISHED**（19:40:45）。
+- **现场复核**：真实教师 681108 `getInfo` 200、平台更新列表可见 191/1.30.113/PUBLISHED、教研主题列表 200（10 条）；生产首页 SHA 与发布清单一致；浏览器只读打开主题 18（12 条留言），三按钮、悬浮文案、「发布课程资源」弹窗标题与无类型选项均正确，弹窗取消未保存。
+- **备份与回退**：`/data/backups/xueyeceping/20261201_193718_20261201_research_publish_entries_v1`，整库 64,507,018 B，SHA-256 `03819119332ddb6d1af4e33749a876955b06e2f7de0d3a9d30cfb642dc9ca5b4`。回退：`python scripts/deploy/deploy_research_publish_entries_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261201_193718_20261201_research_publish_entries_v1`，恢复 1.30.112 前端与 1.30.110 后端、更新 191 转 DRAFT，不整库回灌。
+- **发布脚本**：`scripts/deploy/deploy_research_publish_entries_130.py`（复用 1.30.99 骨架；线上基线为前端 `20261130_class_average_v1` + 后端 `20261125_scoring_item_name_guard_v1` 的混搭状态，OLD_* 分别指定）；验证 `scripts/deploy/verify_research_publish_entries_130.py`；制品 `output/release-20261201-research-publish-130-v1/`。
+- **遗留**：存量 3 位老师把课件挂成课堂反思附件（主题 18），转成课程资源需补课程信息，待用户确认后再处理。
+
+## 2026-11-30 · 1.30.112：成绩查询班级均分对比（仅前端，无 DDL）
+
+- **改动**：年级视图单课显示班级均分，多课或全部课程显示班级课均分。先算每名有效学生的课程均分，再对班内学生等权平均；纵轴固定 0–100。缺考、请假、未提交排除，真实零分参与，操作待批按已有分计入并显示待批条数。红榜、潜力榜仍按作业分排序，多课列名为「累计作业分」。
+- **范围**：仅 `RuoYi-Vue3/src/views/business/score/index.vue`、`components/charts/ClassScoreChart.vue`、`components/GradeOverview/StudentRankList.vue`。后端 JAR 不变，仅执行 `sql/platform_update_1_30_112_20261130.sql`；无表结构、API、配置或缓存变更。
+- **本地验证**：源码基线 `fb42a9b` 隔离重建；成绩与排名 **19/19** Node 测试通过，`npm run build:prod` 通过。与线上 832 文件前端相比，去哈希和样式作用域后仅 `ClassScoreChart.js`、`StudentRankList.js`、`index.js` 三个模块有差异，无夹带。证据 `output/release-20261130-class-average-130/`。
+- **发布**：release `20261130_class_average_v1`，前端归档 43,438,683 B，SHA-256 `e39a156bd137c278ec449372c3eab3520c26be585ae3f01e4d831b5f0b14321e`，832 文件，首页 `f872470a43a589280ee6ce40d0d486a4eae453313bf5ff3b1e64b5967dd544af`；后端仍为 `20261125_scoring_item_name_guard_v1/ruoyi-admin.jar`（`c4d8cd62…`），MainPID 3646245、NRestarts 0、active/running。真实教师登录后核对 2021 级全部课程和单课两种模式，603–607 班图表均为 0–100，人数/有效课次/待批提示和榜单列名正确，390px 可打开，页面脚本错误 0、业务 5xx 0。
+- **现场复核**：首页与验证码均 200；发布后 journal ERROR 0、Nginx 5xx 0。教师接口同时看到更新 **190 / 1.30.112 / PUBLISHED** 与 **189 / 1.30.111 / PUBLISHED**。教材第13课 13 条资源、第12课重复包归并、压缩课件样本及下载/预览/视频再次通过。
+- **备份与回退**：`/data/backups/xueyeceping/20261130_122954_20261130_class_average_v1`，整库 62,601,383 B，SHA-256 `30ff4467738af5cc33854f42713b27ee254c0ee99178fb425b66c7980dbe8051`。回退：`python output/release-20261130-class-average-130/deploy-score.py --mode rollback --backup-dir /data/backups/xueyeceping/20261130_122954_20261130_class_average_v1`，仅切回 1.30.110 前端并将 190 转 DRAFT；后端不重启、不整库回灌。
+- **证据**：`output/release-20261130-class-average-130/{teacher-verification.json,teacher-all.png,teacher-single.png,artifacts/remote-state.json,frontend-comparison.json}`；发布脚本 `output/release-20261130-class-average-130/deploy-score.py`。
+
+## 2026-11-30 · 1.30.111：电子教材课例资源整理（仅数据）
+
+- 130 正式站 1.30.111 仅整理课例资源数据。六上第13课独立提供教案、课件、师生任务单和7段微课。新增 13 条资源，更新 195 条，归并 32 条展示记录。源包保留，希沃 ENBX 仍可下载，待原工具导出 PDF。
+- 第13课 PPT 下载版从 18.0 MiB 降到 8.1 MiB，24 页均核对，原包原件保留。
+- 核对 103 份至少 20 MiB 的已上架 PPT，切换 64 份通过逐页复核的压缩下载版，合计节省 2.23 GiB。原件继续保留，线上 PDF 预览沿用。
+- 正式教师核验 13 个新增原件的下载和对应预览/视频端点，确认第12课重复包消失、第13课预览可打开、更新 189 / PUBLISHED 可见。仅数据与文件，无 DDL、应用重启。
+- 数据库备份 `/data/backups/xueyeceping/20261130_121940_20261130_textbook_resources_cleanup`，SHA-256 `37129563bdb14137ce6261dab0d8b6ed769babec21410960973c05538ef1b3e1`。回退用备份中的 `rollback.sql` 恢复本次资源记录及产品更新状态。
+
+
 ## 2026-11-25 · 1.30.110：题库评分项空名称保存失败修复（仅后端，无 DDL）
 
 - **来源**：每日 00:00 定时巡检（automation-2128ccd9）诊断时间线定位——11-24 10:43 汉章小学教师 683484 两次保存文件操作题 500：`BizScoringItemMapper.insertBizScoringItem` 动态 SQL 对空 `item_name` 跳列，`biz_scoring_item.item_name` 非空无默认值直接 SQL 异常，教师只看到保存失败。

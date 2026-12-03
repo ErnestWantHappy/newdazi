@@ -61,8 +61,11 @@ public class ResearchActivityUploadService
         Map<String, Set<String>> mimes = new HashMap<>();
         mimes.put("zip", new HashSet<>(Arrays.asList(
                 "application/zip", "application/x-zip-compressed", "application/octet-stream")));
+        // 部分浏览器对 .rar 上报 application/x-rar、application/x-compressed、application/x-compress；
+        // MIME 只做初筛，最终仍以 hasPackageSignature 的 RAR4/RAR5 文件头为准。
         mimes.put("rar", new HashSet<>(Arrays.asList(
-                "application/vnd.rar", "application/x-rar-compressed", "application/octet-stream")));
+                "application/vnd.rar", "application/x-rar-compressed", "application/x-rar",
+                "application/x-compressed", "application/x-compress", "application/octet-stream")));
         mimes.put("7z", new HashSet<>(Arrays.asList(
                 "application/x-7z-compressed", "application/octet-stream")));
         mimes.put("pdf", new HashSet<>(Arrays.asList("application/pdf", "application/octet-stream")));

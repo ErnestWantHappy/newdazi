@@ -118,6 +118,16 @@ public class PythonPracticeTeacherController extends BaseController {
             classCode, SecurityUtils.getUserId()));
     }
 
+    @PreAuthorize("@ss.hasPermi('business:pythonPractice:analytics')")
+    @GetMapping("/analytics/student")
+    public AjaxResult analyticsStudent(@RequestParam Long planVersionId,
+                                       @RequestParam String entryYear,
+                                       @RequestParam String classCode,
+                                       @RequestParam Long studentId) {
+        return success(service.analyticsStudent(planVersionId, SecurityUtils.getDeptId(), entryYear,
+            classCode, studentId, SecurityUtils.getUserId()));
+    }
+
     private Long longOrNull(Object value) {
         if (value instanceof Number) return ((Number) value).longValue();
         String text = value == null ? null : String.valueOf(value).trim();

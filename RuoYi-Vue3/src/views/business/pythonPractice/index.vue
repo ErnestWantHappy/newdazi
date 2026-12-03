@@ -117,13 +117,28 @@
       <template #footer><el-button @click="classPickerVisible=false">取消</el-button><el-button type="primary" :disabled="!analyticsClassKey" @click="loadAnalytics">查看学情</el-button></template>
     </el-dialog>
 
-    <el-drawer v-model="analyticsVisible" title="题单学情" size="78%">
-      <div v-if="analyticsData.summary" class="summary-grid"><div><b>{{ analyticsData.summary.targetStudents }}</b><span>目标学生</span></div><div><b>{{ analyticsData.summary.startedStudents }}</b><span>已开始</span></div><div><b>{{ analyticsData.summary.completedStudents }}</b><span>全部完成</span></div><div><b>{{ analyticsData.summary.completionRate }}%</b><span>完成率</span></div><div><b>{{ analyticsData.summary.totalSubmissions }}</b><span>提交次数</span></div></div>
-      <el-tabs v-model="analyticsTab">
-        <el-tab-pane label="学生进度" name="students"><el-table :data="analyticsData.students || []"><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_no" label="学号" /><el-table-column prop="class_label" label="班级" width="90" /><el-table-column label="完成情况"><template #default="{ row }">{{ row.completed_count }}/{{ row.question_count }}</template></el-table-column><el-table-column prop="attempted_count" label="已尝试题" /><el-table-column prop="submit_count" label="提交次数" /><el-table-column prop="last_practice_time" label="最近练习" min-width="160" /></el-table></el-tab-pane>
-        <el-tab-pane label="薄弱题目" name="questions"><el-table :data="analyticsData.questions || []"><el-table-column prop="question_title" label="题目" min-width="220" /><el-table-column prop="knowledge_points" label="知识点" /><el-table-column prop="attempted_student_count" label="尝试人数" /><el-table-column prop="passed_student_count" label="通过人数" /><el-table-column label="通过率"><template #default="{ row }"><el-progress :percentage="row.passRate || 0" /></template></el-table-column><el-table-column prop="submit_count" label="提交次数" /></el-table></el-tab-pane>
-      </el-tabs>
-    </el-drawer>
+    <el-dialog v-model="analyticsPlanChooserVisible" title="选择要查看学情的 Python 题单" width="min(720px,94vw)">
+      <el-table :data="analyticsPlanOptions" row-key="plan_id" @row-click="chooseAnalyticsPlan">
+        <el-table-column prop="plan_name" label="题单" min-width="220" />
+        <el-table-column prop="question_count" label="题数" width="72" align="center" />
+        <el-table-column label="目标班级" min-width="190" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.class_names || '未登记' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }"><el-button link type="primary" @click.stop="chooseAnalyticsPlan(row)">查看学情</el-button></template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-if="!analyticsPlanOptions.length" description="该拓展班还没有已发布的 Python 题单" />
+    </el-dialog>
+
+    <python-analytics-drawer
+      v-model="analyticsVisible"
+      :data="analyticsData"
+      :loading="analyticsLoading"
+      :title="analyticsDrawerTitle"
+      :selected-class-label="analyticsSelectedClassLabel"
+      :query-context="analyticsQueryContext"
+    />
 
     <!-- 数据分析实验题批改抽屉 -->
     <el-drawer v-model="gradingVisible" title="实验作业批改" size="85%" append-to-body>
@@ -191,8 +206,10 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listQuestion } from '@/api/business/question'
 import { previewProgrammingQuestion } from '@/api/business/programming'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import PythonAnalyticsDrawer from './components/PythonAnalyticsDrawer.vue'
 const extensionRoute = useRoute()
+const router = useRouter()
 import { addTeacherQuestions, createTeacherPlan, deleteTeacherPlan, getTeacherAnalytics, getTeacherManagedClasses, getTeacherPlan, getTeacherPlans, publishTeacherPlan, recommendTeacherQuestions, removeTeacherQuestion, reorderTeacherQuestions, updateTeacherPlan } from '@/api/business/pythonPractice'
 import { getDataLabConfig, getDataLabSubmissions, scoreDataLabSubmission } from '@/api/business/dataLab'
 import useUserStore from '@/store/modules/user'
@@ -204,7 +221,13 @@ const questionOptions=ref([]),questionTotal=ref(0),questionLoading=ref(false),ba
 const labEditor=ref(null)
 const questionQuery=reactive({pageNum:1,pageSize:20,questionType:'practical',practicalMode:'PYTHON',validationStatus:'VALID',difficulty:'',questionContent:'',knowledgePoints:'',createBy:''})
 const previewVisible=ref(false),previewQuestionData=ref(null),previewConfig=ref({}),previewCases=ref([])
-const classPickerVisible=ref(false),analyticsVisible=ref(false),analyticsPlan=ref(null),analyticsClasses=ref([]),analyticsClassKey=ref(''),analyticsData=ref({}),analyticsTab=ref('students')
+const classPickerVisible=ref(false),analyticsVisible=ref(false),analyticsLoading=ref(false),analyticsPlan=ref(null),analyticsClasses=ref([]),analyticsClassKey=ref(''),analyticsData=ref({})
+const analyticsPlanChooserVisible=ref(false),analyticsPlanOptions=ref([]),analyticsSelectedClassLabel=ref(''),analyticsQueryContext=ref({})
+const analyticsClearOnce=ref(false)
+const analyticsDrawerTitle=computed(()=>{
+  const plan=analyticsData.value?.plan||{}
+  return plan.extensionClassName ? `${plan.planName||analyticsPlan.value?.plan_name||'题单'} · ${plan.extensionClassName}` : (plan.planName||analyticsPlan.value?.plan_name||'题单')
+})
 const selectedQuestions=computed(()=>currentPlan.value?.questions||[]), selectedIds=computed(()=>new Set(selectedQuestions.value.map(i=>Number(i.question_id))))
 
 // 批改抽屉状态
@@ -234,7 +257,18 @@ async function loadQuestionOptions(){questionLoading.value=true;try{const res=aw
 function canSelectQuestion(row){return (row.practicalMode==='DATA_LAB'||row.validationStatus==='VALID')&&!selectedIds.value.has(Number(row.questionId))}
 async function batchAdd(){const ids=batchSelection.value.filter(canSelectQuestion).map(i=>Number(i.questionId));if(!ids.length)return;await addTeacherQuestions(currentPlan.value.plan_version_id,ids);await refreshPlan();bankTable.value?.clearSelection();ElMessage.success(`已加入 ${ids.length} 道题`)}
 async function recommend(){try{await ElMessageBox.confirm('将按难度和知识点加入最多 12 道 V2 系统题，之后仍可调整顺序或移除。','一键推荐',{type:'info'});recommending.value=true;const res=await recommendTeacherQuestions(currentPlan.value.plan_version_id,12);await refreshPlan();ElMessage.success(`已推荐 ${res.data?.recommendedCount||0} 道题`)}catch(e){if(e!=='cancel')throw e}finally{recommending.value=false}}
-async function removeQuestion(item){await removeTeacherQuestion(currentPlan.value.plan_version_id,item.question_id);await refreshPlan();ElMessage.success('题目已移除')}
+async function removeQuestion(item){
+  try{
+    await ElMessageBox.confirm(
+      '移除后需重新发布才生效：重新发布前学情仍按旧版本统计；重新发布后学情按新版本统计，学生历史提交、进度和测试点结果仍保留在库中，不会被删除。',
+      `移除第 ${selectedQuestions.value.findIndex(q=>q.question_id===item.question_id)+1} 题`,
+      {type:'warning',confirmButtonText:'确认移除',cancelButtonText:'取消'}
+    )
+  }catch(e){return}
+  await removeTeacherQuestion(currentPlan.value.plan_version_id,item.question_id)
+  await refreshPlan()
+  ElMessage.success('题目已从当前题单移除，历史学习记录仍保留')
+}
 async function moveQuestion(index,delta){const target=index+delta;if(target<0||target>=selectedQuestions.value.length)return;const ids=selectedQuestions.value.map(i=>Number(i.question_id));[ids[index],ids[target]]=[ids[target],ids[index]];await reorderTeacherQuestions(currentPlan.value.plan_version_id,ids);await refreshPlan()}
 async function publish(){if(!selectedQuestions.value.length||!editForm.classKeys.length)return ElMessage.warning('请先选择班级和题目');publishing.value=true;try{await saveSettings();await publishTeacherPlan(currentPlan.value.plan_id,currentPlan.value.plan_version_id);await refreshPlan();await loadPlans();ElMessage.success('题单已发布，目标班级学生现在可以看到')}finally{publishing.value=false}}
 
@@ -316,8 +350,73 @@ async function saveScore(){
   }
 }
 
-async function openAnalytics(row){const detail=(await getTeacherPlan(row.plan_id)).data||{};analyticsPlan.value={...row,...detail};analyticsClasses.value=detail.publishedClasses||[];analyticsClassKey.value='';classPickerVisible.value=true}
-async function loadAnalytics(){const cls=classObject(analyticsClassKey.value);classPickerVisible.value=false;analyticsData.value=(await getTeacherAnalytics({planVersionId:analyticsPlan.value.published_version_id,entryYear:cls.entryYear,classCode:cls.classCode})).data||{};analyticsVisible.value=true}
+async function openAnalytics(row, options={}){
+  const detail=(await getTeacherPlan(row.plan_id)).data||{}
+  analyticsPlan.value={...row,...detail}
+  analyticsClasses.value=detail.publishedClasses||[]
+  analyticsClassKey.value=''
+  analyticsClearOnce.value=Boolean(options.clearOnceQuery)
+  if(!analyticsClasses.value.length){
+    ElMessage.info('该题单的发布版本还没有目标班级')
+    return
+  }
+  if(analyticsClasses.value.length===1){
+    analyticsClassKey.value=classKey(analyticsClasses.value[0])
+    await loadAnalytics()
+    return
+  }
+  classPickerVisible.value=true
+}
+async function loadAnalytics(){
+  const cls=classObject(analyticsClassKey.value)
+  if(!cls.entryYear||!cls.classCode)return ElMessage.warning('请选择目标班级')
+  classPickerVisible.value=false
+  analyticsLoading.value=true
+  analyticsVisible.value=true
+  analyticsQueryContext.value={
+    planVersionId:analyticsPlan.value.published_version_id,
+    entryYear:cls.entryYear,
+    classCode:cls.classCode
+  }
+  analyticsSelectedClassLabel.value=classLabel(analyticsClasses.value.find(item=>classKey(item)===analyticsClassKey.value)||{})
+  try{
+    analyticsData.value=(await getTeacherAnalytics(analyticsQueryContext.value)).data||{}
+    if(analyticsClearOnce.value){
+      analyticsClearOnce.value=false
+      clearAnalyticsOnceQuery()
+    }
+  }catch(e){
+    analyticsVisible.value=false
+    throw e
+  }finally{
+    analyticsLoading.value=false
+  }
+}
+function clearAnalyticsOnceQuery(){
+  const query={...extensionRoute.query}
+  delete query.analytics
+  delete query.legacyPlanId
+  router.replace({path:extensionRoute.path,query})
+}
+async function chooseAnalyticsPlan(row){
+  if(!row?.published_version_id)return ElMessage.info('该题单还没有发布版本')
+  analyticsPlanChooserVisible.value=false
+  await openAnalytics(row,{clearOnceQuery:true})
+}
+async function openAnalyticsFromRoute(){
+  const candidates=plans.value.filter(plan=>plan.published_version_id)
+  if(!candidates.length){
+    ElMessage.info('该拓展班还没有已发布的 Python 题单')
+    clearAnalyticsOnceQuery()
+    return
+  }
+  if(candidates.length>1){
+    analyticsPlanOptions.value=candidates
+    analyticsPlanChooserVisible.value=true
+    return
+  }
+  await openAnalytics(candidates[0],{clearOnceQuery:true})
+}
 onMounted(async()=>{
   await Promise.all([
     loadPlans(),
@@ -332,6 +431,8 @@ onMounted(async()=>{
     const plan=plans.value.find(p=>String(p.plan_id)===String(extensionRoute.query.legacyPlanId))
     if(plan?.published_version_id)await openAnalytics(plan)
     else ElMessage.info('该历史题单尚无发布版本')
+  }else if(String(extensionRoute.query.analytics)==='1'&&extensionRoute.query.extensionClassId){
+    await openAnalyticsFromRoute()
   }
 })
 </script>

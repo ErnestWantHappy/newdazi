@@ -45,6 +45,7 @@
           :semester-dict="semesterDict"
           @view="emit('view', row)"
           @preview="emit('preview', row)"
+          @reference="emit('reference', row)"
           @edit="emit('edit', row)"
           @remove="emit('remove', row)"
           @primary="emit('primary', row)"
@@ -77,7 +78,7 @@ const props = defineProps({
   semesterDict: { type: Array, default: () => [] },
   actionsOf: { type: Function, default: () => [] },
 })
-const emit = defineEmits(['add', 'view-all', 'retry', 'load-more', 'view', 'preview', 'edit', 'remove', 'primary'])
+const emit = defineEmits(['add', 'view-all', 'retry', 'load-more', 'view', 'preview', 'reference', 'edit', 'remove', 'primary'])
 const ICONS = { Grid, List, Check, Document }
 // 图标以字符串传入，这里映射成已注册组件，父组件不必关心图标来源。
 const iconComponent = computed(() => ICONS[props.icon] || Document)

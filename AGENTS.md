@@ -127,6 +127,8 @@ npm run dev
 
 2026-11-16 已在本机库执行 `sql/lesson_typing_duration_override_v1.sql`：`biz_lesson_question.typing_duration_override` 已存在（可空 INT），当前覆盖 0 条。该迁移只加列不回填；本地启动后端前必须确认此列存在。正式库尚未执行。
 
+2026-12-01 已在本机库补执行 `sql/research_activity_public_share_v1.sql` 与 `sql/research_activity_public_share_ciphertext_v2.sql`（均幂等，只加列/索引）：此前本机库缺 `biz_research_topic` 的 `public_share_enabled`、`public_share_token_hash`、`public_share_expire_time`、`public_share_token_ciphertext` 四列，教研主题详情接口直接 500。正式库早已具备，发布时不需再执行。
+
 复制源备份位于 `D:\dmwprogram\newdazipingtai\backups\20260729_180020_server_before_local_clone_d827415\ry-vue_server_full.sql`，62,283,806 bytes，SHA-256 `350E73232CB17F0C4D8EC0B973EAE47837976B1752E70ABE8CE686ADA5236BED`。
 
 免抽测迁移前的本机备份位于 `D:\dmwprogram\newdazipingtai\backups\20260730_233001_local_before_teaching_exemption_d827415\xueyeceping_server_20260729_before_teaching_exemption.sql`，62,678,787 bytes，SHA-256 `8095118C6486663DF9EF98F3AF14A4E5C51565F4AF79E1A68F8F5071371D5354`。

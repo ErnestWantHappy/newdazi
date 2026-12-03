@@ -10,6 +10,7 @@ import java.util.Date;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -486,43 +487,389 @@ public class PythonPracticeService {
 
     public Map<String, Object> analytics(Long planVersionId, Long deptId, String entryYear,
                                          String classCode, Long userId) {
+        Map<String, Object> plan = requireAnalyticsPlan(planVersionId, deptId, entryYear, classCode, userId);
+        Long extensionClassId = numberOrNull(plan.get("extension_class_id"));
+        List<Map<String, Object>> students = mapper.selectPlanAnalyticsStudents(planVersionId, deptId,
+            entryYear.trim(), classCode.trim(), extensionClassId);
+        decorateAnalyticsStudents(students, resolveSchoolType(deptId));
+        List<Map<String, Object>> questions = mapper.selectPlanAnalyticsQuestions(planVersionId, deptId,
+            entryYear.trim(), classCode.trim());
+        List<Map<String, Object>> cells = mapper.selectPlanAnalyticsCells(planVersionId, deptId,
+            entryYear.trim(), classCode.trim(), null);
+
+        Map<Long, List<Map<String, Object>>> cellsByStudent = new HashMap<Long, List<Map<String, Object>>>();
+        Map<Long, List<Map<String, Object>>> cellsByQuestion = new HashMap<Long, List<Map<String, Object>>>();
+        List<Map<String, Object>> normalizedCells = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> raw : cells) {
+            Map<String, Object> cell = analyticsCell(raw);
+            normalizedCells.add(cell);
+            Long studentId = numberOrNull(cell.get("student_id"));
+            Long questionId = numberOrNull(cell.get("question_id"));
+            if (studentId != null) {
+                List<Map<String, Object>> list = cellsByStudent.get(studentId);
+                if (list == null) { list = new ArrayList<Map<String, Object>>(); cellsByStudent.put(studentId, list); }
+                list.add(cell);
+            }
+            if (questionId != null) {
+                List<Map<String, Object>> list = cellsByQuestion.get(questionId);
+                if (list == null) { list = new ArrayList<Map<String, Object>>(); cellsByQuestion.put(questionId, list); }
+                list.add(cell);
+            }
+        }
+
+        int questionCount = questions.size();
+        int started = 0, completed = 0, everCompleted = 0, totalSubmissions = 0;
+        int everPassedQuestionCount = 0, latestPassedQuestionCount = 0;
+        for (Map<String, Object> student : students) {
+            Long studentId = numberOrNull(student.get("student_id"));
+            List<Map<String, Object>> studentCells = cellsByStudent.get(studentId);
+            if (studentCells == null) studentCells = new ArrayList<Map<String, Object>>();
+            student.put("cells", studentCells);
+            int attempted = 0, everPassed = 0, latestPassed = 0;
+            int everCompletedQuestions = 0, latestCompletedQuestions = 0, submits = 0;
+            String lastPractice = stringOrNull(student.get("last_practice_time"));
+            for (Map<String, Object> cell : studentCells) {
+                if (Boolean.TRUE.equals(cell.get("attempted"))) attempted++;
+                if (Boolean.TRUE.equals(cell.get("ever_passed"))) everPassed++;
+                if (Boolean.TRUE.equals(cell.get("latest_passed"))) latestPassed++;
+                if (Boolean.TRUE.equals(cell.get("completed"))) everCompletedQuestions++;
+                if (Boolean.TRUE.equals(cell.get("latest_completed"))) latestCompletedQuestions++;
+                submits += intValue(cell.get("submit_count"), 0);
+                String cellLast = stringOrNull(cell.get("last_practice_time"));
+                if (cellLast != null && (lastPractice == null || cellLast.compareTo(lastPractice) > 0)) lastPractice = cellLast;
+            }
+            if (attempted > 0) started++;
+            if (questionCount > 0 && latestCompletedQuestions >= questionCount) completed++;
+            if (questionCount > 0 && everCompletedQuestions >= questionCount) everCompleted++;
+            totalSubmissions += submits;
+            everPassedQuestionCount += everPassed;
+            latestPassedQuestionCount += latestPassed;
+            student.put("question_count", questionCount);
+            student.put("attempted_count", attempted);
+            student.put("passed_count", everPassed);
+            student.put("completed_count", everCompletedQuestions);
+            student.put("ever_passed_count", everPassed);
+            student.put("latest_passed_count", latestPassed);
+            student.put("latest_completed_count", latestCompletedQuestions);
+            student.put("submit_count", submits);
+            student.put("last_practice_time", lastPractice);
+        }
+
+        for (Map<String, Object> question : questions) {
+            Long questionId = numberOrNull(question.get("question_id"));
+            List<Map<String, Object>> questionCells = cellsByQuestion.get(questionId);
+            if (questionCells == null) questionCells = new ArrayList<Map<String, Object>>();
+            // 目标人数与矩阵学生列同源，避免题目聚合 SQL 与单元格 SQL 口径分裂时出现超过 100% 的比率。
+            int target = students.size();
+            int attempted = 0, passed = 0, latestPassed = 0, failed = 0, judging = 0;
+            int submits = 0, scoreSum = 0, scoreCount = 0;
+            Map<String, Integer> failureCounts = new HashMap<String, Integer>();
+            for (Map<String, Object> cell : questionCells) {
+                if (Boolean.TRUE.equals(cell.get("attempted"))) attempted++;
+                if (Boolean.TRUE.equals(cell.get("ever_passed"))) passed++;
+                if (Boolean.TRUE.equals(cell.get("latest_passed"))) latestPassed++;
+                if ("JUDGING".equals(cell.get("status"))) judging++;
+                if (Boolean.TRUE.equals(cell.get("attempted")) && !Boolean.TRUE.equals(cell.get("ever_passed"))) {
+                    failed++;
+                    String status = stringOrNull(cell.get("latest_status"));
+                    if ("SCORED".equals(status)) status = "UNDERFULL";
+                    else if ("SUBMITTED".equals(status)) status = "PENDING_SCORE";
+                    // 判题中不是失败原因，不能混进"常见问题"统计。
+                    else if ("JUDGING".equals(cell.get("status"))) status = null;
+                    if (status != null) failureCounts.put(status, (failureCounts.get(status) == null ? 0 : failureCounts.get(status)) + 1);
+                }
+                submits += intValue(cell.get("submit_count"), 0);
+                Integer score = intOrNull(cell.get("best_score"));
+                if (score != null) { scoreSum += score; scoreCount++; }
+            }
+            question.put("attempted_student_count", attempted);
+            question.put("passed_student_count", passed);
+            question.put("latest_passed_student_count", latestPassed);
+            question.put("failed_student_count", failed);
+            question.put("judging_student_count", judging);
+            question.put("untouched_student_count", Math.max(0, target - attempted));
+            question.put("submit_count", submits);
+            question.put("average_attempts", attempted == 0 ? 0D : round1((double) submits / attempted));
+            question.put("average_best_score", scoreCount == 0 ? 0D : round1((double) scoreSum / scoreCount));
+            question.put("passRate", target == 0 ? 0D : round1(100D * passed / target));
+            question.put("attemptRate", target == 0 ? 0D : round1(100D * attempted / target));
+            question.put("common_failure", mostFrequent(failureCounts));
+            question.put("common_failure_label", statusLabel(mostFrequent(failureCounts)));
+        }
+
+        Map<String, Object> summary = new HashMap<String, Object>();
+        summary.put("targetStudents", students.size());
+        summary.put("questionCount", questionCount);
+        summary.put("startedStudents", started);
+        summary.put("completedStudents", completed);
+        summary.put("latestCompletedStudents", completed);
+        summary.put("everCompletedStudents", everCompleted);
+        summary.put("completionRate", students.isEmpty() ? 0D : round1(100D * completed / students.size()));
+        summary.put("everCompletionRate", students.isEmpty() ? 0D : round1(100D * everCompleted / students.size()));
+        summary.put("totalSubmissions", totalSubmissions);
+        summary.put("everPassedQuestionCount", everPassedQuestionCount);
+        summary.put("latestPassedQuestionCount", latestPassedQuestionCount);
+        summary.put("averagePassedQuestions", students.isEmpty() ? 0D : round1((double) latestPassedQuestionCount / students.size()));
+
+        Map<String, Object> result = new HashMap<String, Object>();
+        result.put("plan", analyticsPlan(plan, questions, students));
+        result.put("summary", summary);
+        result.put("students", students);
+        result.put("questions", questions);
+        result.put("cells", normalizedCells);
+        result.put("charts", analyticsCharts(students, normalizedCells, questionCount,
+            mapper.selectPlanAnalyticsSubmissionTrend(planVersionId, deptId, entryYear.trim(), classCode.trim(), 14)));
+        return result;
+    }
+
+    public Map<String, Object> analyticsStudent(Long planVersionId, Long deptId, String entryYear,
+                                                String classCode, Long studentId, Long userId) {
+        if (studentId == null) throw new ServiceException("缺少学生ID");
+        Map<String, Object> result = analytics(planVersionId, deptId, entryYear, classCode, userId);
+        Map<String, Object> selected = null;
+        for (Map<String, Object> student : (List<Map<String, Object>>) result.get("students")) {
+            if (studentId.equals(numberOrNull(student.get("student_id")))) { selected = student; break; }
+        }
+        if (selected == null) throw new ServiceException("该学生不属于当前题单");
+        List<Map<String, Object>> cells = (List<Map<String, Object>>) selected.get("cells");
+        for (Map<String, Object> cell : cells) {
+            Long questionId = numberOrNull(cell.get("question_id"));
+            List<Map<String, Object>> source = mapper.selectSubmissions(studentId, "BASE_VERSION", planVersionId, questionId);
+            List<Map<String, Object>> recent = new ArrayList<Map<String, Object>>();
+            for (Map<String, Object> submission : source) {
+                if (!"SUBMIT".equals(stringOrNull(submission.get("submit_type")))) continue;
+                Map<String, Object> item = new HashMap<String, Object>();
+                item.put("submission_id", submission.get("submission_id"));
+                item.put("status_code", submission.get("status_code"));
+                item.put("status_message", submission.get("status_message"));
+                item.put("score", submission.get("score"));
+                item.put("passed_case_count", submission.get("passed_case_count"));
+                item.put("total_case_count", submission.get("total_case_count"));
+                item.put("submitted_at", submission.get("submitted_at"));
+                item.put("judged_at", submission.get("judged_at"));
+                recent.add(item);
+                if (recent.size() >= 5) break;
+            }
+            if (recent.isEmpty() && "DATA_LAB".equals(cell.get("practical_mode"))
+                && cell.get("latest_submitted_at") != null) {
+                Map<String, Object> item = new HashMap<String, Object>();
+                item.put("submission_id", null);
+                item.put("status_code", cell.get("status"));
+                item.put("status_message", statusLabel(stringOrNull(cell.get("status"))));
+                item.put("score", cell.get("latest_score"));
+                item.put("passed_case_count", null);
+                item.put("total_case_count", null);
+                item.put("submitted_at", cell.get("latest_submitted_at"));
+                item.put("judged_at", cell.get("latest_judged_at"));
+                recent.add(item);
+            }
+            cell.put("recent_submissions", recent);
+        }
+        Map<String, Object> detail = new HashMap<String, Object>();
+        detail.put("plan", result.get("plan"));
+        detail.put("student", selected);
+        detail.put("questions", result.get("questions"));
+        detail.put("cells", cells);
+        return detail;
+    }
+
+    private Map<String, Object> requireAnalyticsPlan(Long planVersionId, Long deptId, String entryYear,
+                                                      String classCode, Long userId) {
         Map<String, Object> plan = mapper.selectPlanByVersion(planVersionId);
         requirePlanDept(plan, deptId);
         if (entryYear == null || entryYear.trim().isEmpty() || classCode == null || classCode.trim().isEmpty()) {
             throw new ServiceException("请选择题单中的一个班级查看学情");
         }
-        if (plan.get("extension_class_id")!=null) extensionService.authorized(number(plan.get("extension_class_id")),false);
+        if (plan.get("extension_class_id") != null) extensionService.authorized(number(plan.get("extension_class_id")), false);
         else ensureManagedClass(userId, deptId, entryYear.trim(), classCode.trim());
         if (mapper.countPlanClass(planVersionId, deptId, entryYear.trim(), classCode.trim()) == 0) {
             throw new ServiceException("该班级不属于当前题单");
         }
-        List<Map<String, Object>> students = mapper.selectPlanAnalyticsStudents(planVersionId, deptId, entryYear.trim(), classCode.trim());
-        decorateCurrentClasses(students, resolveSchoolType(deptId));
-        List<Map<String, Object>> questions = mapper.selectPlanAnalyticsQuestions(planVersionId, deptId, entryYear.trim(), classCode.trim());
-        int started = 0, completed = 0, submissions = 0;
+        return plan;
+    }
+
+    private void decorateAnalyticsStudents(List<Map<String, Object>> students, String schoolType) {
+        LocalDate today = LocalDate.now();
         for (Map<String, Object> row : students) {
-            int attempted = intValue(row.get("attempted_count"), 0);
-            int passed = intValue(row.get("completed_count"), 0);
-            int total = intValue(row.get("question_count"), 0);
-            if (attempted > 0) started++;
-            if (total > 0 && passed >= total) completed++;
-            submissions += intValue(row.get("submit_count"), 0);
+            String entryYear = stringOrNull(row.get("entry_year"));
+            String classCode = stringOrNull(row.get("class_code"));
+            if (entryYear == null || classCode == null) {
+                row.put("class_label", "班级未登记");
+                continue;
+            }
+            try {
+                row.put("class_label", AcademicYearUtils.resolveClassLabel(entryYear, classCode, schoolType, today));
+            } catch (IllegalArgumentException ignored) {
+                row.put("class_label", entryYear + "级" + classCode + "班");
+            }
+            if (row.get("extension_class_name") != null) {
+                row.put("extension_class_label", "拓展班 · " + row.get("extension_class_name"));
+            }
         }
-        for (Map<String, Object> row : questions) {
-            int target = intValue(row.get("target_student_count"), 0);
-            int passed = intValue(row.get("passed_student_count"), 0);
-            int attempted = intValue(row.get("attempted_student_count"), 0);
-            row.put("passRate", target == 0 ? 0D : Math.round(1000D * passed / target) / 10D);
-            row.put("attemptRate", target == 0 ? 0D : Math.round(1000D * attempted / target) / 10D);
+    }
+
+    private Map<String, Object> analyticsCell(Map<String, Object> raw) {
+        Map<String, Object> cell = new HashMap<String, Object>();
+        String mode = stringOrNull(raw.get("practical_mode"));
+        if (mode == null) mode = "PYTHON";
+        boolean lab = "DATA_LAB".equals(mode);
+        boolean attempted = lab ? raw.get("lab_submission_id") != null
+            : (raw.get("progress_id") != null || raw.get("submission_id") != null);
+        boolean everPassed;
+        boolean latestPassed;
+        String status;
+        if (lab) {
+            Integer score = intOrNull(raw.get("lab_score"));
+            Integer maxScore = intOrNull(raw.get("lab_max_score"));
+            everPassed = score != null && maxScore != null && score >= maxScore;
+            latestPassed = everPassed;
+            status = !attempted ? "NOT_STARTED" : (score == null ? "SUBMITTED" : (everPassed ? "PASSED" : "SCORED"));
+        } else {
+            everPassed = "1".equals(stringOrNull(raw.get("passed_flag")));
+            String latestStatus = stringOrNull(raw.get("status_code"));
+            latestPassed = "ACCEPTED".equals(latestStatus);
+            if (!attempted) status = "NOT_STARTED";
+            else if ("WAITING".equals(latestStatus) || "JUDGING".equals(latestStatus)) status = "JUDGING";
+            else if (latestPassed) status = "PASSED";
+            else if (everPassed) status = "PASSED_BEFORE";
+            else status = "FAILED";
         }
-        Map<String, Object> summary = new HashMap<String, Object>();
-        summary.put("targetStudents", students.size()); summary.put("questionCount", questions.size());
-        summary.put("startedStudents", started); summary.put("completedStudents", completed);
-        summary.put("completionRate", students.isEmpty() ? 0D : Math.round(1000D * completed / students.size()) / 10D);
-        summary.put("totalSubmissions", submissions);
-        Map<String, Object> result = new HashMap<String, Object>();
-        result.put("summary", summary); result.put("students", students); result.put("questions", questions);
+        cell.put("student_id", raw.get("student_id"));
+        cell.put("question_id", raw.get("question_id"));
+        cell.put("sort_no", raw.get("sort_no"));
+        cell.put("question_title", raw.get("question_title"));
+        cell.put("difficulty", raw.get("difficulty"));
+        cell.put("knowledge_points", raw.get("knowledge_points"));
+        cell.put("practical_mode", mode);
+        cell.put("status", status);
+        cell.put("status_label", statusLabel(status));
+        cell.put("attempted", attempted);
+        cell.put("ever_passed", everPassed);
+        cell.put("latest_passed", latestPassed);
+        // 数据分析实验提交即完成，Python 编程题以是否通过作为完成口径。
+        cell.put("completed", lab ? attempted : everPassed);
+        cell.put("latest_completed", lab ? attempted : latestPassed);
+        cell.put("best_score", lab ? raw.get("lab_score") : raw.get("best_score"));
+        cell.put("latest_score", lab ? raw.get("lab_score") : raw.get("score"));
+        cell.put("submit_count", lab ? raw.get("lab_revision") : raw.get("progress_submit_count"));
+        cell.put("passed_case_count", lab ? null : raw.get("passed_case_count"));
+        cell.put("total_case_count", lab ? null : raw.get("total_case_count"));
+        cell.put("first_pass_time", lab ? null : raw.get("first_pass_time"));
+        cell.put("last_practice_time", lab ? raw.get("lab_submitted_at") : raw.get("last_practice_time"));
+        cell.put("latest_status", lab ? status : raw.get("status_code"));
+        cell.put("latest_status_message", lab ? statusLabel(status) : raw.get("status_message"));
+        cell.put("latest_submitted_at", lab ? raw.get("lab_submitted_at") : raw.get("submitted_at"));
+        cell.put("latest_judged_at", lab ? null : raw.get("judged_at"));
+        return cell;
+    }
+
+    private Map<String, Object> analyticsPlan(Map<String, Object> plan, List<Map<String, Object>> questions,
+                                              List<Map<String, Object>> students) {
+        Map<String, Object> info = new HashMap<String, Object>();
+        info.put("planId", plan.get("plan_id"));
+        info.put("planVersionId", plan.get("plan_version_id"));
+        info.put("planName", plan.get("plan_name"));
+        info.put("planScope", plan.get("plan_scope"));
+        info.put("extensionClassId", plan.get("extension_class_id"));
+        info.put("versionNo", plan.get("version_no"));
+        info.put("questionCount", questions.size());
+        String className = null;
+        for (Map<String, Object> student : students) {
+            if (student.get("extension_class_name") != null) { className = stringOrNull(student.get("extension_class_name")); break; }
+        }
+        info.put("extensionClassName", className);
+        if (!students.isEmpty()) {
+            info.put("entryYear", students.get(0).get("plan_entry_year"));
+            info.put("classCode", students.get(0).get("plan_class_code"));
+        }
+        info.put("classLabel", students.isEmpty() ? "" : students.get(0).get("class_label"));
+        return info;
+    }
+
+    private Map<String, Object> analyticsCharts(List<Map<String, Object>> students,
+                                                List<Map<String, Object>> cells, int questionCount,
+                                                List<Map<String, Object>> trend) {
+        int allPassed = 0, partial = 0, notStarted = 0;
+        Map<String, Integer> buckets = new LinkedHashMap<String, Integer>();
+        buckets.put("0题", 0); buckets.put("1-3题", 0); buckets.put("4-6题", 0);
+        buckets.put("7-9题", 0); buckets.put("10-12题", 0);
+        if (questionCount > 12) buckets.put("13题以上", 0);
+        for (Map<String, Object> student : students) {
+            int completedCount = intValue(student.get("latest_completed_count"), 0);
+            if (intValue(student.get("attempted_count"), 0) == 0) notStarted++;
+            else if (questionCount > 0 && completedCount >= questionCount) allPassed++;
+            else partial++;
+            String key = completedCount == 0 ? "0题" : completedCount <= 3 ? "1-3题" : completedCount <= 6 ? "4-6题"
+                : completedCount <= 9 ? "7-9题" : completedCount <= 12 ? "10-12题" : "13题以上";
+            if (buckets.containsKey(key)) buckets.put(key, buckets.get(key) + 1);
+        }
+        List<Map<String, Object>> bucketRows = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, Integer> item : buckets.entrySet()) {
+            Map<String, Object> row = new HashMap<String, Object>();
+            row.put("label", item.getKey()); row.put("count", item.getValue()); bucketRows.add(row);
+        }
+        Map<String, Integer> attemptedByPoint = new HashMap<String, Integer>();
+        Map<String, Integer> passedByPoint = new HashMap<String, Integer>();
+        for (Map<String, Object> cell : cells) {
+            if (!Boolean.TRUE.equals(cell.get("attempted"))) continue;
+            String[] points = String.valueOf(cell.get("knowledge_points") == null ? "未分类" : cell.get("knowledge_points"))
+                .split("[,，]");
+            for (String raw : points) {
+                String point = raw == null || raw.trim().isEmpty() ? "未分类" : raw.trim();
+                attemptedByPoint.put(point, (attemptedByPoint.get(point) == null ? 0 : attemptedByPoint.get(point)) + 1);
+                // 与“每题通过率”同用“曾通过”口径，避免同一题在两张图上数字不一致。
+                if (Boolean.TRUE.equals(cell.get("ever_passed"))) {
+                    passedByPoint.put(point, (passedByPoint.get(point) == null ? 0 : passedByPoint.get(point)) + 1);
+                }
+            }
+        }
+        List<Map<String, Object>> knowledge = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, Integer> item : attemptedByPoint.entrySet()) {
+            int attempted = item.getValue();
+            int passed = passedByPoint.get(item.getKey()) == null ? 0 : passedByPoint.get(item.getKey());
+            Map<String, Object> row = new HashMap<String, Object>();
+            row.put("name", item.getKey()); row.put("attempted", attempted); row.put("passed", passed);
+            row.put("rate", attempted == 0 ? 0D : round1(100D * passed / attempted)); knowledge.add(row);
+        }
+        knowledge.sort((a, b) -> intValue(b.get("attempted"), 0) - intValue(a.get("attempted"), 0));
+        Map<String, Object> completion = new HashMap<String, Object>();
+        completion.put("allPassed", allPassed); completion.put("partial", partial); completion.put("notStarted", notStarted);
+        Map<String, Object> charts = new HashMap<String, Object>();
+        charts.put("completion", completion); charts.put("studentCompletionBuckets", bucketRows);
+        charts.put("knowledgePoints", knowledge); charts.put("submissionTrend", trend);
+        return charts;
+    }
+
+    private static String statusLabel(String status) {
+        if ("PASSED".equals(status)) return "已通过";
+        if ("PASSED_BEFORE".equals(status)) return "曾通过";
+        if ("FAILED".equals(status)) return "未通过";
+        if ("JUDGING".equals(status)) return "判题中";
+        if ("SUBMITTED".equals(status)) return "已提交";
+        if ("SCORED".equals(status)) return "已评分";
+        if ("UNDERFULL".equals(status)) return "未满分";
+        if ("PENDING_SCORE".equals(status)) return "待评分";
+        if ("WRONG_ANSWER".equals(status)) return "答案错误";
+        if ("SYNTAX_ERROR".equals(status)) return "语法错误";
+        if ("RUNTIME_ERROR".equals(status)) return "运行时错误";
+        if ("TIME_LIMIT".equals(status)) return "运行超时";
+        if ("MEMORY_LIMIT".equals(status)) return "内存超限";
+        if ("PARTIAL".equals(status)) return "部分通过";
+        if ("SERVICE_BUSY".equals(status)) return "判题队列繁忙";
+        if ("SERVICE_ERROR".equals(status)) return "判题服务异常";
+        return status == null ? "未做" : status;
+    }
+
+    private static String mostFrequent(Map<String, Integer> counts) {
+        String result = null; int max = 0;
+        for (Map.Entry<String, Integer> item : counts.entrySet()) {
+            if (item.getValue() > max) { result = item.getKey(); max = item.getValue(); }
+        }
         return result;
+    }
+
+    private static double round1(double value) {
+        return Math.round(value * 10D) / 10D;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -1009,6 +1356,15 @@ public class PythonPracticeService {
         if (value instanceof Number) return ((Number) value).longValue();
         if (value == null || String.valueOf(value).trim().isEmpty()) return null;
         try { return Long.valueOf(String.valueOf(value).trim()); }
+        catch (NumberFormatException ex) { return null; }
+    }
+
+    private static Integer intOrNull(Object value) {
+        if (value == null) return null;
+        if (value instanceof Number) return ((Number) value).intValue();
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) return null;
+        try { return Integer.valueOf(text); }
         catch (NumberFormatException ex) { return null; }
     }
 }

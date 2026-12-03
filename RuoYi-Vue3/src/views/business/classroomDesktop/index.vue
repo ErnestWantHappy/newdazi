@@ -208,21 +208,23 @@
                 <!-- 默认常驻区：机位号、在线状态灯、姓名、IP与常驻备注 -->
                 <div class="card-main-visual">
                   <div class="card-top-bar">
-                    <div class="student-identity" :title="getStudentIpTitle(student)">
+                <div class="student-identity" :title="getStudentIdentityTitle(student)">
                       <span
                         class="presence-beacon"
                         :class="student.online ? 'beacon-online' : 'beacon-offline'"
                         :title="student.online ? '终端已连接' : '未连接'"
                       />
-                      <span class="seat-badge" :class="{ 'is-offline': !student.online }">
-                        {{ getStudentSeatName(student) }}
+                      <span class="student-no-badge" :class="{ 'is-offline': !student.online }">
+                        {{ getStudentNumber(student) }}
                       </span>
                       <strong class="student-name" :class="practicalNameClass(student)" :title="student.studentName">
                         {{ student.studentName }}
                       </strong>
                     </div>
-                    <span v-if="getStudentIpDisplay(student)" class="student-ip-text" :title="getStudentIpTitle(student)">
-                      {{ getStudentIpDisplay(student) }}
+                  </div>
+                  <div v-if="getStudentMetaItems(student).length" class="student-card-meta" :title="getStudentIdentityTitle(student)">
+                    <span v-for="item in getStudentMetaItems(student)" :key="item" class="student-meta-text">
+                      {{ item }}
                     </span>
                   </div>
 
@@ -348,21 +350,23 @@
                 <!-- 默认常驻区：机位号、在线状态灯、姓名、IP与常驻备注 -->
                 <div class="card-main-visual">
                   <div class="card-top-bar">
-                    <div class="student-identity" :title="getStudentIpTitle(student)">
+                    <div class="student-identity" :title="getStudentIdentityTitle(student)">
                       <span
                         class="presence-beacon"
                         :class="student.online ? 'beacon-online' : 'beacon-offline'"
                         :title="student.online ? '终端已连接' : '未连接'"
                       />
-                      <span class="seat-badge" :class="{ 'is-offline': !student.online }">
-                        {{ getStudentSeatName(student) }}
+                      <span class="student-no-badge" :class="{ 'is-offline': !student.online }">
+                        {{ getStudentNumber(student) }}
                       </span>
                       <strong class="student-name" :class="practicalNameClass(student)" :title="student.studentName">
                         {{ student.studentName }}
                       </strong>
                     </div>
-                    <span v-if="getStudentIpDisplay(student)" class="student-ip-text" :title="getStudentIpTitle(student)">
-                      {{ getStudentIpDisplay(student) }}
+                  </div>
+                  <div v-if="getStudentMetaItems(student).length" class="student-card-meta" :title="getStudentIdentityTitle(student)">
+                    <span v-for="item in getStudentMetaItems(student)" :key="item" class="student-meta-text">
+                      {{ item }}
                     </span>
                   </div>
 
@@ -713,6 +717,11 @@ import { savePerformance } from '@/api/business/classroomPerformance'
 import PerformanceScoreStepper from '@/components/PerformanceScoreStepper/index.vue'
 import ClassroomSeatPanel from '@/components/SeatHelper/ClassroomSeatPanel.vue'
 import { seatStateLabels, displaySeatName, classroomIp } from '@/utils/seatHelper'
+import {
+  studentNumberText,
+  studentMetaItems,
+  studentIdentityTitle
+} from './studentIdentity'
 const seatObservations = ref({})
 const seatPanel = ref(null)
 function canUpdateSeat(student) { return ['CHANGED', 'IP_MISMATCH', 'UNBOUND'].includes(seatObservations.value[student.studentId]?.state) }
@@ -731,26 +740,18 @@ function handleClassroomCommand(cmd) {
   }
 }
 
-// 获取学生机位显示名称
-function getStudentSeatName(student) {
-  const obs = seatObservations.value[student.studentId]
-  if (displaySeatName(obs?.seatName)) return displaySeatName(obs.seatName)
-  if (displaySeatName(obs?.expectedSeat)) return displaySeatName(obs.expectedSeat)
-  return `#${student.studentNo || ''}`
+function getStudentNumber(student) {
+  return studentNumberText(student)
 }
 
-// 只显示助手物理地址；无地址时整块不渲染，机位与助手状态在卡片悬浮提示中说明。
-function getStudentIpDisplay(student) {
-  const ip = classroomIp(student, seatObservations.value[student.studentId])
-  return ip.value ? `${ip.source}：${formatIp(ip.value)}` : ''
+function getStudentMetaItems(student) {
+  return studentMetaItems(student, seatObservations.value[student.studentId])
 }
 
-function getStudentIpTitle(student) {
+function getStudentIdentityTitle(student) {
   const obs = seatObservations.value[student.studentId]
-  const ip = classroomIp(student, obs)
-  const seat = displaySeatName(obs?.seatName) || displaySeatName(obs?.expectedSeat) || '未指定机位'
   const state = obs ? (seatStateLabels[obs.state] || '') : ''
-  return `机位: ${seat} | ${ip.source}: ${ip.value || '未获取'} | 状态: ${state || (student.online ? '在线' : '离线')}`
+  return studentIdentityTitle(student, obs, state)
 }
 
 // 判断是否有常驻需显示的备注
@@ -1117,13 +1118,6 @@ function saveLayout() {
 function studentLabel(studentId) {
   const student = students.value.find(item => Number(item.studentId) === Number(studentId))
   return student ? `${student.studentNo} ${student.studentName}` : String(studentId)
-}
-
-function formatIp(ip) {
-  if (!ip) return ''
-  // 简写过长的 IPv6/本地回环
-  if (ip === '127.0.0.1' || ip === '0:0:0:0:0:0:0:1') return '本机'
-  return ip.replace('::ffff:', '')
 }
 
 function practicalNameClass(student) {
@@ -1665,6 +1659,27 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.student-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.student-meta-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f8fafc;
+}
+
 /* 呼吸灯在线指示器 */
 .presence-beacon {
   width: 10px;
@@ -1704,6 +1719,11 @@ onBeforeUnmount(() => {
 }
 
 .student-no-badge {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
   font-size: 11px;
   font-weight: 700;
   color: #4e5969;
@@ -1711,6 +1731,12 @@ onBeforeUnmount(() => {
   padding: 1px 4px;
   border-radius: 4px;
   font-family: monospace;
+}
+
+.student-no-badge.is-offline {
+  color: #64748b;
+  background: #f1f5f9;
+  font-weight: 500;
 }
 
 .student-name {
@@ -2390,37 +2416,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.seat-badge {
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: #e0f2fe;
-  color: #0369a1;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  flex-shrink: 0;
-}
-
-.seat-badge.is-offline {
-  background: #f1f5f9;
-  color: #64748b;
-  font-weight: 500;
-}
-
-.student-ip-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  color: #059669;
-  background: rgba(16, 185, 129, 0.08);
-  padding: 1px 5px;
-  border-radius: 4px;
 }
 
 /* 【关键要求】：备注一开始就要显示的常驻标签 */

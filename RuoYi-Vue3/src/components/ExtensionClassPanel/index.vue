@@ -9,7 +9,7 @@
       <el-table-column prop="member_count" label="成员" width="70" />
       <el-table-column label="当前签到课" min-width="160"><template #default="{ row }">{{ row.dashboard?.currentLesson?.lesson_title || '暂无' }}<span v-if="row.dashboard?.currentLesson"> · {{ row.dashboard.checkedIn }}/{{ row.dashboard.total }}</span></template></el-table-column>
       <el-table-column label="状态" width="90"><template #default="{ row }">{{ row.status === 'ACTIVE' ? '进行中' : '已归档' }}</template></el-table-column>
-      <el-table-column label="操作" min-width="300"><template #default="{ row }"><template v-if="row.status === 'ACTIVE' && !row.legacy_flag"><el-button link type="primary" @click="openLesson(row)">新建签到课</el-button><el-button link type="primary" @click="openMembers(row)">成员管理</el-button><el-button link type="primary" @click="python(row)">Python 题单</el-button><el-button link @click="openEdit(row)">编辑</el-button><el-button link type="danger" @click="archive(row)">归档</el-button></template><el-button link type="primary" @click="showDashboard(row)">{{ row.legacy_flag ? '历史只读' : '签到情况' }}</el-button></template></el-table-column>
+      <el-table-column label="操作" min-width="380"><template #default="{ row }"><template v-if="row.status === 'ACTIVE' && !row.legacy_flag"><el-button link type="primary" @click="openLesson(row)">新建签到课</el-button><el-button link type="primary" @click="openMembers(row)">成员管理</el-button><el-button link type="primary" @click="python(row)">Python 题单</el-button><el-button link type="primary" @click="pythonAnalytics(row)">Python 学情</el-button><el-button link @click="openEdit(row)">编辑</el-button><el-button link type="danger" @click="archive(row)">归档</el-button></template><el-button link type="primary" @click="showDashboard(row)">{{ row.legacy_flag ? '历史只读' : '签到情况' }}</el-button></template></el-table-column>
     </el-table>
     </div>
     <el-dialog v-model="createVisible" :title="editing ? '编辑拓展班' : '新建拓展班'" width="min(460px,94vw)" append-to-body>
@@ -158,6 +158,7 @@ async function submitAbsent() {
 }
 function legacyPython(row) { router.push({ path: '/python-practice', query: { extensionClassId: selected.value.extension_class_id, legacyPlanId: row.plan_id } }) }
 function python(row) { router.push({ path: '/python-practice', query: { extensionClassId: row.extension_class_id } }) }
+function pythonAnalytics(row) { router.push({ path: '/python-practice', query: { extensionClassId: row.extension_class_id, analytics: '1' } }) }
 onMounted(load)
 </script>
 <style scoped>

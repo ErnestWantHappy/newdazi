@@ -1,8 +1,18 @@
 # 架构资料索引
 
-2026-11-24 **本机在研（未发布）**：阶段一只读审计后修复 5 项——批量采用系统分跳过名单、课程保存保留自动推进计时、推进瞬间 Python 提交不误标旧课、课程清除补删 6 张孤儿表、学生端当前课判定口径统一。本机后端 1204 项/0 失败，前端 86 项 + `build:prod` 通过。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[业务边界](BUSINESS_BOUNDARIES.md)。
+2026-12-03 **当前正式 1.30.114**：课堂监控以学号为主身份，去掉 `#`，机位/IP 降到第二行小字；拓展课操作行增加“Python 学情”，学情增加账号、真实班级、当前拓展课座位号、学生×题目矩阵、个人明细和 5 组图表；题单移除只解除关联并保留历史提交；题库 Python/画程题新增“引用”，他人公开 Python 题只复制公开测试点、不复制参考代码与 `analysis`；学生历史成绩分母与分项满分统一按课程全部题计算。独立审查修复薄弱题常见问题、知识点口径、`practical_mode` 判定、比率分母 4 项。无 DDL。release `20261203_classroom_analytics_score_v1`，JAR `34a7aa49…`、首页 `63f55d91…`，产品更新 192/PUBLISHED 真实教师可见，新学情接口真实命中 384 单元格。后端全量 1224/0/4，前端门禁 100/100。详见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)、[业务边界](BUSINESS_BOUNDARIES.md)。真实拓展班入口、真实机位 IP/分组视图、学生历史成绩弹窗待验。
 
-2026-11-23 **当前正式 1.30.108**：修复被课堂推进过的课程无法删除（`biz_lesson_assignment_history.next_lesson_id NOT NULL`，删除链路改为删行）；同版修复 Excel 图片导入空白格式单元格撑出空题、全角数字表头丢图，`PythonTerminal` 卸载作废在途票据，`/python/run` 64 KiB 校验统一按 UTF-8 字节。前后端发布，无 DDL。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[发布日志](../../contexts/RELEASE_LOG.md)。
+2026-12-02 **历史本机记录（已随 1.30.114 上线）**：课堂身份、Python 学情与题库引用本机验收，真实拓展班入口、真实机位助手/分组视图待验。[专题](../../contexts/python-analytics-question-reference-20261202/tasks.md)
+
+2026-12-01 **历史 1.30.113**：教研活动详情页「发布留言」拆为三个独立入口（发课堂反思/发活动纪实/发课程资源，悬浮说明，弹窗内不再切换类型），课程资源前端必填校验，附件超限提示带 MB 数并修复被拒附件残留；后端 RAR MIME 白名单补 3 个值，签名校验不变，无 DDL。release `20261201_research_publish_entries_v1`，JAR `06fb08db…`、首页 `45124736…`，产品更新 191/PUBLISHED 真实教师可见。详见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)与[业务边界](BUSINESS_BOUNDARIES.md)。
+
+2026-11-30 **历史 1.30.112**：成绩查询年级视图改为百分制班级对比——单课显示班级均分，多课或全部课程显示班级课均分，提示计入人数、人均有效课次与操作待批条数；红榜、潜力榜仍按作业分排序。仅前端三个文件，无 DDL/API 变更；release `20261130_class_average_v1`，首页 `f872470a…`，后端 JAR 不变；产品更新 190/PUBLISHED 真实教师可见。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-30 **上一版 1.30.111（仅数据）**：整理 327 个课例、202 个有资源课次，核对 1,050 条资源和 171 个包；六上第13课拆为 12 条独立资源和 1 个 15.7 MiB 配套包，第12课重复包归并。64 份大 PPT 换成逐页复核的压缩下载版，节省约 2.23 GiB，原始大文件与 PDF 预览保留。产品更新 189/PUBLISHED，真实教师下载、预览、视频通过；无 DDL、应用重启。详见[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-24 **历史正式 1.30.109**：阶段一只读审计后修复 5 项——批量采用系统分跳过名单、课程保存保留自动推进计时、推进瞬间 Python 提交不误标旧课、课程清除补删 6 张孤儿表、学生端当前课判定口径统一；同版纳入打字题原文与输入框对齐 CSS 修复。前后端发布，无 DDL；JAR `d160befc…`、首页 `bb5b7490…`、MainPID 3643107、NRestarts 0；产品更新 187/PUBLISHED 真实教师可见。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-11-23 **历史正式 1.30.108**：修复被课堂推进过的课程无法删除（`biz_lesson_assignment_history.next_lesson_id NOT NULL`，删除链路改为删行）；同版修复 Excel 图片导入空白格式单元格撑出空题、全角数字表头丢图，`PythonTerminal` 卸载作废在途票据，`/python/run` 64 KiB 校验统一按 UTF-8 字节。前后端发布，无 DDL。详见[核心上下文](../../contexts/PROJECT_CORE.md)与[发布日志](../../contexts/RELEASE_LOG.md)。
 
 2026-11-23 **文档更正**：题库工作台 5 项审查修复与操作题 PY 上传/Judge0 运行均已随 **1.30.72**（2026-11-05）上线，下方 11-04/11-05 条目的“本机未发布”为发布前记录；本次只读审计两者代码无 bug，仅修上述 Python 运行 2 处小问题。Excel 图片导入 v3 随 1.30.108 上线，下方 11-09 条目“本机在研”同样为历史。
 
@@ -89,6 +99,7 @@
 
 | 任务类型 | 必读资料 | 需要时继续读 |
 | --- | --- | --- |
+| 课堂监控学号/IP、拓展课 Python 学情、题单移除口径、题库 Python/画程引用（本机未发布） | `BUSINESS_BOUNDARIES.md` | `contexts/python-analytics-question-reference-20261202/requirements.md`、`design.md`、`tasks.md` |
 | 选择题图片、Excel图文导入、私有图片鉴权与保存回执 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/choice-question-media/requirements.md`、`design.md`、`tasks.md`、`ADR-001-additive-media-and-safe-save.md`、`release-1.30.82.md` |
 | Python 操作题批改、最高分代码、无答题行补建、批量采用页面快照保护与窄屏布局 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/python-grading/requirements.md`、`design.md`、`tasks.md`、`release-1.30.88.md`、`release-1.30.89.md`、`release-1.30.90.md`、`ADR-020-python-grading-best-submission-source.md` |
 | 题库浏览、新增入口与按钮权限（本机未发布） | `BUSINESS_BOUNDARIES.md` | `contexts/question-workbench/requirements.md`、`design.md`、`tasks.md`；题型按模块新增与动态按钮的边界见该专题 |

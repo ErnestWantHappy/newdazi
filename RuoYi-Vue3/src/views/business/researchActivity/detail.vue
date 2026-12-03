@@ -26,7 +26,18 @@
       <el-radio-group v-model="postType" @change="loadPosts">
         <el-radio-button value="">全部</el-radio-button><el-radio-button value="RESOURCE">课程资源</el-radio-button><el-radio-button value="MOMENT">活动纪实</el-radio-button><el-radio-button value="COMMENT">课堂反思</el-radio-button>
       </el-radio-group>
-      <el-button type="primary" icon="Plus" v-hasPermi="['business:researchActivity:add']" @click="editingPost = null; postDialog = true">发布留言</el-button>
+      <!-- 三类内容各走独立入口，一次保存只发一种类型；悬浮说明各自的用途 -->
+      <div v-hasPermi="['business:researchActivity:add']" class="post-actions">
+        <el-tooltip content="听课教师和上课教师的课后反思、评课意见。" placement="top">
+          <el-button icon="Plus" @click="openComposer('COMMENT')">发课堂反思</el-button>
+        </el-tooltip>
+        <el-tooltip content="听课照片、签到表、活动现场记录等；照片请插入正文，签到表等文档可作为附件。" placement="top">
+          <el-button icon="Plus" @click="openComposer('MOMENT')">发活动纪实</el-button>
+        </el-tooltip>
+        <el-tooltip content="上课教师上传的课件、教学设计、教学工具等，需要填写课程信息。" placement="top">
+          <el-button type="primary" icon="Plus" @click="openComposer('RESOURCE')">发课程资源</el-button>
+        </el-tooltip>
+      </div>
     </div>
     <div v-loading="postsLoading" class="posts">
       <template v-for="post in posts" :key="post.postId">
@@ -46,7 +57,7 @@
     <pagination v-show="total > 0" :total="total" v-model:page="pageNum" v-model:limit="pageSize" @pagination="loadPosts" />
 
     <TopicComposer v-model="topicDialog" :topic="editingTopic" :manager="manager" @saved="loadTopic" />
-    <PostComposer v-model="postDialog" :topic-id="topicId" :post="editingPost" @saved="afterPostSaved" />
+    <PostComposer v-model="postDialog" :topic-id="topicId" :post="editingPost" :post-type="composerType" @saved="afterPostSaved" />
     <NotificationComposer v-model="notifyDialog" :topic-id="topicId" @sent="loadTopic" />
     <PublicShareDialog v-model="shareDialog" :topic-id="topicId" />
   </div>
@@ -80,8 +91,11 @@ const topicDialog = ref(false)
 const editingTopic = ref(null)
 const postDialog = ref(false)
 const editingPost = ref(null)
+const composerType = ref('COMMENT')
 const notifyDialog = ref(false)
 const shareDialog = ref(false)
+
+function openComposer(type) { editingPost.value = null; composerType.value = type; postDialog.value = true }
 
 async function loadTopic() {
   loading.value = true
@@ -101,7 +115,7 @@ async function removeTopic() {
   await deleteResearchTopic(topicId.value); ElMessage.success('主题已隐藏'); router.replace('/research-activity')
 }
 async function handlePostAction(command, post) {
-  if (command === 'edit') { editingPost.value = post; postDialog.value = true; return }
+  if (command === 'edit') { editingPost.value = post; composerType.value = post.postType; postDialog.value = true; return }
   if (command === 'pin') { await pinResearchPost(post.postId, post.isPinned !== 'Y'); ElMessage.success('置顶状态已更新'); return loadPosts() }
   await ElMessageBox.confirm('确认隐藏这条留言？', '隐藏留言', { type: 'warning' })
   await deleteResearchPost(post.postId); ElMessage.success('留言已隐藏'); loadPosts()
@@ -117,4 +131,6 @@ onMounted(() => { loadTopic(); loadPosts() })
 .meta { margin: 10px 0; color: var(--el-text-color-secondary); font-size: 13px; }
 .rich-content { line-height: 1.75; overflow-wrap: anywhere; }.rich-content :deep(img) { max-width: 100%; height: auto; }.rich-content :deep(table) { border-collapse: collapse; max-width: 100%; }.rich-content :deep(td), .rich-content :deep(th) { border: 1px solid var(--el-border-color); padding: 6px; }
 .post-toolbar { margin: 20px 0 14px; }.post-card { margin-bottom: 14px; }.post-head { margin-bottom: 10px; }
+.post-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) { .post-toolbar { flex-wrap: wrap; gap: 10px; } }
 </style>

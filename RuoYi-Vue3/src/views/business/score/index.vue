@@ -103,7 +103,7 @@
       <div v-if="isGradeMode">
         <el-row :gutter="15" class="chart-row">
           <el-col :span="24">
-            <class-score-chart :data="gradedTableData" />
+            <class-score-chart :data="gradedTableData" :multi-course="isMultiScoreMode" />
           </el-col>
         </el-row>
         
@@ -112,6 +112,7 @@
           <el-col :xs="24" :sm="24" :md="12" style="margin-bottom: 10px;">
             <student-rank-list 
               :data="gradedTableData" 
+              :multi-course="isMultiScoreMode"
               title="🏆 年级红榜 (Top 50)" 
               type="top" 
               :limit="50" 
@@ -120,6 +121,7 @@
           <el-col :xs="24" :sm="24" :md="12" style="margin-bottom: 10px;">
             <student-rank-list 
               :data="gradedTableData" 
+              :multi-course="isMultiScoreMode"
               title="💡 潜力榜 (Bottom 50)" 
               type="bottom" 
               :limit="50" 
@@ -1310,7 +1312,7 @@ function processData() {
     let sumTyping = 0, sumTheory = 0, sumPractical = 0, sumTotal = 0;
     let sumPerformance = 0, sumFinal = 0; // 课堂表现分和课程总分
     let practicalCount = 0, gradedCount = 0;
-    let hasPracticalPending = false;
+    let pendingLessonCount = 0;
     let validScoreCount = 0; // 有效（非请假、非缺考）课次数
 
     // 打字统计：累加有效记录
@@ -1322,7 +1324,7 @@ function processData() {
       validScoreCount++;
       sumTyping += (s.typingScore || 0);
       sumTheory += (s.theoryScore || 0);
-      hasPracticalPending ||= !!s.practicalPending;
+      if (s.practicalPending) pendingLessonCount++;
       if (s.practicalScore != null) {
         sumPractical += Number(s.practicalScore || 0);
         practicalCount++;
@@ -1341,6 +1343,7 @@ function processData() {
       }
     });
     
+    const hasPracticalPending = pendingLessonCount > 0;
     const avgTyping = validScoreCount > 0 ? Math.round(sumTyping / validScoreCount) : 0;
     const avgTheory = validScoreCount > 0 ? Math.round(sumTheory / validScoreCount) : 0;
     const avgPractical = practicalCount > 0 ? Math.round(sumPractical / practicalCount) : (hasPracticalPending ? null : 0);
@@ -1362,6 +1365,8 @@ function processData() {
       // 多课模式也展示合计：等级/赋分与导出 Excel 都按合计排名，展示均分会让总分与等级对不上
       filteredTotal: gradedCount ? Math.round(sumTotal) : null,
       filteredAverage: filteredAverage,
+      validLessonCount: validScoreCount,
+      pendingLessonCount,
       avgTyping: avgTyping,
       avgTheory: avgTheory,
       avgPractical: avgPractical,

@@ -124,6 +124,22 @@ test('操作题支持 Python、流程图与已有附件预览，Python 需查询
   assert.equal(primaryAction([]), '')
 })
 
+test('引用只出现在可复制的 Python/画程题，且不扩大他人原题编辑权限', () => {
+  const perms = ['business:question:add', 'business:question:edit', 'business:question:remove']
+  const othersPublicPython = { questionType: 'practical', practicalMode: 'PYTHON', creatorId: 8, isPublic: 'Y' }
+  const othersPublicFlow = { questionType: 'practical', practicalMode: 'FLOWCHART', creatorId: 8, isPublic: '1' }
+  const othersPrivatePython = { ...othersPublicPython, isPublic: 'N' }
+  assert.ok(cardActions(othersPublicPython, { permissions: perms, userId: 7 }).includes('reference'))
+  assert.ok(cardActions(othersPublicFlow, { permissions: perms, userId: 7 }).includes('reference'))
+  assert.deepEqual(cardActions(othersPublicPython, { permissions: perms, userId: 7 }), ['reference'])
+  assert.deepEqual(cardActions(othersPrivatePython, { permissions: perms, userId: 7 }), [])
+  assert.deepEqual(cardActions(othersPrivatePython, { permissions: ['business:question:query'], userId: 7 }), [])
+  assert.deepEqual(cardActions({ ...othersPublicFlow, isPublic: 'N' }, { permissions: ['business:question:query'], userId: 7 }), [])
+  assert.deepEqual(cardActions({ ...othersPublicPython, practicalMode: 'FILE' }, { permissions: perms, userId: 7 }), [])
+  assert.deepEqual(cardActions(othersPublicPython, { permissions: ['business:question:query'], userId: 7 }), ['preview'])
+  assert.ok(cardActions(othersPublicPython, { permissions: ['*:*:*'], userId: 1, isAdmin: true }).includes('reference'))
+})
+
 test('模块状态独立，加载更多的页码与去重独立维护', () => {
   const typing = createModuleState('typing')
   const choice = createModuleState('choice')
