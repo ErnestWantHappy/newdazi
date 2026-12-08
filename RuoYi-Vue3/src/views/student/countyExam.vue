@@ -13,7 +13,7 @@
         </div>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="password">修改密码</el-dropdown-item>
+            <el-dropdown-item v-if="!userStore.passwordChangeLocked" command="password">修改密码</el-dropdown-item>
             <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
           </el-dropdown-menu>
         </template>
@@ -26,6 +26,9 @@
         <span>正在加载区域抽测...</span>
       </div>
 
+      <el-empty v-else-if="loadFailed" description="暂时无法读取抽测状态，请重新检查">
+        <el-button type="primary" @click="fetchData">重新检查</el-button>
+      </el-empty>
       <el-empty v-else-if="!hasExam" description="暂无区域抽测" />
 
       <section v-else-if="ended" class="ended-panel">
@@ -50,6 +53,7 @@
               <el-tag type="info">{{ studentInfo.deptName || '-' }}</el-tag>
               <el-tag type="success">{{ studentInfo.gradeName || '' }}{{ studentInfo.classCode || '' }}班</el-tag>
               <el-tag type="warning">{{ studentInfo.studentName || '同学' }}</el-tag>
+              <el-tag>卷面满分 {{ paperScore }} 分</el-tag>
             </div>
           </div>
           <div class="timer-box" :class="{ warning: remainingSeconds <= 300 }">
@@ -69,6 +73,7 @@
             class="typing-panel"
           >
             <div class="typing-stats">
+              <div class="stat-item"><label>题目分值</label><span>{{ question.questionScore }} 分</span></div>
               <div class="stat-item time">
                 <label>剩余时间</label>
                 <span :class="{ warning: (typingStates[question.questionId]?.timeLeft || 0) < 60 }">
@@ -126,6 +131,8 @@
                   show-icon
                 />
               </div>
+              <el-alert v-else-if="typingStates[question.questionId]?.saveError"
+                :title="typingStates[question.questionId].saveError" type="warning" :closable="false" show-icon />
 
               <div class="original-text-box">
                 <div class="box-label">文章段落：</div>
@@ -151,7 +158,7 @@
                   placeholder="在此输入上方文字...（禁止复制粘贴）"
                   resize="none"
                   class="typing-input"
-                  :disabled="isReadOnly || !typingStates[question.questionId]?.started || typingStates[question.questionId]?.submitted"
+                  :disabled="isReadOnly || !typingStates[question.questionId]?.started || typingStates[question.questionId]?.submitted || typingStates[question.questionId]?.submitting || typingStates[question.questionId]?.timeLeft <= 0"
                   @input="value => handleTypingInput(question.questionId, value)"
                   @paste.prevent="handlePasteBlock"
                   @copy.prevent
@@ -176,7 +183,7 @@
             >
               <template #header>
                 <div class="card-header">
-                  <span class="badge">{{ questionTypeText(question.questionType) }}</span>
+                  <span class="badge">{{ questionTypeText(question.questionType) }} · {{ question.questionScore }} 分</span>
                 </div>
               </template>
 
@@ -212,6 +219,7 @@
             </el-card>
           </div>
           <div class="submit-theory-bar">
+            <span v-if="!theorySubmitted">选项暂存在本机，点击「提交理论测试」可保存到服务器。</span>
             <el-button
               type="success"
               size="large"
@@ -232,7 +240,7 @@
             <article v-for="(question, index) in practicalQuestions" :key="question.questionId" class="question-card">
               <div class="question-head">
                 <span class="badge">操作题</span>
-                <span>第 {{ index + 1 }} 题</span>
+                <span>第 {{ index + 1 }} 题 · {{ question.questionScore }} 分</span>
               </div>
               <p class="question-stem">{{ question.questionContent }}</p>
               <div v-if="question.filePath" class="material-row">
@@ -258,19 +266,20 @@
                 </div>
                 <el-upload
                   :show-file-list="false"
-                  :disabled="isReadOnly || practicalUploading[question.questionId]"
+                  :disabled="isReadOnly || finalSubmitting || practicalUploading[question.questionId]"
                   :action="uploadUrl"
                   :headers="uploadHeaders"
                   :data="{ examId, questionId: question.questionId }"
                   :before-upload="() => beforePracticalUpload(question.questionId)"
                   :on-success="(res) => handleUploadSuccess(question.questionId, res)"
                   :on-error="() => handleUploadError(question.questionId)"
-                  accept=".docx,.doc,.pdf,.pptx,.ppt,.xlsx,.xls"
+                  accept=".docx,.doc,.pdf,.pptx,.ppt,.xlsx,.xls,.jpg,.jpeg,.png,.html,.htm"
                 >
-                  <el-button type="success" icon="Upload" :loading="practicalUploading[question.questionId]" :disabled="isReadOnly">
+                  <el-button type="success" icon="Upload" :loading="practicalUploading[question.questionId]" :disabled="isReadOnly || finalSubmitting">
                     {{ practicalUploads[question.questionId] ? '覆盖上传' : '上传作品' }}
                   </el-button>
                 </el-upload>
+                <span v-if="practicalErrors[question.questionId]" role="alert">{{ practicalErrors[question.questionId] }}</span>
               </div>
             </article>
           </div>
@@ -282,10 +291,10 @@
             size="large"
             icon="Check"
             :loading="finalSubmitting"
-            :disabled="isReadOnly"
+            :disabled="isReadOnly || hasPendingUpload"
             @click="handleFinalSubmit"
           >
-            最终提交
+            {{ hasPendingUpload ? '作品保存中，请稍候' : '最终提交' }}
           </el-button>
         </section>
       </template>
@@ -332,6 +341,7 @@ const uploadHeaders = computed(() => ({
 }))
 
 const loading = ref(true)
+const loadFailed = ref(false)
 const hasExam = ref(false)
 const ended = ref(false)
 const endedMessage = ref('')
@@ -352,7 +362,10 @@ const practicalUploads = ref({})
 const practicalPreviewStatuses = ref({})
 const practicalPreviewPaths = ref({})
 const practicalUploading = ref({})
+const practicalErrors = ref({})
+const hasPendingUpload = computed(() => Object.values(practicalUploading.value).some(Boolean))
 const typingDraftTimers = ref({})
+const typingDraftWrites = new Map()
 const inputRefs = ref({})
 const timerIntervals = {}
 const practicalPollingTimers = {}
@@ -385,18 +398,20 @@ const pwdRules = {
 const typingQuestions = computed(() => allQuestions.value.filter(item => item.questionType === 'typing'))
 const theoryQuestions = computed(() => allQuestions.value.filter(item => ['choice', 'judgment'].includes(item.questionType)))
 const practicalQuestions = computed(() => allQuestions.value.filter(item => item.questionType === 'practical'))
+const paperScore = computed(() => allQuestions.value.reduce((total, q) => total + Number(q.questionScore || 0), 0))
 const theorySubmitted = computed(() => theoryQuestions.value.length > 0 && theoryQuestions.value.every(item => submittedAnswers.value[item.questionId]))
 const isReadOnly = computed(() => ended.value || remainingSeconds.value <= 0)
 
 async function fetchData() {
   loading.value = true
+  loadFailed.value = false
   try {
     clearTypingIntervals()
-    const response = await getCurrentCountyExam().catch(() => ({ data: { hasExam: false } }))
-    const data = response.data || {}
+    const { data } = await getCurrentCountyExam()
+    if (typeof data?.hasExam !== 'boolean') throw new Error('取卷结果缺少抽测状态')
     hasExam.value = !!data.hasExam
     ended.value = !!data.ended
-    endedMessage.value = data.message || '区域抽测已结束'
+    endedMessage.value = data.autoSubmitted ? '系统已自动交卷，以截止前服务器成功保存的答案和作品为准。' : (data.message || '区域抽测已结束')
     examId.value = data.examId || null
     examName.value = data.examName || ''
     examStartTime.value = data.startTime || ''
@@ -418,19 +433,32 @@ async function fetchData() {
     initTypingStates()
     initPracticalStates()
     startExamTimer()
+  } catch {
+    loadFailed.value = true
+    clearExamTimer()
+    clearTypingDraftTimers()
+    clearAllPracticalPolling()
   } finally {
     loading.value = false
   }
 }
 
 function initAnswers() {
-  answers.value = {}
+  const initialAnswers = {}
   allQuestions.value.forEach(question => {
     const submitted = submittedAnswers.value[question.questionId]
     if (submitted?.answer) {
-      answers.value[question.questionId] = normalizeQuestionAnswer(question.questionType, submitted.answer)
+      initialAnswers[question.questionId] = normalizeQuestionAnswer(question.questionType, submitted.answer)
     }
   })
+  // 服务器已保存的理论答案优先，避免旧本地草稿覆盖已提交内容。
+  theoryQuestions.value.forEach(question => {
+    if (!Object.prototype.hasOwnProperty.call(initialAnswers, question.questionId)) {
+      const local = localStorage.getItem(theoryDraftKey(question.questionId))
+      if (local) initialAnswers[question.questionId] = local
+    }
+  })
+  answers.value = initialAnswers
 }
 
 function initTypingStates() {
@@ -439,15 +467,15 @@ function initTypingStates() {
     const submitted = submittedAnswers.value[question.questionId]
     const typingSubmitted = submitted?.typingSubmitted === true
     const draft = loadTypingDraft(question.questionId)
-    const text = submitted?.answer || draft || ''
+    const text = typingSubmitted ? (submitted.answer || '') : (draft ?? submitted?.answer ?? '')
     const localStart = loadTypingStart(question.questionId)
-    const durationLimit = (question.typingDuration || 10) * 60
+    const durationLimit = (question.typingDuration > 0 ? question.typingDuration : 5) * 60
     const now = Date.now()
     const elapsedSeconds = localStart ? Math.max(0, Math.floor((now - localStart) / 1000)) : 0
     const timeLeft = typingSubmitted ? 0 : Math.max(0, durationLimit - elapsedSeconds)
     answers.value[question.questionId] = text
     typingStates.value[question.questionId] = {
-      started: !!submitted || !!draft,
+      started: !!submitted || !!draft || !!localStart,
       finished: typingSubmitted,
       submitted: typingSubmitted,
       submitting: false,
@@ -457,8 +485,9 @@ function initTypingStates() {
       completedCount: text.length
     }
     updateTypingStats(question.questionId, text)
-    if (!typingSubmitted && (text || localStart) && timeLeft > 0) {
-      startTypingTimer(question.questionId)
+    if (!typingSubmitted && (text || localStart)) {
+      if (timeLeft > 0) startTypingTimer(question.questionId)
+      else autoSubmitTyping(question.questionId)
     }
   })
 }
@@ -469,6 +498,7 @@ function initPracticalStates() {
   practicalPreviewStatuses.value = {}
   practicalPreviewPaths.value = {}
   practicalUploading.value = {}
+  practicalErrors.value = {}
   practicalQuestions.value.forEach(question => {
     const submitted = submittedAnswers.value[question.questionId]
     if (submitted?.answer) {
@@ -573,9 +603,12 @@ function startTypingTimer(questionId) {
       return
     }
     if (state.timeLeft > 0) {
-      state.timeLeft--
+      state.timeLeft = state.startTime
+        ? Math.max(0, state.durationLimit - Math.floor((Date.now() - state.startTime) / 1000))
+        : state.timeLeft - 1
       updateTypingStats(questionId, answers.value[questionId] || '')
-    } else {
+    }
+    if (state.timeLeft <= 0) {
       autoSubmitTyping(questionId)
     }
   }, 1000)
@@ -599,20 +632,32 @@ function scheduleTypingDraft(questionId) {
     clearTimeout(typingDraftTimers.value[questionId])
   }
   typingDraftTimers.value[questionId] = setTimeout(() => {
-    saveTypingBackendDraft(questionId)
+    // 同题顺序写入，慢请求不能把服务器草稿覆盖成旧内容。
+    const previous = typingDraftWrites.get(questionId) || Promise.resolve()
+    const write = previous.then(() => saveTypingBackendDraft(questionId))
+    typingDraftWrites.set(questionId, write)
+    write.finally(() => {
+      if (typingDraftWrites.get(questionId) === write) typingDraftWrites.delete(questionId)
+    })
   }, 800)
 }
 
 async function saveTypingBackendDraft(questionId) {
   const state = typingStates.value[questionId]
-  if (!examId.value || isReadOnly.value || !state?.started || state.submitted) return
+  if (!examId.value || isReadOnly.value || !state?.started || state.submitted || state.submitting || finalSubmitting.value) return
+  const text = answers.value[questionId] || ''
   try {
-    await saveCountyExamDraft({
+    const { data } = await saveCountyExamDraft({
       examId: examId.value,
-      answers: { [questionId]: answers.value[questionId] || '' }
+      answers: { [questionId]: text }
     })
-  } catch (error) {
-    // 草稿同步失败时保留本地缓存，下一次输入或超时兜底会再次提交。
+    if (data?.ended) return fetchData()
+    if (answers.value[questionId] === text && !state.submitting) {
+      state.saveError = ''
+      localStorage.removeItem(typingDraftKey(questionId))
+    }
+  } catch {
+    if (!state.submitted && !state.submitting) state.saveError = '打字草稿未同步，已保留在本机。可继续输入或点击「提交打字」重试。'
   }
 }
 
@@ -640,21 +685,27 @@ async function submitTypingByQuestionId(questionId) {
       clearInterval(timerIntervals[questionId])
       delete timerIntervals[questionId]
     }
+    await typingDraftWrites.get(questionId)
+    if (isReadOnly.value || typingStates.value[questionId] !== state) return
     const text = answers.value[questionId] || ''
     const fallbackStart = examStartTime.value ? new Date(examStartTime.value).getTime() : Date.now()
-    const answerTime = Math.max(1, Math.round((Date.now() - (state.startTime || fallbackStart || Date.now())) / 1000))
+    const answerTime = Math.min(state.durationLimit, Math.max(1, Math.round((Date.now() - (state.startTime || fallbackStart || Date.now())) / 1000)))
     state.timeLeft = Math.max(0, state.durationLimit - answerTime)
-    await saveCountyExamDraft({
+    const { data } = await saveCountyExamDraft({
       examId: examId.value,
       answers: { [questionId]: text },
       answerTimes: { [questionId]: answerTime },
       typingStats: { [questionId]: buildTypingStats(questionId, text, answerTime) }
     })
+    if (data?.ended) return await fetchData()
     state.submitted = true
     state.finished = true
     removeTypingDraft(questionId)
     removeTypingStart(questionId)
     ElMessage.success('打字已提交')
+  } catch {
+    state.saveError = '打字提交未获确认，已保留本机草稿。请点击「提交打字」重试。'
+    if (state.timeLeft > 0 && !isReadOnly.value) startTypingTimer(questionId)
   } finally {
     state.submitting = false
   }
@@ -696,17 +747,19 @@ async function submitTheory() {
     ElMessage.warning('请至少完成一道题目')
     return
   }
-  await saveCountyExamDraft({ examId: examId.value, answers: payload })
+  const { data } = await saveCountyExamDraft({ examId: examId.value, answers: payload })
+  if (data?.ended) return fetchData()
   theoryQuestions.value.forEach(question => {
     if (payload[question.questionId]) {
       submittedAnswers.value[question.questionId] = { answer: payload[question.questionId] }
+      localStorage.removeItem(theoryDraftKey(question.questionId))
     }
   })
   ElMessage.success('理论测试已提交')
 }
 
 async function handleFinalSubmit() {
-  if (!examId.value || finalSubmitting.value || isReadOnly.value) return
+  if (!examId.value || finalSubmitting.value || isReadOnly.value || hasPendingUpload.value) return
   try {
     await ElMessageBox.confirm('最终提交后不能再修改答案，是否继续？', '确认提交', {
       confirmButtonText: '提交',
@@ -717,6 +770,7 @@ async function handleFinalSubmit() {
     return
   }
 
+  if (finalSubmitting.value || isReadOnly.value || hasPendingUpload.value) return
   const payload = {}
   const answerTimes = {}
   const typingStats = {}
@@ -729,7 +783,7 @@ async function handleFinalSubmit() {
     if (!state?.started || state.submitted) return
     const text = answers.value[question.questionId] || ''
     const fallbackStart = examStartTime.value ? new Date(examStartTime.value).getTime() : Date.now()
-    const answerTime = Math.max(1, Math.round((Date.now() - (state.startTime || fallbackStart)) / 1000))
+    const answerTime = Math.min(state.durationLimit, Math.max(1, Math.round((Date.now() - (state.startTime || fallbackStart)) / 1000)))
     payload[question.questionId] = text
     answerTimes[question.questionId] = answerTime
     typingStats[question.questionId] = buildTypingStats(question.questionId, text, answerTime)
@@ -737,7 +791,7 @@ async function handleFinalSubmit() {
 
   finalSubmitting.value = true
   try {
-    await submitCountyExam({
+    const { data } = await submitCountyExam({
       examId: examId.value,
       answers: payload,
       answerTimes,
@@ -750,7 +804,8 @@ async function handleFinalSubmit() {
       removeTypingDraft(question.questionId)
       removeTypingStart(question.questionId)
     })
-    ElMessage.success('区域抽测已提交')
+    theoryQuestions.value.forEach(question => localStorage.removeItem(theoryDraftKey(question.questionId)))
+    if (!data?.autoSubmitted) ElMessage.success('区域抽测已提交')
     await fetchData()
   } finally {
     finalSubmitting.value = false
@@ -760,28 +815,45 @@ async function handleFinalSubmit() {
 function setTheoryAnswer(question, value) {
   if (isReadOnly.value || theorySubmitted.value) return
   answers.value[question.questionId] = normalizeQuestionAnswer(question.questionType, value)
+  localStorage.setItem(theoryDraftKey(question.questionId), answers.value[question.questionId])
+}
+
+function theoryDraftKey(questionId) {
+  return `county-exam-theory-${studentInfo.value.studentId}-${examId.value}-${questionId}`
 }
 
 function beforePracticalUpload(questionId) {
+  if (isReadOnly.value || finalSubmitting.value || practicalUploading.value[questionId]) return false
   practicalUploading.value[questionId] = true
+  practicalErrors.value[questionId] = ''
   return true
 }
 
 async function handleUploadSuccess(questionId, response) {
   try {
     if (response.code !== 200) {
+      practicalErrors.value[questionId] = '本次作品未保存，请重新上传。'
       ElMessage.error(response.msg || '上传失败')
       return
     }
-    practicalUploads.value[questionId] = response.fileName
-    practicalPreviewStatuses.value[questionId] = 'pending'
-    practicalPreviewPaths.value[questionId] = ''
-    await saveCountyExamDraft({
+    const { data } = await saveCountyExamDraft({
       examId: examId.value,
       answers: { [questionId]: response.fileName }
     })
+    if (data?.ended) return await fetchData()
+    practicalUploads.value[questionId] = response.fileName
+    if (/\.html?$/i.test(response.fileName)) {
+      practicalPreviewStatuses.value[questionId] = ''
+      practicalPreviewPaths.value[questionId] = ''
+      ElMessage.success('网页作品已保存')
+      return
+    }
+    practicalPreviewStatuses.value[questionId] = 'pending'
+    practicalPreviewPaths.value[questionId] = ''
     ElMessage.success('上传成功，正在转换中')
     schedulePracticalPreviewPolling(questionId)
+  } catch {
+    practicalErrors.value[questionId] = '本次作品保存未获确认，请重新上传或刷新核对。'
   } finally {
     practicalUploading.value[questionId] = false
   }
@@ -789,6 +861,7 @@ async function handleUploadSuccess(questionId, response) {
 
 function handleUploadError(questionId) {
   practicalUploading.value[questionId] = false
+  practicalErrors.value[questionId] = '本次作品上传失败，请重试。'
   ElMessage.error('上传失败，请重试')
 }
 
@@ -898,7 +971,7 @@ function getFileName(filePath) {
 
 function downloadMaterial(filePath) {
   if (!filePath) return
-  Download.resource(filePath, `区域抽测_题目素材_${getFileName(filePath)}`)
+  Download.resource(filePath)
 }
 
 function formatTime(seconds) {
@@ -909,11 +982,11 @@ function formatTime(seconds) {
 }
 
 function typingDraftKey(questionId) {
-  return `county-exam-typing-${userStore.id || '0'}-${examId.value}-${questionId}`
+  return `county-exam-typing-${userStore.id || ('student-' + studentInfo.value.studentId)}-${examId.value}-${questionId}`
 }
 
 function typingStartKey(questionId) {
-  return `county-exam-typing-start-${userStore.id || '0'}-${examId.value}-${questionId}`
+  return `county-exam-typing-start-${userStore.id || ('student-' + studentInfo.value.studentId)}-${examId.value}-${questionId}`
 }
 
 function saveTypingDraft(questionId, value) {
@@ -921,18 +994,7 @@ function saveTypingDraft(questionId, value) {
 }
 
 function loadTypingDraft(questionId) {
-  const key = typingDraftKey(questionId)
-  const current = localStorage.getItem(key)
-  if (current !== null && current !== undefined) return current
-  // 兼容旧 key（未区分 userId），读取一次后迁移，避免串号
-  const legacyKey = `county-exam-typing-${examId.value}-${questionId}`
-  const legacy = localStorage.getItem(legacyKey)
-  if (legacy) {
-    localStorage.setItem(key, legacy)
-    localStorage.removeItem(legacyKey)
-    return legacy
-  }
-  return ''
+  return localStorage.getItem(typingDraftKey(questionId))
 }
 
 function removeTypingDraft(questionId) {
@@ -946,18 +1008,7 @@ function saveTypingStart(questionId, value) {
 }
 
 function loadTypingStart(questionId) {
-  const key = typingStartKey(questionId)
-  const current = localStorage.getItem(key)
-  if (current !== null && current !== undefined && current !== '') return Number(current) || 0
-  // 兼容旧 key（未区分 userId）
-  const legacyKey = `county-exam-typing-start-${examId.value}-${questionId}`
-  const legacy = localStorage.getItem(legacyKey)
-  if (legacy) {
-    localStorage.setItem(key, legacy)
-    localStorage.removeItem(legacyKey)
-    return Number(legacy) || 0
-  }
-  return 0
+  return Number(localStorage.getItem(typingStartKey(questionId))) || 0
 }
 
 function removeTypingStart(questionId) {
@@ -992,6 +1043,10 @@ function handleCommand(command) {
     return
   }
   if (command === 'password') {
+    if (userStore.passwordChangeLocked) {
+      ElMessage.warning('当前班级已关闭学生自助修改密码，请联系任课教师重置')
+      return
+    }
     pwdDialogVisible.value = true
   }
 }
@@ -1311,6 +1366,7 @@ onUnmounted(() => {
 }
 
 .question-stem {
+  white-space: pre-wrap;
   font-size: 15px;
   color: #303133;
   margin: 12px 0 20px 0;

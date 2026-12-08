@@ -19,6 +19,7 @@ backups/
 
 # 2026-09-03 增补：本地临时产物与运行残留，禁止入库
 /tmp/
+/.local/
 /logs/
 /BOOT-INF/
 /NUL

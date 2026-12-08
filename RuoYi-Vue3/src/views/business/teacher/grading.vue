@@ -1470,7 +1470,7 @@ async function batchAdoptSystemScores() {
         await ElMessageBox.confirm(
             '将当前班级所有已提交 Python 学生的成绩更新为系统判题最高分；已经人工修改的分数也会被覆盖。是否继续？',
             '批量采用系统分',
-            { type: 'warning', confirmButtonText: '确认采用', cancelButtonText: '取消' }
+            { type: 'warning', confirmButtonText: '确认采用', cancelButtonText: '取消', appendTo: dialogAppendTo() }
         );
     } catch (_) {
         return;
@@ -1507,7 +1507,7 @@ async function batchAdoptSystemScores() {
             await ElMessageBox.alert(
                 `<div>已采用系统分 <b>${adopted}</b> 人，以下 <b>${skipped}</b> 人未采用，请单独核对手动批改：</div><div style="margin-top:8px;max-height:260px;overflow:auto;line-height:1.8">${lines.join('<br/>')}</div>`,
                 '批量采用系统分',
-                { dangerouslyUseHTMLString: true, confirmButtonText: '知道了' }
+                { dangerouslyUseHTMLString: true, confirmButtonText: '知道了', appendTo: dialogAppendTo() }
             ).catch(() => {});
         } else {
             ElMessage.success(`已采用系统分 ${adopted} 人${skipped ? `，跳过 ${skipped} 人` : ''}`);
@@ -1658,7 +1658,7 @@ async function submitAiConfig() {
 }
 
 async function removeAiConfig() {
-    await ElMessageBox.confirm('将删除全部厂商 Key，相关未完成任务也无法继续，确定删除吗？', '删除全部 AI 配置', { type: 'warning' });
+    await ElMessageBox.confirm('将删除全部厂商 Key，相关未完成任务也无法继续，确定删除吗？', '删除全部 AI 配置', { type: 'warning', appendTo: dialogAppendTo() });
     await deleteAiConfig();
     ElMessage.success('AI 配置已删除');
     aiConfigVisible.value = false;
@@ -1795,6 +1795,7 @@ async function applyAiSuggestionsInBatch() {
                 confirmButtonText: `仅补未评分（${batchApplicableCount.value}）`,
                 cancelButtonText: `覆盖已有评分（${batchOverwriteExistingCount.value}）`,
                 distinguishCancelAndClose: true,
+                appendTo: dialogAppendTo(),
                 closeOnClickModal: false
             }
         );
@@ -1812,7 +1813,8 @@ async function applyAiSuggestionsInBatch() {
                     type: 'error',
                     confirmButtonText: `确认覆盖 ${batchOverwriteExistingCount.value} 份`,
                     cancelButtonText: '返回',
-                    closeOnClickModal: false
+                    closeOnClickModal: false,
+                    appendTo: dialogAppendTo()
                 }
             );
             applyMode = 'OVERWRITE_ALL';
@@ -1940,7 +1942,7 @@ function downloadCurrentAttachment() {
 
 async function removeSelectedAiProvider() {
     const providerCode = aiConfigForm.value.providerCode;
-    await ElMessageBox.confirm(`删除 ${providerCode} 的 Key 后，使用该厂商的未完成任务将失败，确定删除吗？`, '删除厂商 Key', { type: 'warning' });
+    await ElMessageBox.confirm(`删除 ${providerCode} 的 Key 后，使用该厂商的未完成任务将失败，确定删除吗？`, '删除厂商 Key', { type: 'warning', appendTo: dialogAppendTo() });
     await deleteAiProviderKey(providerCode);
     ElMessage.success('所选厂商 Key 已删除');
     await loadAiConfigStatus();
@@ -2272,7 +2274,7 @@ async function returnCurrentTask() {
     try {
         await ElMessageBox.confirm(
             `确定将 ${target.studentName} 的当前作品退回重交吗？原作品和成绩会保留用于审计。`,
-            '退回重交', { type: 'warning' }
+            '退回重交', { type: 'warning', appendTo: dialogAppendTo() }
         );
         await returnClassroomTask({
             lessonId,
@@ -2288,11 +2290,11 @@ async function returnCurrentTask() {
             const row = submissions.value.find(item => item.answerId === target.answerId);
             if (row) row.taskState = 'RETURNED';
         }
-        ElMessage.success('已退回，等待学生重新提交');
+        ElMessage.success({ message: '已退回，等待学生重新提交', appendTo: dialogAppendTo() });
     } catch (error) {
         // Element Plus 取消确认使用 cancel/close，接口失败必须明确反馈给教师。
         if (error !== 'cancel' && error !== 'close') {
-            ElMessage.error(error?.msg || error?.message || '退回失败，请刷新后重试');
+            ElMessage.error({ message: error?.msg || error?.message || '退回失败，请刷新后重试', appendTo: dialogAppendTo() });
         }
     } finally {
         submitting.value = false;
@@ -2342,7 +2344,8 @@ async function handleRetryFailedPreviews() {
             {
                 type: 'warning',
                 confirmButtonText: '开始重转',
-                cancelButtonText: '取消'
+                cancelButtonText: '取消',
+                appendTo: dialogAppendTo()
             }
         );
     } catch {
@@ -2419,7 +2422,7 @@ async function nextSubmittedStudent() {
                 await ElMessageBox.confirm(
                     '当前操作题已全部批改完成，课程还有其他操作题。是否切换到下一道操作题继续批改？',
                     '切换操作题',
-                    { confirmButtonText: '切换下一题', cancelButtonText: '留在本题', type: 'info' }
+                    { confirmButtonText: '切换下一题', cancelButtonText: '留在本题', type: 'info', appendTo: dialogAppendTo() }
                 );
                 selectedQuestionId.value = nextQuestion.questionId;
                 onQuestionChange(nextQuestion.questionId);
@@ -2450,6 +2453,12 @@ function nextStudent() {
     } else {
         ElMessage.info('已经是最后一位了');
     }
+}
+
+// 原生全屏时只有全屏元素内部会被渲染，Element Plus 弹窗默认挂 body 会导致确认按钮看不见。
+// 全屏时把弹窗挂到全屏元素内部；非全屏返回 undefined，保持默认挂 body 的原行为。
+function dialogAppendTo() {
+    return document.fullscreenElement || undefined;
 }
 
 // 全屏处理

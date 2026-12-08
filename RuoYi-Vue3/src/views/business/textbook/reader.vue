@@ -6,6 +6,12 @@
         <span>{{ isStudentView ? '返回' : '书架' }}</span>
       </el-button>
       <div class="book-title" :title="book?.title">{{ book?.title || '电子教材' }}</div>
+      <div v-if="!isStudentView && companionCatalog?.preview && companionSections?.length" class="reader-companion-actions">
+        <el-button type="primary" size="small" :loading="companionOpening" @click="openCompanionFromReader">
+          {{ companionSections.includes(selectedKey) ? '打开本课智能学伴' : '打开本册智能学伴' }}
+        </el-button>
+        <el-button v-if="companionCatalog.dashboard" size="small" link type="primary" :disabled="companionOpening" @click="openCompanion('dashboard')">学伴看板</el-button>
+      </div>
 
       <div class="bar-right">
         <el-button v-if="!isStudentView && caseCounts[selectedKey]" size="small" type="primary" plain @click="casePanelVisible = !casePanelVisible">本课教学资源 {{ caseCounts[selectedKey] }}</el-button>
@@ -242,7 +248,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { saveAs } from 'file-saver'
-import { ArrowLeft, Download, Printer, Collection, Document } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowLeft, Download, Printer, Collection, Document } from '@element-plus/icons-vue'
+import { useCompanionCatalog } from '@/composables/useCompanionCatalog'
+import { useCompanionEntry } from '@/composables/useCompanionEntry'
 import { getCaseSummary } from '@/api/business/textbookCase'
 import { getBookResources } from '@/api/business/textbookResource'
 import CompilationPreview from './components/CompilationPreview.vue'
@@ -280,6 +288,18 @@ const scrollEl = ref(null)
 // 窄屏默认收起目录，避免目录挤占正文；桌面端保持展开
 const tocVisible = ref(typeof window === 'undefined' || window.innerWidth >= 900)
 const selectedKey = ref('')
+const companionCatalog = useCompanionCatalog(() => !isStudentView.value)
+const companionSections = computed(() => companionCatalog.value?.books?.[bookId.value])
+const { opening: companionOpening, open: openCompanion, cancel: cancelCompanion } = useCompanionEntry()
+watch([bookId, selectedKey, companionCatalog, isStudentView], cancelCompanion)
+
+function openCompanionFromReader() {
+  const hasLessonSection = companionSections.value?.includes(selectedKey.value)
+  openCompanion('preview', {
+    bookId: bookId.value,
+    sectionKey: hasLessonSection ? selectedKey.value : undefined
+  })
+}
 const caseCounts = ref({})
 const caseSummaryError = ref(false)
 const casePanelVisible = ref(false)

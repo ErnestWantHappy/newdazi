@@ -3,6 +3,7 @@
     <div class="shelf-head">
       <div>
         <h2 class="shelf-title">电子教材与教学资源</h2>
+        <el-button v-if="companionCatalog?.dashboard" link type="primary" :disabled="companionOpening" @click="openCompanion('dashboard')">学伴看板</el-button>
       </div>
       <el-input
         v-model="keyword"
@@ -15,9 +16,25 @@
 
     <div v-loading="loading" class="shelf-body">
       <template v-for="group in visibleGroups" :key="group.key">
-        <div v-if="group.books.length || group.pending.length" class="stage-block">
+        <div v-if="group.books.length || group.pending.length || (group.key === 'primary' && showPrimaryCompanionCard)" class="stage-block">
           <div class="stage-title">{{ group.title }}</div>
           <div class="book-grid">
+            <div
+              v-if="group.key === 'primary' && showPrimaryCompanionCard"
+              class="book-card companion-shelf-card"
+              @click="openCompanion('preview')"
+            >
+              <div class="book-cover companion-cover">
+                <div class="companion-cover-badge">三至六年级 · 全 8 册</div>
+                <el-icon class="companion-cover-icon"><Compass /></el-icon>
+                <div class="companion-cover-title">小学信息<br />智能学伴</div>
+              </div>
+              <div class="book-name" title="小学信息智能学伴">小学信息智能学伴 <el-tag size="small" type="success">总导航</el-tag></div>
+              <div class="book-meta">全 8 册互动学习与资源</div>
+              <div class="book-actions">
+                <span class="book-open">进入总导航</span>
+              </div>
+            </div>
             <div
               v-for="book in group.books"
               :key="book.bookId"
@@ -48,6 +65,14 @@
                 >
                   下载整册
                 </el-button>
+                <el-button
+                  v-if="companionCatalog?.preview && companionCatalog.books[book.bookId]?.length"
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="companionOpening"
+                  @click.stop="openCompanion('preview', { bookId: book.bookId })"
+                >学伴</el-button>
               </div>
               <div v-if="bookCompilations.has(Number(book.bookId))" class="book-compilation">
                 <div class="compilation-heading">
@@ -120,11 +145,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useCompanionCatalog } from '@/composables/useCompanionCatalog'
+import { useCompanionEntry } from '@/composables/useCompanionEntry'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { saveAs } from 'file-saver'
-import { Document, Search } from '@element-plus/icons-vue'
+import { Compass, Document, Search } from '@element-plus/icons-vue'
 import { listTextbookBooks, downloadTextbookBookPdf, TEXTBOOK_PENDING_VOLUMES } from '@/api/business/textbook'
 import { listBookResources, bookResourceDownloadUrl, getGuides, getStandards, standardDownloadUrl } from '@/api/business/textbookResource'
 import LazyPageImage from './components/LazyPageImage.vue'
@@ -133,6 +160,10 @@ import CasePreview from './components/CasePreview.vue'
 import { getCaseSummary } from '@/api/business/textbookCase'
 
 const router = useRouter()
+const companionCatalog = useCompanionCatalog()
+const { opening: companionOpening, open: openCompanion, cancel: cancelCompanion } = useCompanionEntry()
+watch(companionCatalog, cancelCompanion)
+
 const loading = ref(false)
 const books = ref([])
 const caseBookIds = ref(new Set())
@@ -256,6 +287,13 @@ function matches(book) {
   return `${book.title}${book.shortTitle}第${book.grade}册`.includes(key)
 }
 
+const showPrimaryCompanionCard = computed(() => {
+  if (!companionCatalog.value?.preview) return false
+  const key = keyword.value.trim()
+  if (!key) return true
+  return '小学信息智能学伴总导航三至六年级互动学伴'.includes(key)
+})
+
 const visibleGroups = computed(() => {
   const build = (key, title, grades) => {
     const list = books.value
@@ -270,7 +308,7 @@ const visibleGroups = computed(() => {
     build('primary', '小学', primaryGrades),
     build('junior', '初中', juniorGrades),
     build('senior', '高中', seniorGrades)
-  ].filter(group => group.books.length || group.pending.length)
+  ].filter(group => group.books.length || group.pending.length || (group.key === 'primary' && showPrimaryCompanionCard.value))
 })
 
 function openBook(book) {
@@ -397,6 +435,45 @@ onMounted(load)
   justify-content: center;
   font-size: 34px;
   color: #c0c4cc;
+}
+
+.companion-shelf-card {
+  border-color: #bfe3ff;
+  background: linear-gradient(180deg, #f8fcff 0%, #ffffff 100%);
+}
+
+.companion-shelf-card:hover {
+  border-color: #409eff;
+}
+
+.companion-cover {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: center;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1677ff 0%, #0ea5e9 55%, #14b8a6 100%);
+}
+
+.companion-cover-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.companion-cover-icon {
+  font-size: 40px;
+}
+
+.companion-cover-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.5px;
 }
 
 .book-name {

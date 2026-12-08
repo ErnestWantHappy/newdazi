@@ -1,6 +1,7 @@
 package com.ruoyi.business.mapper;
 
 import com.ruoyi.business.domain.CountyExamAnswer;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import org.apache.ibatis.annotations.Param;
@@ -40,7 +41,7 @@ public interface CountyExamAnswerMapper {
     int updateStudentAnswer(CountyExamAnswer countyExamAnswer);
 
     int updateGrade(@Param("answerId") Long answerId,
-                    @Param("score") Integer score,
+                    @Param("score") BigDecimal score,
                     @Param("graderId") Long graderId);
 
     /**

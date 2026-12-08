@@ -7,6 +7,7 @@ import com.ruoyi.business.domain.dto.CountyExamGradeRequest;
 import com.ruoyi.business.domain.dto.CountyExamGraderAllocateRequest;
 import com.ruoyi.business.domain.dto.CountyExamSubmitRequest;
 import com.ruoyi.business.service.ICountyExamService;
+import com.ruoyi.business.service.PracticalFilePolicyService;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.config.RuoYiConfig;
 import com.ruoyi.common.core.controller.BaseController;
@@ -25,6 +26,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.servlet.http.HttpServletResponse;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -43,6 +45,9 @@ public class CountyExamController extends BaseController {
 
     @Autowired
     private RedisCache redisCache;
+
+    @Autowired
+    private PracticalFilePolicyService practicalFilePolicyService;
 
     /**
      * 查询区域抽测列表
@@ -285,8 +290,12 @@ public class CountyExamController extends BaseController {
         // 区域评卷匿名化不能只停留在页面，磁盘路径也不得包含学生ID。
         String scopedUploadPath = RuoYiConfig.getUploadPath() + "/county-exam/" + examId
                 + "/" + questionId + "/" + UUID.randomUUID();
-        String fileName = FileUploadUtils.upload(
-                scopedUploadPath, file, new String[] { "doc", "docx", "ppt", "pptx", "xls", "xlsx", "pdf", "jpg", "jpeg", "png" }, true);
+        String originalName = file.getOriginalFilename();
+        if (originalName != null && originalName.toLowerCase(Locale.ROOT).matches(".*\\.html?$")) {
+            practicalFilePolicyService.inspect(file, "html,htm");
+        }
+        String fileName = FileUploadUtils.upload(scopedUploadPath, file,
+                new String[] { "doc", "docx", "ppt", "pptx", "xls", "xlsx", "pdf", "jpg", "jpeg", "png", "html", "htm" }, true);
         // 考试时长没有上限，归属键必须覆盖整场考试，避免长考试最后提交被判“作品路径无效”。
         redisCache.setCacheObject("student:county-exam-upload-owner:" + fileName, studentId, UPLOAD_OWNER_TTL_HOURS,
                 java.util.concurrent.TimeUnit.HOURS);

@@ -42,6 +42,13 @@ public class IpUtils
         {
             return "unknown";
         }
+        String directIp = getDirectIp(request);
+        // 只有请求确实来自本机反向代理时才信任转发头。
+        // 否则机房学生可直接伪造 X-Forwarded-For，让审计和风险归因指向别人。
+        if (!isTrustedProxy(request))
+        {
+            return directIp;
+        }
         String ip = request.getHeader("x-forwarded-for");
         if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip))
         {
@@ -62,10 +69,38 @@ public class IpUtils
 
         if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip))
         {
-            ip = request.getRemoteAddr();
+            ip = directIp;
         }
 
         return "0:0:0:0:0:0:0:1".equals(ip) ? "127.0.0.1" : getMultistageReverseProxyIp(ip);
+    }
+
+    /** 后端实际建立连接的地址，不受任何转发头影响。 */
+    public static String getDirectIp(HttpServletRequest request)
+    {
+        if (request == null)
+        {
+            return "unknown";
+        }
+        String remote = request.getRemoteAddr();
+        if (remote == null || remote.trim().isEmpty())
+        {
+            return "unknown";
+        }
+        remote = remote.trim();
+        return "0:0:0:0:0:0:0:1".equals(remote) || "::1".equals(remote) ? "127.0.0.1" : remote;
+    }
+
+    /**
+     * 当前请求是否来自可信反向代理。
+     *
+     * <p>130 的 Nginx 与后端同机，后端看到的是 127.0.0.1；此时才读取 Nginx 写入的
+     * X-Real-IP / X-Forwarded-For。内网直连后端端口时不能信任转发头。</p>
+     */
+    public static boolean isTrustedProxy(HttpServletRequest request)
+    {
+        String direct = getDirectIp(request);
+        return "127.0.0.1".equals(direct) || "0:0:0:0:0:0:0:1".equals(direct);
     }
 
     /**
@@ -261,7 +296,9 @@ public class IpUtils
             {
                 if (false == isUnknown(subIp))
                 {
-                    ip = subIp;
+                    // 多级代理头通常是 "unknown, 10.x.x.x, 127.0.0.1"，逗号后常带空格；
+                    // 审计和风险归因不能再把这个空格带进 IP。
+                    ip = subIp.trim();
                     break;
                 }
             }

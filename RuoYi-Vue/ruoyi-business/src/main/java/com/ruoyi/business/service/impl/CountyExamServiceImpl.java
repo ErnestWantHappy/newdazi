@@ -390,7 +390,7 @@ public class CountyExamServiceImpl implements ICountyExamService {
                     graderMapper.selectByExamId(examId));
             int assignedCount = countAssignedPracticalAnswers(examId);
             if (assignedCount <= 0) {
-                throw new ServiceException("请先配置评卷教师并生成匿名评卷任务");
+                throw new ServiceException("当前没有已分配的操作题答卷，请核对操作题作品提交数和评卷任务数");
             }
         }
         String gradingEnabled = enabled ? GRADING_ENABLED : GRADING_DISABLED;
@@ -470,7 +470,8 @@ public class CountyExamServiceImpl implements ICountyExamService {
         CountyExam exam = requireExam(examId);
         List<Map<String, Object>> rows = studentMapper.selectStudentRows(examId, null);
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            Sheet sheet = workbook.createSheet("区域抽测成绩");
+            Sheet sheet = workbook.createSheet(STATUS_PUBLISHED.equals(exam.getStatus())
+                    ? "区域抽测成绩" : "区域抽测成绩（未发布，仅供核对）");
             String[] headers = {"学校", "班级", "账号", "学生姓名", "学号", "理论分", "打字分", "操作分", "总分", "状态", "提交时间"};
             Row headerRow = sheet.createRow(0);
             for (int i = 0; i < headers.length; i++) {
@@ -659,8 +660,11 @@ public class CountyExamServiceImpl implements ICountyExamService {
         if (request == null || request.getAnswerId() == null || request.getScore() == null) {
             throw new ServiceException("评卷参数不完整");
         }
-        if (request.getScore() < 0) {
+        if (request.getScore().signum() < 0) {
             throw new ServiceException("分数不能为负数");
+        }
+        if (request.getScore().stripTrailingZeros().scale() > 1) {
+            throw new ServiceException("评分最多保留一位小数");
         }
         Long userId = SecurityUtils.getUserId();
         CountyExamAnswer answer = answerMapper.selectById(request.getAnswerId());
@@ -677,7 +681,7 @@ public class CountyExamServiceImpl implements ICountyExamService {
             throw new ServiceException("未找到可评阅的匿名答卷");
         }
         Object questionScore = detail.get("questionScore");
-        if (questionScore != null && BigDecimal.valueOf(request.getScore()).compareTo(new BigDecimal(String.valueOf(questionScore))) > 0) {
+        if (questionScore != null && request.getScore().compareTo(new BigDecimal(String.valueOf(questionScore))) > 0) {
             throw new ServiceException("得分不能超过题目满分");
         }
         List<CountyExamScoringItemVo> scoringItems = selectCountyScoringItems(
@@ -704,7 +708,8 @@ public class CountyExamServiceImpl implements ICountyExamService {
                         "from biz_student s " +
                         "inner join sys_user u on s.user_id = u.user_id " +
                         "inner join sys_dept d on u.dept_id = d.dept_id " +
-                        "where d.del_flag = '0' and d.status = '0' and (? is null or d.school_type = ?) " +
+                        "where d.del_flag = '0' and d.status = '0' and u.del_flag = '0' and u.status = '0' " +
+                        "and (? is null or d.school_type = ?) " +
                         "group by d.dept_id, d.dept_name, s.entry_year, s.class_code " +
                         "order by d.dept_name asc, s.entry_year desc, cast(s.class_code as unsigned) asc, s.class_code asc",
                 schoolType, schoolType);
@@ -1172,6 +1177,9 @@ public class CountyExamServiceImpl implements ICountyExamService {
     private CountyExamAnswer buildAnswer(CountyExam exam, BizStudent student, BizLessonQuestionDetailVo question,
                                          String studentAnswer, CountyExamSubmitRequest request, Date now, boolean finalSubmit) {
         CountyExamAnswer answer = new CountyExamAnswer();
+        // 新增和覆盖答卷共用此入口，所有题型都要满足重试次数的非空约束。
+        answer.setNormalizedRetryCount(0);
+        answer.setPreviewRetryCount(0);
         answer.setExamId(exam.getExamId());
         answer.setStudentId(student.getStudentId());
         answer.setQuestionId(question.getQuestionId());
@@ -1185,22 +1193,22 @@ public class CountyExamServiceImpl implements ICountyExamService {
             String normalized = studentAnswer == null ? null : studentAnswer.trim();
             correct = normalized != null && normalized.equalsIgnoreCase(question.getAnswer());
             score = correct ? scoreValue(question) : 0;
-            answer.setScore(score);
+            answer.setScore(BigDecimal.valueOf(score));
         } else if ("judgment".equals(questionType)) {
             String normalized = normalizeJudgmentAnswer(studentAnswer);
             correct = normalized != null && normalized.equalsIgnoreCase(question.getAnswer());
             score = correct ? scoreValue(question) : 0;
-            answer.setScore(score);
+            answer.setScore(BigDecimal.valueOf(score));
             answer.setStudentAnswer(normalized);
         } else if ("typing".equals(questionType)) {
             score = calculateTypingScore(question, studentAnswer, request);
             correct = score >= scoreValue(question) * 0.6;
-            answer.setScore(score);
+            answer.setScore(BigDecimal.valueOf(score));
             applyTypingStats(answer, question, studentAnswer);
         } else if ("practical".equals(questionType)) {
             applyPracticalPreview(answer, studentAnswer);
             answer.setFilePath(studentAnswer);
-            answer.setScore(StringUtils.isEmpty(studentAnswer) && finalSubmit ? 0 : null);
+            answer.setScore(StringUtils.isEmpty(studentAnswer) && finalSubmit ? BigDecimal.ZERO : null);
             answer.setGradingStatus(StringUtils.isEmpty(studentAnswer) ? "1" : "0");
         }
         answer.setIsCorrect(Boolean.TRUE.equals(correct) ? 1 : 0);
@@ -1248,9 +1256,7 @@ public class CountyExamServiceImpl implements ICountyExamService {
     }
 
     private void applyPracticalPreview(CountyExamAnswer answer, String studentAnswer) {
-        answer.setPreviewRetryCount(0);
         answer.setPreviewLastRetryTime(null);
-        answer.setNormalizedRetryCount(0);
         answer.setNormalizedLastRetryTime(null);
         answer.setNormalizedPagesJson(null);
         answer.setRendererVersion(null);
@@ -1262,8 +1268,16 @@ public class CountyExamServiceImpl implements ICountyExamService {
             answer.setNormalizedStatus(null);
             return;
         }
+        String lower = studentAnswer.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+            // 网页原件通过鉴权下载后评阅，避免在站点内执行学生提交的脚本。
+            answer.setNormalizedStatus(null);
+            answer.setPreviewStatus(null);
+            answer.setPreviewPath(null);
+            answer.setPreviewErrorMessage(null);
+            return;
+        }
         answer.setNormalizedStatus("pending");
-        String lower = studentAnswer.toLowerCase();
         if (lower.endsWith(".docx") || lower.endsWith(".doc")
                 || lower.endsWith(".pptx") || lower.endsWith(".ppt")
                 || lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
@@ -1306,18 +1320,18 @@ public class CountyExamServiceImpl implements ICountyExamService {
         for (CountyExamAnswer answer : answers) {
             answerMap.put(answer.getQuestionId(), answer);
         }
-        int theoryScore = 0;
-        int typingScore = 0;
-        int practicalScore = 0;
+        BigDecimal theoryScore = BigDecimal.ZERO;
+        BigDecimal typingScore = BigDecimal.ZERO;
+        BigDecimal practicalScore = BigDecimal.ZERO;
         for (BizLessonQuestionDetailVo question : questions) {
             CountyExamAnswer answer = answerMap.get(question.getQuestionId());
-            int score = answer != null && answer.getScore() != null ? answer.getScore() : 0;
+            BigDecimal score = answer != null && answer.getScore() != null ? answer.getScore() : BigDecimal.ZERO;
             if ("choice".equals(question.getQuestionType()) || "judgment".equals(question.getQuestionType())) {
-                theoryScore += score;
+                theoryScore = theoryScore.add(score);
             } else if ("typing".equals(question.getQuestionType())) {
-                typingScore += score;
+                typingScore = typingScore.add(score);
             } else if ("practical".equals(question.getQuestionType())) {
-                practicalScore += score;
+                practicalScore = practicalScore.add(score);
             }
         }
         CountyExamStudent student = studentMapper.selectByExamAndStudent(examId, studentId);
@@ -1326,9 +1340,9 @@ public class CountyExamServiceImpl implements ICountyExamService {
         }
         studentMapper.updateScores(
                 student.getId(),
-                new BigDecimal(theoryScore + typingScore + practicalScore),
-                new BigDecimal(theoryScore),
-                new BigDecimal(practicalScore));
+                theoryScore.add(typingScore).add(practicalScore),
+                theoryScore,
+                practicalScore);
     }
 
     private void ensureParticipant(CountyExam exam, BizStudent student, Long deptId) {
@@ -1601,7 +1615,7 @@ public class CountyExamServiceImpl implements ICountyExamService {
             maxScores.put(item.getItemId(), item.getMaxScore());
         }
         Set<Long> submittedItemIds = new HashSet<Long>();
-        int detailTotal = 0;
+        BigDecimal detailTotal = BigDecimal.ZERO;
         for (CountyExamGradeRequest.ScoringDetailRequest detail : request.getScoringDetails()) {
             if (detail == null || detail.getItemId() == null || detail.getScore() == null) {
                 throw new ServiceException("评分项参数不完整");
@@ -1610,12 +1624,13 @@ public class CountyExamServiceImpl implements ICountyExamService {
             if (maxScore == null || !submittedItemIds.add(detail.getItemId())) {
                 throw new ServiceException("评分项不属于当前抽测题目或存在重复");
             }
-            if (detail.getScore() < 0 || detail.getScore() > maxScore) {
+            if (detail.getScore().signum() < 0 || detail.getScore().stripTrailingZeros().scale() > 1
+                    || detail.getScore().compareTo(BigDecimal.valueOf(maxScore)) > 0) {
                 throw new ServiceException("分项得分超出允许范围");
             }
-            detailTotal += detail.getScore();
+            detailTotal = detailTotal.add(detail.getScore());
         }
-        if (detailTotal != request.getScore()) {
+        if (detailTotal.compareTo(request.getScore()) != 0) {
             throw new ServiceException("分项得分合计必须与总分一致");
         }
     }

@@ -88,10 +88,26 @@ public class BizStudentAnswer extends BaseEntity
     private Long theoryRevision;
     private Long typingRevision;
     private Boolean typingSubmission;
+    /** 打字历史记录用；非数据库字段，不参与答案表写入。 */
+    private String typingContentHash;
+    private Integer typingHistoryAttemptCount;
+    private Integer typingHistoryBestSpeed;
+    private Integer typingCompletedCount;
+    private Integer typingCorrectCount;
     public Long getTypingRevision() { return typingRevision; }
     public void setTypingRevision(Long value) { typingRevision = value; }
     public Boolean getTypingSubmission() { return typingSubmission; }
     public void setTypingSubmission(Boolean value) { typingSubmission = value; }
+    public String getTypingContentHash() { return typingContentHash; }
+    public void setTypingContentHash(String value) { typingContentHash = value; }
+    public Integer getTypingHistoryAttemptCount() { return typingHistoryAttemptCount; }
+    public void setTypingHistoryAttemptCount(Integer value) { typingHistoryAttemptCount = value; }
+    public Integer getTypingHistoryBestSpeed() { return typingHistoryBestSpeed; }
+    public void setTypingHistoryBestSpeed(Integer value) { typingHistoryBestSpeed = value; }
+    public Integer getTypingCompletedCount() { return typingCompletedCount; }
+    public void setTypingCompletedCount(Integer value) { typingCompletedCount = value; }
+    public Integer getTypingCorrectCount() { return typingCorrectCount; }
+    public void setTypingCorrectCount(Integer value) { typingCorrectCount = value; }
     public Long getTheoryRevision() { return theoryRevision; }
     public void setTheoryRevision(Long value) { theoryRevision = value; }
 

@@ -54,6 +54,9 @@ public class BizLessonAssignment extends BaseEntity
     /** 操作题开放开关 1=开放（推进课程默认开放） */
     private Integer practicalOpen;
 
+    /** 课堂打字实时榜开关 1=开启 0=关闭（普通课默认开启，教师可按班关闭） */
+    private Integer typingRankEnabled;
+
     public void setAssignmentId(Long assignmentId) 
     {
         this.assignmentId = assignmentId;
@@ -154,6 +157,16 @@ public class BizLessonAssignment extends BaseEntity
         this.practicalOpen = practicalOpen;
     }
 
+    public Integer getTypingRankEnabled()
+    {
+        return typingRankEnabled;
+    }
+
+    public void setTypingRankEnabled(Integer typingRankEnabled)
+    {
+        this.typingRankEnabled = typingRankEnabled;
+    }
+
     @Override
     public String toString() {
         return new ToStringBuilder(this,ToStringStyle.MULTI_LINE_STYLE)
@@ -164,6 +177,7 @@ public class BizLessonAssignment extends BaseEntity
             .append("assignerId", getAssignerId())
             .append("assignTime", getAssignTime())
             .append("autoAdvanceReadyTime", getAutoAdvanceReadyTime())
+            .append("typingRankEnabled", getTypingRankEnabled())
             .toString();
     }
 }

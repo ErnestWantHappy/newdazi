@@ -41,6 +41,20 @@ public class SeatHelperService {
         if (!enabled) return false;
         return schoolEnabled(mapper.school(dept));
     }
+
+    /**
+     * 返回学生当前登录会话绑定的机位快照，供改密审计记录真实机房来源。
+     * 未安装机位助手或当前会话未绑定机位时返回 null，不伪造内网 IP。
+     */
+    public Map<String,Object> seatSnapshot(BizStudent student) throws Exception {
+        if (!enabled || student == null || student.getDeptId() == null || !isEnabled(student.getDeptId())) return null;
+        SeatHelperDevice device=liveStudentDevice(student);
+        if (device == null) return null;
+        Map<String,Object> live=read("live:"+device.deviceId);
+        if (live == null) return null;
+        return map("deviceId",device.deviceId,"roomName",device.roomName,"seatName",device.seatName,
+                "localIp",live.get("localIp"),"observedAt",live.get("at"));
+    }
     private boolean schoolEnabled(Map<String,Object> school) {
         return enabled && school != null && (Boolean.TRUE.equals(school.get("enabled")) || "1".equals(String.valueOf(school.get("enabled"))));
     }

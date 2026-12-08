@@ -90,4 +90,12 @@ class ExtensionTeacherControllerTest {
         verify(service).addLessonMembers(eq(3L), eq(8L), argThat(ids -> ids.size() == 2
                 && ids.contains(9L) && ids.contains(10L)));
     }
+
+    @Test void resetMemberPasswordUsesExtensionMemberRoute() throws Exception {
+        mvc.perform(put("/business/extension/teacher/classes/3/members/9/reset-password"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+
+        verify(service).resetMemberPassword(3L, 9L);
+    }
 }

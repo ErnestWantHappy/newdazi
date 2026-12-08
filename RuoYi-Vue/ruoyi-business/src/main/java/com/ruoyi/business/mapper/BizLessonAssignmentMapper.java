@@ -149,6 +149,10 @@ public interface BizLessonAssignmentMapper
                          @Param("kind") String kind,
                          @Param("open") Boolean open);
 
+    /** 按班级当前课程开启/关闭课堂打字实时榜。 */
+    int updateTypingRankEnabled(@Param("assignmentId") Long assignmentId,
+                                @Param("enabled") Boolean enabled);
+
     /** 历史推进记录同样证明课程曾真实指派给该届班级。 */
     int countHistoricalAssignment(@Param("lessonId") Long lessonId,
                                   @Param("entryYear") String entryYear,

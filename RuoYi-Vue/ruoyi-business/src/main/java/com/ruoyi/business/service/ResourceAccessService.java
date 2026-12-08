@@ -111,7 +111,7 @@ public class ResourceAccessService
         Long questionId = resourceAccessMapper.selectQuestionIdByResource(resource);
         if (questionId != null && questionId > 0)
         {
-            assertQuestionAccess(questionMapper.selectBizQuestionByQuestionId(questionId), loginUser);
+            assertQuestionAccess(questionMapper.selectBizQuestionByQuestionId(questionId), loginUser, resource);
             return resource;
         }
 
@@ -275,6 +275,11 @@ public class ResourceAccessService
 
     private void assertQuestionAccess(BizQuestion question, LoginUser loginUser)
     {
+        assertQuestionAccess(question, loginUser, null);
+    }
+
+    private void assertQuestionAccess(BizQuestion question, LoginUser loginUser, String resource)
+    {
         if (question == null)
         {
             throw new ServiceException("题目资源不存在");
@@ -288,6 +293,11 @@ public class ResourceAccessService
         if (currentStudent != null
                 && resourceAccessMapper.countCurrentLessonQuestionForStudent(
                         currentStudent.getStudentId(), question.getQuestionId()) > 0)
+        {
+            return;
+        }
+        if (resource != null && currentStudent != null && resourceAccessMapper.countCountyQuestionResourceForStudent(
+                resource, currentStudent.getStudentId()) > 0)
         {
             return;
         }

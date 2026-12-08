@@ -26,7 +26,8 @@ export function addGuideSheet(data) {
   return request({
     url: '/business/guide-sheet',
     method: 'post',
-    data
+    data,
+    silentError: true
   })
 }
 
@@ -34,7 +35,8 @@ export function updateGuideSheet(data) {
   return request({
     url: '/business/guide-sheet',
     method: 'put',
-    data
+    data,
+    silentError: true
   })
 }
 

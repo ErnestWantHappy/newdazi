@@ -1,5 +1,24 @@
 # 数据模型与迁移约定
 
+## 2026-12-08 密码安全、打字历史与实时榜（正式 1.30.124）
+
+`sql/student_password_security_v1.sql` 新增四张独立表，不改历史账号密码：
+
+- `biz_class_password_policy`：以 `(dept_id, entry_year, class_code)` 唯一保存行政班学生自助改密锁，默认无记录即不锁。
+- `biz_password_change_audit`：保存自助改密、教师重置、拓展班重置和锁开关审计；含 `request_ip/direct_ip/proxy_trusted`、机位快照和 `risk_event_id`，不保存密码或 Token。
+- `biz_password_risk_event`：同一学校同一设备或可信 IP 在 10 分钟内影响至少 2 名学生时生成；同一来源的未处理事件更新目标数和快照。
+- `biz_password_risk_read`：按 `(event_id, user_id)` 保存教师已读状态，风险事件生成时按涉及学生的行政班任教关系插入未读记录。
+
+审计每日 03:25 清理 180 天前数据。风险事件清理 SQL 只删除 180 天前且没有任何关联记录的事件；存在教师已读关联的事件不会自动删除。130 正式库已于 2026-12-08 执行并回读四表。
+
+`sql/typing_rank_history_v1.sql` 新增 `biz_typing_submit_record`，只在打字正式交卷成功后追加；`content_hash` 是对规范化题面计算的 SHA-256，历史查询按 `(student_id, question_id, content_hash)` 取最高 `typing_speed`。旧答卷不回填。同脚本给 `biz_lesson_assignment` 增加 `typing_rank_enabled TINYINT NOT NULL DEFAULT 1`，按一课一班控制实时榜，Redis 实时键不属于数据库真源。
+
+本机库 `xueyeceping_server_20260729` 已于 2026-12-08 执行并回读。迁移前备份
+`backups/20261208_184037_before_password_typing_rank/xueyeceping_server_20260729_before_password_typing_rank.sql`，
+108,108,109 B，SHA-256 `D632FBD01B59CBE8986E3EED9D55E65FD7B1404EB341211FE176DA96396D3508`。
+
+130 正式库已执行两份脚本，执行前整库备份为 `/data/backups/xueyeceping/20261208_201612_20261208_password_typing_rank_v1`，70,125,990 B，SHA-256 `807ed858f173b69df99de36cb46b571b8b887aecbf15510fe82ecf4e77744e72`；四张密码安全表、`biz_typing_submit_record` 和 `biz_lesson_assignment.typing_rank_enabled` 均已回读存在。回退不整库回灌，新增表结构保留。
+
 ## 2026-11-10 Python 批改最高分提交、页面快照与教师确认制（130正式1.30.92）
 
 Python 课程成绩继续保留历史最高分，但判题事实统一取 `biz_programming_submission` 的正式 `SUBMIT`：`score IS NOT NULL`，`status_code` 只允许 `ACCEPTED/PARTIAL/WRONG_ANSWER/SYNTAX_ERROR/RUNTIME_ERROR/TIME_LIMIT/MEMORY_LIMIT`，按 `score DESC, judged_at DESC, submission_id DESC` 取一条。不得用 `NOT IN` 排除，否则 NULL 或未来未知状态会被误当最高分。

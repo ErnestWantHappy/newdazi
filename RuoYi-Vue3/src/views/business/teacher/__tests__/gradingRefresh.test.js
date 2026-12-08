@@ -15,6 +15,7 @@ function setup() {
     const requests = [], grades = [], messages = [];
     const ref = value => ({ value });
     const ctx = {
+        document: { fullscreenElement: null },
         selectedLessonId: ref(1), selectedQuestionId: ref(1), selectedClassCode: ref('1'),
         loadFailed: ref(false),
         classes: ref([{ classCode: '1', entryYear: '2024' }]),
@@ -39,6 +40,7 @@ function setup() {
     vm.createContext(ctx);
     vm.runInContext(extract('function loadSubmissions(options = {})', 'const gradedCount'), ctx);
     vm.runInContext(extract('async function submitScore()', 'async function returnCurrentTask()'), ctx);
+    vm.runInContext(extract('function dialogAppendTo()', '// 全屏处理'), ctx);
     vm.runInContext(extract('async function returnCurrentTask()', 'function getPreviewStatusText'), ctx);
     vm.runInContext(extract('async function nextSubmittedStudent()', 'function prevStudent()'), ctx);
     return { ctx, a, b, requests, grades, messages };
@@ -144,11 +146,16 @@ test('名单加载中不允许提交，静默轮询不能抢占主动重载', as
 });
 
 test('退回确认期间切换学生，仍只退回点击时的学生', async () => {
-    const { ctx, a, b } = setup();
+    const { ctx, a, b, messages } = setup();
+    const fullscreenElement = {};
+    ctx.document.fullscreenElement = fullscreenElement;
     a.score = 0; a.canReturn = true; a.studentAnswer = 'current-work';
     let confirm, finish;
     const calls = [];
-    ctx.ElMessageBox = { confirm: () => new Promise(resolve => { confirm = resolve; }) };
+    ctx.ElMessageBox = { confirm: (_message, _title, options) => new Promise(resolve => {
+        assert.equal(options.appendTo, fullscreenElement);
+        confirm = resolve;
+    }) };
     ctx.returnClassroomTask = data => { calls.push(data); return new Promise(resolve => { finish = resolve; }); };
     const pending = ctx.returnCurrentTask();
     assert.equal(ctx.submitting.value, true);
@@ -162,15 +169,22 @@ test('退回确认期间切换学生，仍只退回点击时的学生', async ()
     finish(); await pending;
     assert.equal(a.taskState, 'RETURNED');
     assert.equal(b.taskState, undefined);
+    assert.equal(messages.at(-1).appendTo, fullscreenElement);
     assert.equal(ctx.submitting.value, false);
 });
 
 test('取消退回不调用接口，恢复按钮', async () => {
-    const { ctx } = setup();
+    const { ctx, messages } = setup();
     ctx.currentStudent.value.score = 0; ctx.currentStudent.value.canReturn = true;
-    ctx.ElMessageBox = { confirm: () => Promise.reject('cancel') };
+    let appendTo;
+    ctx.ElMessageBox = { confirm: (_message, _title, options) => {
+        appendTo = options.appendTo;
+        return Promise.reject('cancel');
+    } };
     ctx.returnClassroomTask = () => assert.fail('不应发送退回');
     await ctx.returnCurrentTask();
+    assert.equal(appendTo, undefined);
+    assert.equal(messages.length, 0);
     assert.equal(ctx.submitting.value, false);
 });
 

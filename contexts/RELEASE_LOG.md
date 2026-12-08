@@ -1,5 +1,99 @@
 # AI 发布登记单（Agent Release Log）
 
+## 2026-12-08 · 1.30.124 教师端密码安全、自由分组、教研排序与课堂打字榜上线（前后端 + 数据库/Nginx）
+
+- 130 前后端切至 `releases/20261208_password_typing_rank_v1`。JAR 108,448,650 B、SHA-256 `0b6103d883e7a83f327dfaaf199b2538d2040af83b17781210a3f63d3a5df912`；前端归档 43,491,527 B、841 文件、SHA-256 `1b454b2ac50ead066488608bbc833a1408aeeda866067e4eb444e2d4366e058b`，首页 `142bb12bf3342f290384ff770c75c54b78305e3cc85bb36a2d6cb9c30a5d7fd7`。后端 MainPID 3925343、NRestarts 0、active/running；产品更新 **202 / 1.30.124 / PUBLISHED**，真实教师接口可见。
+- **密码安全**：拓展班成员可单人重置密码，统一为 `123456`、清失败次数、踢旧会话并写审计；行政班自助改密锁按“学校 + 入学年份 + 班号”共享，默认不锁，开启后前端隐藏入口且后端拒绝自助改密，教师和拓展班负责人重置不受影响。改密审计记录操作人、目标学生、动作、结果和 `request_ip/direct_ip/proxy_trusted`，不保存密码或 Token；同校 10 分钟内同一机位设备或同一可信来源 IP 影响至少 2 名学生时生成风险事件，教师首页和班级管理可见。
+- **可信来源与 Nginx**：生产 Nginx 已配置 `X-Real-IP $remote_addr` 与 `X-Forwarded-For $remote_addr`。后端只在本机反向代理直连时信任转发头，避免学生伪造来源；真实机房 NAT、多级代理和机位助手上报仍待现场核验。
+- **教研与分组**：教研主题和课程资源置顶优先，其后严格按 `create_time DESC`，回复数、下载数和最后活动时间不再压过新内容；课堂分组支持按人数或组数生成、空组、新增组和删除组，至少 1 组、最多等于学生数，保存仍要求全员不重不漏。
+- **打字历史与实时榜**：正式交卷后写 `biz_typing_submit_record`，按同学生、同题、同题面内容哈希比较历史最高；首轮显示个人基准，次轮显示快慢差。实时榜用 Redis TTL 12 小时聚合当前课当前班，学生每 5 秒上报，只返回前三、自己附近名次和预估标记；普通课默认开启，教师可按课关闭，正式交卷覆盖正式成绩。
+- **发布验收**：后端定向 **32 项 / 0 失败 / 0 错误 / 0 跳过**，后端打包与前端 `build:prod` 通过。真实教师浏览器冒烟显示 11 个任教班级自助改密锁默认全部未锁定；拓展班成员管理显示 30 个“重置密码”按钮，确认框包含初始密码和强制下线提示，实际未点击重置真实学生；教研 10 条主题置顶优先且组内按创建时间降序；课堂分组实测 8 组新增到 9 组、删除恢复 8 组，删除按钮可见；HTTP 500 0、页面脚本异常 0、控制台异常 0。
+- **边界**：真实学生答题场景的打字历史对比和实时榜学生端尚未在正式课堂安全验证；本次没有重置真实学生密码、没有伪造学生登录。教师直接访问 `/platform-update` 页面显示 404 是菜单未授权，教师登录态接口 `/prod-api/business/platform-update/list` 已返回 200 并可见 1.30.124/PUBLISHED，不能据此判定发布失败。
+- **备份与回退**：数据库备份 `/data/backups/xueyeceping/20261208_201612_20261208_password_typing_rank_v1`，整库 70,125,990 B、SHA-256 `807ed858f173b69df99de36cb46b571b8b887aecbf15510fe82ecf4e77744e72`。回退：`python -X utf8 scripts/deploy/deploy_password_typing_rank_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261208_201612_20261208_password_typing_rank_v1`，恢复 1.30.123 前后端配置并将 202 转 DRAFT，不整库回灌；新增表结构保留。
+
+## 2026-12-08 · 1.30.123 小学信息智能学伴全校全 8 册同源反代上线（前后端 + Nginx/学伴）
+
+- 130 前后端切至 `releases/20261208_companion_proxy_v1`。JAR 108,408,751 B、SHA-256 `702aeca5df23de0b0c7ce3a4d6fd06fc558692310ae363b2f2e7f4d3f6b8d135`；前端归档 43,473,030 B、841 文件、SHA-256 `323693f894e4fa0257021fda1a803fb7fa2f0c13b5c2621fdeb793c17f01bb41`，首页 `a9aed2332c34d1e1c35a57959ae11249ff86c92b06e06c8d535c9598f92eaa1d`。后端 MainPID 3912947、NRestarts 0、active/running；产品更新 **201 / 1.30.123 / PUBLISHED**，真实教师接口可见。
+- **80 端口同源反代与子路径适配**：130 Nginx 80 端口主站配置新增 `/zhinengxueban/`（反代 `127.0.0.1:8320/`）与 `/zhinengxueban-class/`（反代 `127.0.0.1:8321/`），不再依赖外网未放行的 3020/3021 端口。学伴 `server.js` 新增 `BASE_PATH` 环境变量及 HTML 路径前缀注入脚本，无需修改原版 93 个 JS 文件。`StudyCompanionProperties`、`StudyCompanionService`、`StudyCompanionProbe` 支持子路径 URI 解析与相对路径探活。
+- **全平台小学全 8 册开放与直达入口**：130 外置 `application.yml` 开启 `all-schools-preview: true`、`all-primary-lessons: true`、`student-direct-preview: true`。平台面向全平台小学教师与学生开放三上～六下全 8 册全部 144 课，学生端绑有小学教材课次时顶部直接显示「打开智能学伴」并以自主学习/预览模式打开对应课次。
+- **前端 4 处页面改造**：书架页小学分区新增与各册教材同级的「小学信息智能学伴」卡片（点击进 `/zhinengxueban/` 总导航）；教材阅读器顶部改为显眼的「打开本课智能学伴 / 打开本册智能学伴」按钮；教师首页小学课程卡片「教材」下方新增「学伴」按钮（已绑定直达本课，未绑定弹窗引导跳转课程设计）；学生端顶部按钮统一为「打开智能学伴」。
+- **测试与真实浏览器验收**：后端学伴专项 **17 项通过**（`StudyCompanionServiceTest` 14 项 + `StudyCompanionProbeTest` 3 项）；前端 `npm run build:prod` 全门禁通过；真实教师接口 `/business/companion/catalog` 返回 `preview=true` 及全 8 册各 18 课，`/preview` 返回 `http://10.52.1.130/zhinengxueban/...`。Playwright 实测 `/zhinengxueban/`、`/zhinengxueban/5a/?guest=1&lesson=14`、书架小学卡片及阅读器顶部「打开本课智能学伴」均正常加载，页面脚本异常 0、失败请求 0；`xueyeceping-130`、`companion-preview`、`companion-classroom`、`nginx` 均 active/running、journal ERROR 0。
+- **备份与回退**：数据库备份 `/data/backups/xueyeceping/20261208_131020_20261208_companion_proxy_v1`（69,170,118 B，SHA-256 `b604e1bcc8a48a0fac99c26f468d59d2cf5027957ab5ce3454b3f34b44abb58c`）；Nginx/systemd/server.js/application.yml 修改前备份位于 130 `/data/backups/companion_proxy_20261208/`。代码回退：`python -X utf8 scripts/deploy/deploy_companion_proxy_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261208_131020_20261208_companion_proxy_v1`（恢复 1.30.122 并将 201 转 DRAFT，不整库回灌）。
+- **待补充验收**：小学教师首页「学伴」按钮（已绑定/未绑定跳转课程设计）与真实小学学生账号顶部「打开智能学伴」的浏览器端点击待机房/教师端实际抽检。
+
+## 2026-12-07 · 1.30.122 智能学伴试点启用与两处回归修复（前后端）
+
+- 130 前后端切至 `releases/20261207_companion_pilot_fix_v1`。JAR 108,407,357 B、SHA-256 `0f69af30c9d80ab53a33f01ef817a03133c5929a0948d2462a879c95419aceb9`；前端归档 43,470,196 B、841 文件、SHA-256 `8888c6cf6d615c20ac55329b8cd5e6c9e4b7fdb1f6fb9c7ef5d621daa16a60eb`，首页 `a26ddb7f52c435e8c2a00d878a50cf948d1b11b5a361a1259b4db57a05ad97e3`。后端 MainPID 3893248、NRestarts 0、active/running；产品更新 **200 / 1.30.122 / PUBLISHED**，真实教师接口可见。
+- **学伴目录修复**：`StudyCompanionService.catalog()` 不再把未映射、无课次的教材册加入书架目录；现在只有已完成课次映射的册显示“学伴”按钮，避免教师进入空课次或不可用总览。当前五上 5a 册 18 个课次映射已接通。
+- **区域抽测恢复修复**：`countyExam.vue` 改为服务器答案优先；旧本机草稿只补服务器尚未作答的题，不再用本机旧答案覆盖已保存答案。新增 `test:county-exam` 回归并纳入生产构建门禁。
+- **试点配置**：大目湾实验学校 2022 级 506 班已启用，当前在用学生 44 人；绑定 `lessonId=991204`、五上第 14 课《模型的建立》。默认配置仍为关闭，只有该试点学校、学年、班级和已映射课次显示入口；教师口令只保存在本机私密文件，不进入文档、日志或截图。
+- **实例运行**：备课预览实例 `127.0.0.1:8320`（Nginx 3020，MainPID 3891625），课堂实例 `127.0.0.1:8321`（Nginx 3021，MainPID 3891622）；两实例均 active/running、NRestarts 0。两套实例独立数据目录和端口，不使用平台单点登录。
+- **测试**：后端学伴与区域抽测专项 **63 项通过**；`ruoyi-business` 全量 **1238 通过、0 失败、0 错误、4 跳过**；`npm run build:prod` 全部门禁和 Vite 构建通过；后端打包成功。
+- **真实浏览器验收**：正式平台教师 Cookie 连接真实 3020/3021 实例。书架只有 book 5 显示“学伴”按钮（1 个）；阅读器“本课备课预览 / 本册导航 / 学伴看板”正常并打开 `3020/5a/?guest=1&lesson=14`；课堂监控打开 `3021/teacher.html`，显示 506 班、五上第 14 课；教师页真实口令登录成功，后台数据加载完成，游客预览呈现第 14 课。页面脚本异常 0、5xx 0，截图在 `output/companion-20261207/browser/`。
+- **隔离与占用**：双实例并行开课时互不影响；课堂实例占用时平台明确拒绝并提示“学伴正在供506班使用，请返回原上课标签页或等当前课堂结束”。测试后两实例活动课堂均已清空。平台验证与双实例验证串行重跑通过，详情在 `output/companion-20261207/isolation_verify_130.py` 和 `.local/tmp/companion-isolation-130.log`。
+- **线上日志**：`xueyeceping-130`、`companion-preview`、`companion-classroom` 的 journal ERROR 均为 0；31 个 502 全部落在 20:29:19—20:29:37 的后端启动窗口，`20:31:18` 后 1817 次请求 5xx 为 0。
+- **备份与回退**：`/data/backups/xueyeceping/20261207_202549_20261207_companion_pilot_fix_v1`，整库 68,825,486 B、SHA-256 `ad3dddd610aa9969ee822c10a82ec87c3e47dcf95668a24337e832e5292b14da`。代码回退：`python -X utf8 scripts/deploy/deploy_companion_pilot_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261207_202549_20261207_companion_pilot_fix_v1`，恢复上一版前后端并将 200 转 DRAFT，不整库回灌。该脚本不会主动删除学伴外置配置；若需立即隐藏入口，另行移除 `companion` 配置块并重启平台；若需关闭 3020/3021 外部实例，再执行 `python -X utf8 scripts/deploy/deploy_companion_pilot_130.py rollback-runtime`。
+- **边界与待验证**：真实学生机、真实机房 NAT/座位识别、奖励语音与作品预览全链路、全 144 课映射仍未验证；当前只对 506 班与已核验的 5a 册课次开放。未提交 Git、未推送。
+
+## 2026-12-07 · 1.30.121 智能学伴平台入口（前后端，默认关闭）
+
+- 130 前后端切至 `releases/20261207_companion_entry_v1`。JAR 108,407,346 B、SHA-256 `0cd46d5226e6b0998736bf5a673e3f34e087b472d8678ecccb7b78f7a5d446e8`；前端归档 43,466,943 B、841 文件、SHA-256 `5a07072a7ec058acf51f6ab8f98e640fbe77ba6c6655fc6c4b62429a64837c9a`，首页 `5f7fe3591641c93726179bef82506a1d702c1ea0f98b87652d03f093dbdcc991`。后端 MainPID 3882520、NRestarts 0、active/running。
+- **范围**：教师从书架、阅读器、课堂监控进入学伴备课预览/本册导航/教师看板；学生在有当前课与教材映射时进入本课学伴。平台只跳转独立学伴站点，不代理页面、不共享会话、不并库、不传平台身份或学生身份、不自动开关课堂。
+- **默认关闭**：`companion.enabled` 默认 `false`，线上 130 未配置 `companion.*`。真实教师实测 `/business/companion/catalog` 返回 `preview=false`、`dashboard=false`、`books={}`，`/preview` 拒绝返回地址；四处页面入口按空目录隐藏，现有教材、课堂和学生首页行为不变。启用需改后端外置配置并重启，字段见[学伴设计](../contexts/study-companion-20261207/design.md)。
+- **验证**：后端 `StudyCompanionServiceTest` 10 项、`StudyCompanionProbeTest` 2 项与区域抽测 23 项共 **35 项通过**；`npm run build:prod` 全部门禁通过（入口 gzip 562,927 B）。制品与线上旧 JAR 逐条比对，后端仅新增 6 个学伴类，无其他业务代码变化；新包同时含 1.30.119 全屏批改修复和 1.30.120 导学单归属修复。线上真实教师更新列表可见 **199 / 1.30.121 / PUBLISHED**，首页、验证码、学伴脚本 HTTP 200 且脚本 SHA 与制品一致。
+- **切换窗口**：19:27:08 后端启动，19:27:28–29 有 36 条 502（重启瞬间），19:27:30 起 Nginx 5xx 为 0；`journalctl -p err` 实际无条目，首页与验证码持续 200。
+- **备份与回退**：`/data/backups/xueyeceping/20261207_192417_20261207_companion_entry_v1`，整库 68,824,688 B、SHA-256 `f1c20b0e33e51675b7a1283c027e0df30baec7c9708cf7a1e8ab79e1764c3824`。回退：`python scripts/deploy/deploy_companion_entry_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261207_192417_20261207_companion_entry_v1`，恢复 1.30.120 前后端并将 199 转 DRAFT，不整库回灌。
+- **边界与待验证**：真实学伴实例的游客直达、教师看板登录、开课并发与课堂占用、真实机房 NAT/座位 IP、Linux 写入与语音/作品预览、全 144 课映射均未验证；`previewOrigin` 与 `classroomOrigin` 是否指向同一后端须在启用时核实。未配置前不显示任何学伴入口。
+
+## 2026-12-07 · 1.30.120 电子导学单草稿归属判断修复（仅前端）
+
+- 130 前端切至 `releases/20261207_guide_sheet_draft_owner_v1/frontend`，后端仍为 `20261207_county_exam_html_v1/ruoyi-admin.jar`。前端归档 43,462,682 B、836 文件、SHA-256 `04cf938feec986bfd04ed7da20a8733c8f70a3b70cdd4dbb3e69362335975131`，首页 `c024baf2ce033e78042c2ae4ba477ec89dd5870c97bdb9e4cf8a21ef2bcdf1cb`。制品核对不含任何学伴代码，批改页全屏修复与导学单归属修复均在包内。
+- **根因**：1.30.118 的 `draftMatchesActiveSheet` 只读 `draft.sheetId` 和 `draft.content.metadata.sheetId`，但自动保存回传的恢复参数是 `{metadata, formJson}`，模板 ID 实际在草稿记录顶层的 `sheetId`。编辑已有模板时判断永远拿不到 ID，跨模板草稿仍可能被恢复。现有测试用 `{sheetId: 19}` 的假结构，因此测试假通过。
+- **修复**：`BeginnerGuideWizard.vue` 的 `restoreDraft(payload, draftRecord)` 接收第二个参数并用草稿记录判断归属；`draftRecovery.js` 兼容 `sheetId`、`metadata.sheetId`、`content.metadata.sheetId` 三种来源。`draftRecovery.test.js` 增加真实草稿记录结构用例。
+- **验证**：`npm run test:guide-sheet` 5/5、`node --test src/views/business/teacher/__tests__/gradingRefresh.test.js` 14/14、`npm run build:prod` 全部前端门禁通过（入口 gzip 562,875 B）。构建前临时移除学伴入口，构建后已恢复工作区，制品确认不含 `companion` 文件。
+- **线上验收**：首页、验证码、导学单脚本均 HTTP 200，首页与脚本 SHA 同制品一致；真实教师 `/business/platform-update/list` 可见 **198 / 1.30.120 / PUBLISHED**；后端 MainPID 3853488、NRestarts 0、active/running。
+- **备份与回退**：`/data/backups/xueyeceping/20261207_175105_20261207_guide_sheet_draft_owner_v1`，整库 68,824,735 B、SHA-256 `f418fad12b84ef8d0ad0df920b9ebee6c500307d95279e56d5acd2ba5eb17729`。回退：`python scripts/deploy/deploy_guide_sheet_draft_owner_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261207_175105_20261207_guide_sheet_draft_owner_v1`，恢复 1.30.119 前端并将 198 转 DRAFT，不重启后端、不整库回灌。
+- **边界与待验证**：只改前端草稿归属判断，不改后端接口、表结构、权限、模板内容或成绩。真实教师浏览器跨模板草稿恢复未做现场点击验证，建议下次编辑模板前用 `Ctrl+F5` 后复验一次。
+
+## 2026-12-07 · 1.30.119 全屏批改确认框修复
+
+- 130 发布 `20261207_grading_fullscreen_dialog_v1`，仅切换前端。Element Plus 确认框默认挂在 `body`，原生全屏时处于可见区域外。批改页的确认框和退回结果提示改挂当前全屏元素。制品比对只有批改页脚本和样式有变化，前端归档 43,460,104 B、836 文件、SHA-256 `78f40f82cd716a6905c549b732de9e64033055086b49127ae229229711486a05`，首页 `4c37249e448282e1ae1866a06ca808c5c282ddbddde9d6d1e1e1404958a58fe7`。首页、验证码、批改脚本均 HTTP 200，后端 MainPID 3853488、NRestarts 0，切换窗口 Nginx 5xx 和后端 journal ERROR 均为 0，真实教师更新列表可见 **197/PUBLISHED**。`vite build` 与批改专项 20/20 通过，机房浏览器全屏按钮待人工复验。备份 `/data/backups/xueyeceping/20261207_173428_20261207_grading_fullscreen_dialog_v1`，整库 68,824,115 B、SHA-256 `dfddce4c594e029d5892a4581a3a3ec77ec88f598bce478c3e05d01c1b0bbef7`。回退命令 `python scripts/deploy/deploy_grading_fullscreen_dialog_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261207_173428_20261207_grading_fullscreen_dialog_v1`，恢复 1.30.118 前端并将 197 转为 DRAFT，后端无需重启或回灌数据库。
+
+## 2026-12-07 · 1.30.118：电子导学单旧草稿保存修复（仅前端，无 DDL）
+
+- **来源与根因**：黄颖颖老师（教师账号 `675491`，丹城六小）反馈新建电子导学单恢复旧草稿后无法保存，页面反复提示“导学单已被其他页面修改，请刷新后重试”，连点再触发“数据正在处理，请勿重复提交”。旧草稿 `user-1911-new-mtux2o4a-bqy212`（draft 37，revision 230）的 `metadata.sheetId=19` 被恢复进新建页表单；新建页没有 `versionNo`，保存因此走 `PUT` 更新旧模板“身边的数据”，后端 CAS 版本校验冲突。重复点击被全局防重复提交拦截。
+- **改动与验证**：新增 `draftRecovery.js`，保存/恢复草稿时剥离模板身份，编辑页只恢复同一模板草稿；`BeginnerGuideWizard.vue` 改用当前表单 `sheetId` 判断；`designer.vue` 增加保存锁和版本冲突后的版本同步；保存接口关闭全局重复提示。`npm run test:guide-sheet` 4/4，`npm run build:prod` 通过。本机隔离回归走生产接口只发 1 次 `POST`，新模板成功，旧模板 19 保持版本 5。130 正式站黄老师账号复验：临时旧草稿场景只发 1 次 `POST`，新模板 `81` 保存为版本 1 后归档，模板 19 内容 SHA 未变；截图 `output/playwright/guide-sheet-regression-20261207050003.png`。黄老师原草稿仍为 revision 230，未代其改动。
+- **发布**：release `20261207_guide_sheet_draft_fix_v1`，仅切换 Nginx 前端目录，不重启后端。前端归档 43,462,944 B / SHA-256 `67ff701f23b559bc71b3ff42584c82285864770d5c5d73ec49467ca7b320e0c4`，836 文件，首页 SHA-256 `488b5ded4a4dd979ba5361b21d6edb3ff22b4a6d7bd0faeeeab49d2d0bc56c63`；JAR 仍为 `releases/20261207_county_exam_html_v1/ruoyi-admin.jar`（108,392,035 B，`5bbe8cfc588ac99e61dbb236e991a2d9183a8993db2fbaa3512b640e5c9c4ddf`），MainPID 3853488、NRestarts 0、active/running。产品更新 **196 / 1.30.118 / PUBLISHED**，真实教师 `/business/platform-update/list` 可见。
+- **备份与回退**：`/data/backups/xueyeceping/20261207_125831_20261207_guide_sheet_draft_fix_v1`，含 Nginx、service、env、旧首页和 `biz_platform_update` 表备份；旧首页 SHA-256 `e1ad3f72…`。回退：`python scripts/deploy/deploy_guide_sheet_draft_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261207_125831_20261207_guide_sheet_draft_fix_v1`，只恢复 1.30.117 前端并将 196 转 DRAFT，不重启后端、不整库回灌。
+- **边界**：只改前端草稿恢复与保存交互，不改后端接口、表结构、权限、模板内容或既有成绩。旧浏览器缓存需 `Ctrl+F5` 后加载新脚本。黄老师原草稿保存后会新建模板并完成草稿，符合用户预期。
+
+## 2026-12-07 · 1.30.117 区域抽测网页作品与小数评分
+
+- 抽测支持私有素材下载、HTML/HTM 作品提交和评卷老师鉴权下载原件，评分支持一位小数。整库备份后执行 `sql/county_exam_decimal_grade_v1.sql`，核对答卷和评卷明细的得分列均为 `DECIMAL(11,1)`。
+- 130 前后端切至 `20261207_county_exam_html_v1`。JAR 108,392,035 B，SHA-256 `5bbe8cfc588ac99e61dbb236e991a2d9183a8993db2fbaa3512b640e5c9c4ddf`。前端归档 43,459,870 B、836 文件，首页 SHA-256 `e1ad3f7250672f6746aea59688e7b8ae1c6a736d3625de3a8be3228695de95a1`。MainPID 3853488，NRestarts 0。
+- 切换前进行中抽测与课堂活动计数均为 0。Nginx 在 09:28–09:29 切换时有 585 条 502，09:30 起复核时 5xx 为 0，服务 journal 错误 0。真实教师登录、更新 **195/PUBLISHED**、场次 4 草稿、班级范围和评卷入口已复核。隔离环境已走通网页作品与 1.5 分评分，真实机房尚未开考。
+- 备份 `/data/backups/xueyeceping/20261207_092541_20261207_county_exam_html_v1`，整库 67,826,764 B，SHA-256 `cf15cff8ffe101540ec43c7762945ffb6d0e3b9f5a446f7e0698ef26fca40627`。回退命令 `python scripts/deploy/deploy_county_exam_html_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261207_092541_20261207_county_exam_html_v1`。恢复上一版前后端并撤下本次更新，保留小数列和作答数据。
+
+## 2026-12-04 · 1.30.116：区域抽测混合卷交卷修复（前后端，无 DDL）
+
+- **来源与根因**：三家 AI 独立实测均复现“含选择、判断或打字题的抽测场次学生无法保存答案、无法交卷，教研员无法关场”。`CountyExamServiceImpl.buildAnswer` 只给操作题填 `normalized_retry_count=0`，其他题型写 NULL，而该列为 `INT NOT NULL DEFAULT 0`，MySQL 严格模式拒写；暂存、最终提交、超时补交、关场共用这一入口，所以全部失败。发布前只读核对 130 正式库该列约束与 `sql_mode` 和本机完全一致，正式环境同样会触发。
+- **改动**：所有题型在构造答案时初始化重试次数（后端 1 处）；学生页取卷失败可重试、选项刷新恢复、打字同步失败提示、作品上传与写入答卷两阶段锁住最终提交、默认打字时长对齐后端 5 分钟；组卷页移除不落库的年级/学期/打字时长控件；管理页逐题核对评卷人、关场失败弹窗保留错误、随机抽题题池满分提示；候选班人数过滤停用账号；发布前导出的工作表名带“未发布，仅供核对”。不改表结构、权限、既有成绩。
+- **本机验证**：回归用例在旧代码得到 `expected:<0> but was:<null>`，修复后后端区域专项 27/27；前端门禁 100/100、切卷 2/2。隔离库真实浏览器：4 名学生走完超时自动交卷、手动交卷、只暂存未交、未进入四条路径，关场→开评卷→未评完发布被拒→评完发布→锁分；成绩在数据库、明细、汇总、Excel 四处一致（90/75/5/0，均分 42.5）。制品包内业务类 SHA 与本机验收运行时一致（`406f9790…`）。
+- **发布**：release `20261204_county_exam_fix_v1`，JAR `b9ac8c655c0d3e0cfbf3a4deeb2c54242ebaea6ce61ea708d9afbbfbe90cedd0`（108,391,309 B），前端归档 `41942be7…`（43,457,427 B，836 文件），首页 `ec3e57a228d31429ff3263844741fed42afe989abd4f1f0086c32474c3f5895c`；MainPID 3838278、NRestarts 0、active/running。发布前课堂活动四项为 0，未用 `--allow-activity`；线上无开启中场次。`inspect→package→check→deploy` 一次通过，后端 22:53:12 就绪。切换窗口 Nginx 502 共 27 个，全部在 22:53 重启分钟内，22:54 后 5xx 为 0；journal ERROR 0；`sys-error.log` 5 条均为启动期慢 SQL 与本次验证触发的教师 403。
+- **线上验证**：教师账号（兼 researcher）登录 200；产品更新 **194 / 1.30.116 / PUBLISHED** 真实接口可见；抽测列表、候选班、评卷入口接口 200；教师访问学生接口 403（鉴权边界正确）；首页与验证码 200。**未实测**：线上真实班级的抽测全流程（线上当前无开启场次，且不应在正式库造测试场次）、带图客观题、多评卷教师均分、Excel 在 WPS 的排版。建议下次正式抽测前用一个班做一次演练。
+- **备份与回退**：`/data/backups/xueyeceping/20261204_225003_20261204_county_exam_fix_v1`，整库 67,765,464 B，SHA-256 `5c2830e927a741914fdfaa38217ce52c36554d198f83a8a09d974f973c6d71fb`。回退：`python scripts/deploy/deploy_county_exam_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261204_225003_20261204_county_exam_fix_v1`，恢复前端 1.30.115 与后端 1.30.114 并将 194 转 DRAFT，需重启后端，不整库回灌。
+- **发布脚本与制品**：`scripts/deploy/deploy_county_exam_fix_130.py`；制品 `output/release-20261204-county-exam-fix-130/`。**教训**：本机增量 `mvn package` 曾报成功但主包仍是旧代码（嵌套 jar 未刷新），本次在独立目录 `clean package` 并以包内业务类哈希与本机验收时比对后才发布。
+
+## 2026-12-04 · 1.30.115：批改页 Python 运行末尾无换行输出丢失（仅前端，无 DDL）
+
+- **来源与根因**：黄颖颖老师（教师账号 `675491`，丹城六小）在批改页运行鲍俊凯的 `鮑某某.py`，状态显示“运行结束”但结果区空白。批改页高版本浏览器走本机 Pyodide，`interactiveWorker.js` 执行完学生代码后直接上报完成，没有刷新 `sys.stdout/sys.stderr`；`print(..., end=" ")` 等末尾没有换行的输出留在 Python 缓冲区。同一份代码走服务器运行可正常返回 `1003 1010 … 1094`，排除题目、后端与判题问题。
+- **改动**：`RuoYi-Vue3/src/components/StudentProgrammingQuestion/interactiveWorker.js` 在 Python 执行包装增加 `finally: sys.stdout.flush(); sys.stderr.flush()`。批改页、学生做题页、Python 刷题页共用该 worker；只改调试运行输出，不改判题、提交、成绩、权限或数据库。
+- **验证**：同一份代码直接跑 Pyodide，刷新前捕获为空、刷新后完整输出；修复后真实 worker 探针与线上批改页均返回完整 `1003 … 1094`。`npm run test:python-runner` 24/24，`npm run build:prod` 前端门禁 100/100 且构建通过。
+- **发布**：release `20261204_python_flush_fix_v1`，前端归档 43,455,317 B / SHA-256 `c4316ac89a2934d0223d05920ca3bde26d645b910636e3d6242010a0b435e490`，836 文件，首页 `04c6df49f53948a02e366c267fe149133076ef55c81a99ba22b38e89be22aad2`；后端 JAR 保持 `20261203_classroom_analytics_score_v1/ruoyi-admin.jar`（108,391,232 B，`34a7aa4952db409fcb224975837d58632fc129e3fe46977d6977144d7329645f`），MainPID 3800627、NRestarts 0、active/running。发布时课堂活动未归零，按用户“现在发布”使用 `--allow-activity`，仅做 Nginx 前端目录热切换；切换后 Nginx 5xx 0、journal ERROR 0。
+- **现场复核**：黄老师账号 `675491` 在批改页运行鲍俊凯同一份作品，终端输出 `1003 1010 1017 1024 1031 1038 1045 1052 1059 1066 1073 1080 1087 1094`；实际加载 `interactiveWorker-BqddcLrG.js`。旧首页缓存仍会加载旧 worker，需 `Ctrl+F5` 强制刷新。产品更新 **193 / 1.30.115 / PUBLISHED**，真实教师 `/business/platform-update/list` 可见。
+- **备份与回退**：`/data/backups/xueyeceping/20261204_091521_20261204_python_flush_fix_v1`，整库 66,699,956 B，SHA-256 `08297ec1eadef81a5cab8462075c4b3629cb1402928a779a570f994fbd0b1bdb`。回退：`python scripts/deploy/deploy_python_flush_fix_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261204_091521_20261204_python_flush_fix_v1`，仅切回 1.30.114 前端并将 193 转 DRAFT，不重启后端、不整库回灌。
+- **发布脚本与制品**：`scripts/deploy/deploy_python_flush_fix_130.py`；制品 `output/release-20261204-python-flush-fix-130/`（含 `manifest.json`、`frontend.tar.gz`、产品更新 SQL）。**未单独实测**：真实学生做题页与 Python 刷题页浏览器复验；两处复用同一 worker。
+
 ## 2026-12-03 · 1.30.114：课堂学号、Python 学情、题库引用与学生历史成绩分母（前后端，无 DDL）
 
 - **来源与改动**：按用户要求把 12-02、12-03 两批本机改动一起发布。①课堂监控普通/分组视图学生卡片统一以学号为主身份、不带 `#`，机位/IP 移到第二行小字，无学号显示“学号未登记”；②拓展课操作行新增“Python 学情”，新增 `GET /business/python-practice/teacher/analytics/student`，汇总接口扩展账号、真实班级、座位号、学生×题目矩阵、完成/通过口径与 5 组图表；③题库 Python/画程题新增 `POST /business/question/{id}/reference`，他人公开 Python 题不复制隐藏测试点、参考代码与 `analysis`，Python 引用题不带年级/学期；④移除题单题目确认文案改为如实说明版本机制；⑤学生历史成绩 `selectHistoryScores` 分母与分项满分统一按课程全部题计算，漏做题显示 `0/满分`（根因引入于 `2aaa949`，本机库复现 8,205 个口径分裂组合）。

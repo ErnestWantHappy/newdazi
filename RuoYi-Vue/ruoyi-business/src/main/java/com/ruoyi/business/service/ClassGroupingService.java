@@ -86,6 +86,8 @@ public class ClassGroupingService {
         List<Map<String,Object>> groups = mapList(request.get("groups"));
         if (groups.isEmpty()) throw new ServiceException("至少需要一个分组");
         List<Map<String,Object>> students = mapper.selectClassStudents(deptId, entryYear, classCode);
+        if (groups.size() > students.size() && !students.isEmpty())
+            throw new ServiceException("分组数量不能超过班级学生人数");
         Set<Long> valid = new HashSet<>();
         for (Map<String,Object> s : students) valid.add(longValue(s.get("studentId")));
         Set<Long> seen = new HashSet<>();
@@ -99,17 +101,21 @@ public class ClassGroupingService {
         int groupNo = 1;
         for (Map<String,Object> group : groups) {
             List<Object> ids = objectList(group.get("studentIds"));
-            if (ids.isEmpty()) throw new ServiceException("分组不能为空");
             Long leader = null;
             List<Long> normalized = new ArrayList<>();
             for (Object idValue : ids) {
                 Long id = longValue(idValue);
                 if (id == null || !valid.contains(id) || !seen.add(id)) throw new ServiceException("学生分组必须不重不漏");
                 normalized.add(id);
-                if (leader == null || id < leader) leader = id;
             }
             Long requestedLeader = longValue(group.get("leaderStudentId"));
-            if (requestedLeader != null && normalized.contains(requestedLeader)) leader = requestedLeader;
+            if (normalized.isEmpty()) {
+                // 允许教师保留空组，但空组不能挂一个已不在组内的“幽灵组长”。
+                if (requestedLeader != null) throw new ServiceException("空分组不能指定组长");
+            } else {
+                for (Long id : normalized) if (leader == null || id < leader) leader = id;
+                if (requestedLeader != null && normalized.contains(requestedLeader)) leader = requestedLeader;
+            }
             Map<String,Object> row = new HashMap<>();
             row.put("schemeId", schemeId); row.put("groupNo", groupNo);
             row.put("groupName", stringValue(group.get("groupName")) == null ? "第" + groupNo + "组" : group.get("groupName"));

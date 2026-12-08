@@ -229,7 +229,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
               OR t.content_text LIKE #{keywordLike} ESCAPE '!'
               OR u.nick_name LIKE #{keywordLike} ESCAPE '!')
         </if>
-        ORDER BY t.is_pinned DESC, t.last_activity_time DESC, t.topic_id DESC
+        ORDER BY t.is_pinned DESC, t.create_time DESC, t.topic_id DESC
     </select>
 
     <select id="selectHiddenTopicList" resultMap="TopicResult">
@@ -418,7 +418,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             ELSE 4
           END ASC,
         </if>
-        COALESCE(p.update_time,p.create_time) DESC, p.post_id DESC
+        p.create_time DESC, p.post_id DESC
     </select>
 
     <update id="updatePostDeleteFlag">

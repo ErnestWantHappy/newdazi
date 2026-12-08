@@ -1,5 +1,6 @@
 package com.ruoyi.business.domain;
 
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -28,7 +29,7 @@ public class CountyExamAnswer {
     private String studentAnswer;
 
     /** 得分 */
-    private Integer score;
+    private BigDecimal score;
 
     /** 是否正确 */
     private Integer isCorrect;
@@ -127,11 +128,11 @@ public class CountyExamAnswer {
         this.studentAnswer = studentAnswer;
     }
 
-    public Integer getScore() {
+    public BigDecimal getScore() {
         return score;
     }
 
-    public void setScore(Integer score) {
+    public void setScore(BigDecimal score) {
         this.score = score;
     }
 

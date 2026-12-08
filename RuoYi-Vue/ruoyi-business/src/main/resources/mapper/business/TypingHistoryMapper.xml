@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.business.mapper.TypingHistoryMapper">
+    <select id="selectSummary" resultType="java.util.LinkedHashMap">
+        SELECT COUNT(*) AS attemptCount,
+               MAX(typing_speed) AS bestSpeed
+        FROM biz_typing_submit_record
+        WHERE student_id = #{studentId}
+          AND question_id = #{questionId}
+          AND content_hash = #{contentHash}
+    </select>
+
+    <insert id="insertRecord" parameterType="java.util.Map">
+        INSERT INTO biz_typing_submit_record
+        (student_id, lesson_id, question_id, content_hash, score, typing_speed,
+         accuracy_rate, completion_rate, time_spent_seconds, completed_count,
+         correct_count, submit_time)
+        VALUES
+        (#{studentId}, #{lessonId}, #{questionId}, #{contentHash}, #{score}, #{typingSpeed},
+         #{accuracyRate}, #{completionRate}, #{timeSpentSeconds}, #{completedCount},
+         #{correctCount}, #{submitTime})
+    </insert>
+</mapper>

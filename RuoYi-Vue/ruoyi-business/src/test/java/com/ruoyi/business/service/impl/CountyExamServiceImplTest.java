@@ -3,6 +3,7 @@ package com.ruoyi.business.service.impl;
 import com.ruoyi.business.domain.BizScoringItem;
 import com.ruoyi.business.domain.BizStudent;
 import com.ruoyi.business.domain.CountyExam;
+import com.ruoyi.business.domain.CountyExamAnswer;
 import com.ruoyi.business.domain.CountyExamClass;
 import com.ruoyi.business.domain.CountyExamGrader;
 import com.ruoyi.business.domain.CountyExamQuestion;
@@ -188,6 +189,36 @@ class CountyExamServiceImplTest
     }
 
     @Test
+    void mixedPaperDraftInitializesRetryCountsOnInsertAndUpdate()
+    {
+        prepareStudentContext("0");
+        List<BizLessonQuestionDetailVo> paper = Arrays.asList(
+                question(101L, "choice"), question(102L, "judgment"), question(103L, "typing"));
+        when(paperQuestionMapper.countByExamAndStudent(7L, 20L)).thenReturn(paper.size());
+        when(paperQuestionMapper.selectDetailsByExamAndStudent(7L, 20L)).thenReturn(paper);
+        CountyExamAnswer existing = new CountyExamAnswer();
+        existing.setAnswerId(41L);
+        when(answerMapper.selectLatestByExamStudentQuestion(eq(7L), eq(20L), any()))
+                .thenAnswer(call -> Long.valueOf(102L).equals(call.getArgument(2)) ? existing : null);
+        CountyExamSubmitRequest request = new CountyExamSubmitRequest();
+        request.setExamId(7L);
+        java.util.Map<Long, String> answers = new java.util.HashMap<>();
+        answers.put(101L, "A");
+        answers.put(102L, "T");
+        answers.put(103L, "输入文字");
+        request.setAnswers(answers);
+
+        service.saveStudentDraft(request);
+
+        ArgumentCaptor<CountyExamAnswer> written = ArgumentCaptor.forClass(CountyExamAnswer.class);
+        verify(answerMapper, org.mockito.Mockito.times(2)).insert(written.capture());
+        verify(answerMapper).updateStudentAnswer(written.capture());
+        for (CountyExamAnswer answer : written.getAllValues()) {
+            assertEquals(Integer.valueOf(0), answer.getNormalizedRetryCount());
+        }
+    }
+
+    @Test
     void shouldRollbackTransactionWhenFinalSubmitCasFails()
     {
         prepareStudentContext("0");
@@ -329,9 +360,9 @@ class CountyExamServiceImplTest
         item.setMaxScore(80);
         CountyExamGradeRequest.ScoringDetailRequest detail = new CountyExamGradeRequest.ScoringDetailRequest();
         detail.setItemId(1L);
-        detail.setScore(100);
+        detail.setScore(java.math.BigDecimal.valueOf(100));
         CountyExamGradeRequest request = new CountyExamGradeRequest();
-        request.setScore(80);
+        request.setScore(java.math.BigDecimal.valueOf(80));
         request.setScoringDetails(Collections.singletonList(detail));
 
         assertThrows(ServiceException.class,
@@ -482,7 +513,7 @@ class CountyExamServiceImplTest
         when(countyExamMapper.selectCountyExamByIdForUpdate(7L)).thenReturn(exam("3"));
         CountyExamGradeRequest request = new CountyExamGradeRequest();
         request.setAnswerId(12L);
-        request.setScore(10);
+        request.setScore(java.math.BigDecimal.TEN);
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.gradeAnswer(request));

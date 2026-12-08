@@ -86,6 +86,8 @@ public class BizStudentServiceImpl implements IBizStudentService
     @Autowired
     private AnswerDeletionGuardService answerDeletionGuardService;
     @Autowired
+    private com.ruoyi.business.service.PasswordSecurityService passwordSecurityService;
+    @Autowired
     private com.ruoyi.business.mapper.PurgeMapper purgeMapper;
     @Autowired
     private PurgeFileService purgeFileService;
@@ -1119,7 +1121,6 @@ public class BizStudentServiceImpl implements IBizStudentService
     @Override
     public int resetStudentPwd(Long[] userIds) {
         int successCount = 0;
-        String password = SecurityUtils.encryptPassword("123456");
         LoginUser caller = SecurityUtils.getLoginUser();
         // 越权防护基准：非管理员只能重置本校学生；学生身份以 biz_student 学籍事实为准——
         // 平台从未批量维护学生的 sys_user_role（全库 role_id=101 记录为 0），不能依赖角色判断。
@@ -1143,17 +1144,9 @@ public class BizStudentServiceImpl implements IBizStudentService
                 continue;
             }
 
-            // 重置密码
-            SysUser user = new SysUser();
-            user.setUserId(userId);
-            user.setPassword(password);
-            successCount += userService.resetPwd(user);
-
-            // 清除登录失败次数缓存（解锁账号）
-            String cacheKey = CacheConstants.PWD_ERR_CNT_KEY + existingUser.getUserName();
-            if (redisCache.hasKey(cacheKey)) {
-                redisCache.deleteObject(cacheKey);
-                log.info("已解锁学生账号: {}", existingUser.getUserName());
+            // 统一走密码安全服务：重置为初始密码、清失败次数、踢旧会话并写审计。
+            if (passwordSecurityService.resetStudentPassword(userId, "TEACHER_RESET", "教师重置学生密码")) {
+                successCount++;
             }
         }
         return successCount;

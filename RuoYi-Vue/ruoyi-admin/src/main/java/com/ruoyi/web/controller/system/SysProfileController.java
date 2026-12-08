@@ -23,6 +23,9 @@ import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUploadUtils;
 import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.common.utils.file.MimeTypeUtils;
+import com.ruoyi.business.domain.BizStudent;
+import com.ruoyi.business.mapper.BizStudentMapper;
+import com.ruoyi.business.service.PasswordSecurityService;
 import com.ruoyi.framework.web.service.TokenService;
 import com.ruoyi.system.service.ISysUserService;
 
@@ -40,6 +43,12 @@ public class SysProfileController extends BaseController
 
     @Autowired
     private TokenService tokenService;
+
+    @Autowired
+    private BizStudentMapper bizStudentMapper;
+
+    @Autowired
+    private PasswordSecurityService passwordSecurityService;
 
     /**
      * 个人信息
@@ -97,12 +106,33 @@ public class SysProfileController extends BaseController
         LoginUser loginUser = getLoginUser();
         Long userId = loginUser.getUserId();
         String password = loginUser.getPassword();
+        BizStudent student = bizStudentMapper.selectBizStudentByUserId(userId);
+        if (student != null)
+        {
+            try
+            {
+                passwordSecurityService.assertSelfChangeAllowed(student);
+            }
+            catch (com.ruoyi.common.exception.ServiceException ex)
+            {
+                passwordSecurityService.recordSelfChange(student, loginUser.getUser(), false, ex.getMessage());
+                return error(ex.getMessage());
+            }
+        }
         if (!SecurityUtils.matchesPassword(oldPassword, password))
         {
+            if (student != null)
+            {
+                passwordSecurityService.recordSelfChange(student, loginUser.getUser(), false, "旧密码错误");
+            }
             return error("修改密码失败，旧密码错误");
         }
         if (SecurityUtils.matchesPassword(newPassword, password))
         {
+            if (student != null)
+            {
+                passwordSecurityService.recordSelfChange(student, loginUser.getUser(), false, "新密码与旧密码相同");
+            }
             return error("新密码不能与旧密码相同");
         }
         newPassword = SecurityUtils.encryptPassword(newPassword);
@@ -112,7 +142,17 @@ public class SysProfileController extends BaseController
             loginUser.getUser().setPwdUpdateDate(DateUtils.getNowDate());
             loginUser.getUser().setPassword(newPassword);
             tokenService.setLoginUser(loginUser);
+            if (student != null)
+            {
+                passwordSecurityService.recordSelfChange(student, loginUser.getUser(), true, null);
+                // 当前会话继续可用，其他设备上的旧会话立即失效。
+                tokenService.kickUserSessions(userId, loginUser.getToken());
+            }
             return success();
+        }
+        if (student != null)
+        {
+            passwordSecurityService.recordSelfChange(student, loginUser.getUser(), false, "密码更新失败");
         }
         return error("修改密码异常，请联系管理员");
     }

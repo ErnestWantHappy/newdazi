@@ -242,6 +242,7 @@ import {
   DEFAULT_STRUCTURE_PRESET_ID,
   getModuleDefinition
 } from '../utils/presetFactories.js'
+import { draftMatchesActiveSheet, stripDraftSheetIdentity } from '../utils/draftRecovery.js'
 
 const props = defineProps({
   form: { type: Object, required: true },
@@ -299,7 +300,7 @@ const gradeSemesterLabel = computed(() => {
 const canUndo = computed(() => historyIndex.value > 0)
 const canRedo = computed(() => historyIndex.value >= 0 && historyIndex.value < history.value.length - 1)
 const draftPayload = computed(() => ({
-  metadata: { ...draftMeta },
+  metadata: stripDraftSheetIdentity(draftMeta),
   formJson: baseFormJson.value
 }))
 
@@ -591,13 +592,15 @@ function applyAiSuggestion() {
   ElMessage.success('建议内容已加入当前草稿')
 }
 
-function restoreDraft(payload) {
+function restoreDraft(payload, draftRecord) {
   if (!payload || !payload.formJson) return
+  // 编辑页必须按当前模板 ID 判断草稿归属；草稿记录顶层的 sheetId 是唯一可靠来源。
+  if (!draftMatchesActiveSheet(draftRecord ?? payload, props.form?.sheetId)) return
   const incoming = JSON.stringify(payload.formJson)
   if (incoming === JSON.stringify(baseFormJson.value)) return
   if (payload.metadata) {
     syncingMetadata.value = true
-    Object.assign(draftMeta, payload.metadata)
+    Object.assign(draftMeta, stripDraftSheetIdentity(payload.metadata))
     nextTick(() => { syncingMetadata.value = false })
   }
   setFormJson(payload.formJson, true)

@@ -73,6 +73,11 @@ except BaseException as error:
     frames = [frame for frame in traceback.extract_tb(error.__traceback__) if frame.filename == 'main.py']
     message = ''.join(traceback.format_list(frames)) + ''.join(traceback.format_exception_only(type(error), error))
     _terminal_error = message
+finally:
+    # 程序结束后必须刷新：print(..., end=" ") 这类末尾没有换行的输出会留在缓冲区，
+    # 不刷新就会出现“状态已运行结束、终端却空白”，而同样的代码在服务器运行正常。
+    sys.stdout.flush()
+    sys.stderr.flush()
 `)
     const errorText = outputLimitReached ? '输出超过 64KB，请检查循环或减少输出' : pyodide.globals.get('_terminal_error')
     self.postMessage(errorText ? { type: 'error', text: errorText } : { type: 'done' })

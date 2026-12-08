@@ -49,14 +49,15 @@ select 'update', update_id, version_no, status, published_at from biz_platform_u
 
 
 def _install_relaxed_get(api_class) -> None:
-    """原 Api.call 有只读白名单；这里补一个仅放宽两处 GET（平台更新列表、教研活动主题列表）的只读入口。"""
+    """原 Api.call 有只读白名单；这里补一个仅放宽平台更新、教研活动和学伴只读 GET 的入口。"""
     import json
     import urllib.error
     import urllib.request
 
     def call_relaxed(self, method, path, data=None, token=None):
-        if method != "GET" or not path.startswith(("/business/platform-update/list", "/business/research-activity/topics")):
-            raise auth.VerificationError("放宽入口只允许 GET 平台更新列表与教研活动主题列表")
+        if method != "GET" or not path.startswith((
+                "/business/platform-update/list", "/business/research-activity/topics", "/business/companion/")):
+            raise auth.VerificationError("放宽入口只允许 GET 平台更新列表、教研活动主题列表与学伴只读接口")
         body = json.dumps(data).encode("utf-8") if data is not None else None
         request = urllib.request.Request(auth.BASE + path, body, method=method)
         request.add_header("Content-Type", "application/json;charset=utf-8")

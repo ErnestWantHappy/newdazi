@@ -1434,7 +1434,26 @@ function validateFormContent(formJsonValue) {
   return true
 }
 
+function isTemplateVersionConflict(error) {
+  const message = String(error?.message || '')
+  return message.includes('导学单已被其他页面修改') || message.includes('导学单已被其他用户修改')
+}
+
+async function syncLatestTemplateVersion() {
+  if (!form.sheetId) return false
+  try {
+    const res = await getGuideSheet(form.sheetId)
+    const latest = res?.data || res
+    if (latest?.versionNo == null) return false
+    form.versionNo = latest.versionNo
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function saveTemplate(showSuccess = true) {
+  if (saving.value) return false
   if (!validateMetadata() || !validateScoringTotal()) return false
   const data = buildSaveData()
   if (!validateFormContent(data.formJson)) return false
@@ -1455,6 +1474,13 @@ async function saveTemplate(showSuccess = true) {
       })
     }
     return true
+  } catch (error) {
+    if (isTemplateVersionConflict(error) && await syncLatestTemplateVersion()) {
+      ElMessage.warning('另一个页面刚更新过这份导学单，已同步最新版本，当前内容没有丢失，请再点一次保存。')
+    } else {
+      ElMessage.error(error?.message || '导学单保存失败，请稍后重试')
+    }
+    return false
   } finally {
     saving.value = false
   }

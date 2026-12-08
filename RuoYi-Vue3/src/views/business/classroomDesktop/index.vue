@@ -13,6 +13,13 @@
       </div>
 
       <div class="toolbar-actions">
+        <CompanionClassEntry
+          v-if="lessonId && entryYear && classCode && !historical && !loading && !error"
+          scene="classroom"
+          :lesson-id="lessonId"
+          :entry-year="entryYear"
+          :class-code="classCode"
+        />
         <!-- 课堂题目状态发令胶囊 -->
         <div v-if="lessonId && (hasTheory || hasPractical)" class="gate-status-capsule">
           <el-popover
@@ -117,6 +124,15 @@
             成绩报表
           </el-button>
           <el-switch v-model="showGroups" active-text="分组视图" class="group-switch" size="small" />
+          <el-switch
+            v-if="lessonId && !historical && hasTyping"
+            v-model="typingRankEnabled"
+            active-text="打字榜"
+            class="typing-rank-switch"
+            size="small"
+            :loading="typingRankSaving"
+            @change="handleTypingRankToggle"
+          />
           <el-button size="small" :icon="Refresh" :loading="loading" @click="() => load(false)">刷新</el-button>
         </div>
       </div>
@@ -497,9 +513,26 @@
           <el-input v-model="groupForm.schemeName" placeholder="例如：机房4人座位分组" style="width: 200px" maxlength="100" />
         </div>
         <div class="form-item">
+          <span class="item-label">自动方式：</span>
+          <el-select v-model="groupForm.splitMode" style="width: 150px">
+            <el-option label="按每组人数" value="SIZE" />
+            <el-option label="按小组组数" value="COUNT" />
+          </el-select>
+        </div>
+        <div v-if="groupForm.splitMode === 'SIZE'" class="form-item">
           <span class="item-label">每组人数：</span>
           <el-input-number
             v-model="groupForm.membersPerGroup"
+            :min="1"
+            :max="students.length || 1"
+            controls-position="right"
+            style="width: 110px"
+          />
+        </div>
+        <div v-else class="form-item">
+          <span class="item-label">分成组数：</span>
+          <el-input-number
+            v-model="groupForm.groupCount"
             :min="1"
             :max="students.length || 1"
             controls-position="right"
@@ -520,6 +553,26 @@
 
       <el-empty v-if="!groupForm.groups.length" description="请先点击自动生成分组，或选择已有方案" />
 
+      <div v-if="groupForm.groups.length" class="group-unassigned-pool">
+        <div class="pool-head">
+          <span class="pool-title">未分配到小组</span>
+          <el-tag :type="unassignedStudents.length ? 'warning' : 'success'" size="small" effect="plain">
+            {{ unassignedStudents.length }} 人
+          </el-tag>
+          <span class="pool-tip">可从上方小组名单中手动选择，或删组后重新分配</span>
+        </div>
+        <div class="pool-chips">
+          <span v-if="!unassignedStudents.length" class="pool-empty">当前全部学生都已分配</span>
+          <span
+            v-for="student in unassignedStudents"
+            :key="`unassigned-${student.studentId}`"
+            class="member-clickable-chip unassigned-chip"
+          >
+            {{ student.studentNo }} {{ student.studentName }}
+          </span>
+        </div>
+      </div>
+
       <!-- 分组结构化表格：第3列（最后一列）明确标识为“👑 组长专属列” -->
       <div v-if="groupForm.groups.length > 0" class="group-table-box">
         <!-- 表头 -->
@@ -527,6 +580,7 @@
           <div class="th-col th-name">分组编号与名称</div>
           <div class="th-col th-members">本组成员选择与名单</div>
           <div class="th-col th-leader">👑 组长（最后一列明确指定）</div>
+          <div class="th-col th-action">操作</div>
         </div>
 
         <!-- 表格行列表 -->
@@ -626,13 +680,37 @@
                 </div>
               </div>
             </div>
+
+            <!-- 第四列：删除本组（非空组删除后成员回到未分配池） -->
+            <div class="td-col td-action">
+              <el-button
+                type="danger"
+                link
+                size="small"
+                :icon="Delete"
+                :disabled="groupForm.groups.length <= 1"
+                @click="removeGroup(index)"
+              >
+                删除
+              </el-button>
+            </div>
           </div>
         </div>
       </div>
 
       <template #footer>
         <div class="dialog-footer-actions">
-          <span class="footer-hint">提示：保存后分组在学生桌面与课程监控生效，每位同学需归属且仅归属一个分组。</span>
+          <div class="footer-left">
+            <el-button
+              size="small"
+              :icon="Plus"
+              :disabled="!students.length || groupForm.groups.length >= students.length"
+              @click="addGroup"
+            >
+              新增分组
+            </el-button>
+            <span class="footer-hint">保存后每位同学需归属且仅归属一个分组；空组也可以保留。</span>
+          </div>
           <div class="btn-group">
             <el-button @click="groupDialogVisible = false">取消</el-button>
             <el-button
@@ -703,7 +781,9 @@ import {
   ArrowDown,
   RefreshLeft,
   DataAnalysis,
-  InfoFilled
+  InfoFilled,
+  Delete,
+  Plus
 } from '@element-plus/icons-vue'
 import {
   getClassroomDesktop,
@@ -716,6 +796,7 @@ import {
 import { savePerformance } from '@/api/business/classroomPerformance'
 import PerformanceScoreStepper from '@/components/PerformanceScoreStepper/index.vue'
 import ClassroomSeatPanel from '@/components/SeatHelper/ClassroomSeatPanel.vue'
+import CompanionClassEntry from '@/components/StudyCompanion/ClassEntry.vue'
 import { seatStateLabels, displaySeatName, classroomIp } from '@/utils/seatHelper'
 import {
   studentNumberText,
@@ -773,6 +854,7 @@ function getSeatAlertText(student) {
   return ''
 }
 import { setStudentAbsent, getLessonGate, setLessonGate, getTheoryRedoContext, resetTheory, resetTyping } from '@/api/business/score'
+import { getTypingRankSetting, setTypingRankSetting } from '@/api/business/typingRank'
 
 const route = useRoute()
 const router = useRouter()
@@ -807,11 +889,20 @@ const columnsCount = ref(6)
 const groupDialogVisible = ref(false)
 const groupLoading = ref(false)
 const groupSaving = ref(false)
-const groupForm = ref({ schemeName: '课堂分组', membersPerGroup: 4, mode: 'RANGE', groups: [] })
+const groupForm = ref({
+  schemeName: '课堂分组',
+  splitMode: 'SIZE',
+  membersPerGroup: 4,
+  groupCount: 1,
+  mode: 'RANGE',
+  groups: []
+})
 const dragging = ref(null)
 const hasTyping = ref(false)
 const hasTheory = ref(false)
 const hasPractical = ref(false)
+const typingRankEnabled = ref(false)
+const typingRankSaving = ref(false)
 
 // 题目发令闸状态与加载控制
 const gateTheoryOpen = ref(false)
@@ -869,6 +960,13 @@ const groupedStudents = computed(() => {
       leaderName: leader ? `${leader.studentNo} ${leader.studentName}` : ''
     }
   })
+})
+
+const unassignedStudents = computed(() => {
+  const assigned = new Set(
+    groupForm.value.groups.flatMap(group => (group.studentIds || []).map(Number))
+  )
+  return orderedStudents.value.filter(student => !assigned.has(Number(student.studentId)))
 })
 
 /**
@@ -934,6 +1032,39 @@ async function fetchLessonGateState() {
     gatePracticalOpen.value = Boolean(data.practicalOpen)
   } catch (e) {
     // 静默降级，不阻断大屏主渲染
+  }
+}
+
+async function fetchTypingRankSetting() {
+  if (!lessonId || !entryYear || !classCode || historical.value || !hasTyping.value) {
+    typingRankEnabled.value = false
+    return
+  }
+  try {
+    const res = await getTypingRankSetting({ lessonId, entryYear, classCode })
+    typingRankEnabled.value = res.data?.enabled !== false
+  } catch {
+    typingRankEnabled.value = false
+  }
+}
+
+async function handleTypingRankToggle(value) {
+  if (typingRankSaving.value) return
+  typingRankSaving.value = true
+  try {
+    const res = await setTypingRankSetting({
+      lessonId: Number(lessonId),
+      entryYear,
+      classCode,
+      enabled: Boolean(value)
+    })
+    typingRankEnabled.value = res.data?.enabled !== false
+    ElMessage.success(typingRankEnabled.value ? '本班打字实时榜已开启' : '本班打字实时榜已关闭')
+  } catch (e) {
+    typingRankEnabled.value = !value
+    ElMessage.error(e?.msg || '打字榜开关保存失败')
+  } finally {
+    typingRankSaving.value = false
   }
 }
 
@@ -1058,6 +1189,7 @@ function loadDesktop(silent = false) {
 
       if (lessonId) {
         fetchLessonGateState()
+        if (hasTyping.value) fetchTypingRankSetting()
       }
     })
     .catch(e => {
@@ -1143,6 +1275,14 @@ function normalizeGroups(groups, members = []) {
   }))
 }
 
+function normalizeGroupPayload(groups) {
+  return (groups || []).map(group => ({
+    ...group,
+    studentIds: (group.studentIds || []).map(Number),
+    leaderStudentId: group.leaderStudentId ? Number(group.leaderStudentId) : null
+  }))
+}
+
 async function openGroupDialog() {
   groupDialogVisible.value = true
   groupLoading.value = true
@@ -1150,7 +1290,12 @@ async function openGroupDialog() {
     const response = await getClassGroupSchemes({ entryYear, classCode })
     const data = response.data || {}
     const latest = (data.schemes || [])[0]
+    groupForm.value.splitMode = 'SIZE'
     groupForm.value.membersPerGroup = Math.min(4, Math.max(1, students.value.length || 1))
+    groupForm.value.groupCount = Math.min(
+      students.value.length || 1,
+      Math.max(1, latest?.groups?.length || Math.ceil((students.value.length || 1) / groupForm.value.membersPerGroup))
+    )
     if (latest) {
       groupForm.value.schemeName = latest.schemeName || groupForm.value.schemeName
       groupForm.value.groups = normalizeGroups(latest.groups, latest.members)
@@ -1177,21 +1322,74 @@ async function openGroupDialog() {
 }
 
 function handleGroupMembersChange(group) {
+  // 一名学生只能属于一个固定组：本组选中后，从其它组自动移除，避免保存时才报错。
+  const currentIds = new Set((group.studentIds || []).map(Number))
+  groupForm.value.groups.forEach(item => {
+    if (item === group) return
+    item.studentIds = (item.studentIds || []).filter(id => !currentIds.has(Number(id)))
+    if (item.leaderStudentId && !item.studentIds.includes(Number(item.leaderStudentId))) {
+      item.leaderStudentId = null
+    }
+  })
   // 如果当前选中的组长不在最新的成员列表中，清空组长
-  if (group.leaderStudentId && !group.studentIds.includes(Number(group.leaderStudentId))) {
+  if (group.leaderStudentId && !currentIds.has(Number(group.leaderStudentId))) {
     group.leaderStudentId = null
   }
+}
+
+function addGroup() {
+  if (!students.value.length) {
+    ElMessage.warning('当前班级没有学生，不能新增分组')
+    return
+  }
+  if (groupForm.value.groups.length >= students.value.length) {
+    ElMessage.warning('分组数量不能超过学生人数')
+    return
+  }
+  groupForm.value.groups.push({
+    key: `manual-${Date.now()}-${groupForm.value.groups.length}`,
+    groupName: `第${groupForm.value.groups.length + 1}组`,
+    color: '#409EFF',
+    studentIds: [],
+    leaderStudentId: null
+  })
+}
+
+async function removeGroup(index) {
+  if (groupForm.value.groups.length <= 1) {
+    ElMessage.warning('至少保留一个分组')
+    return
+  }
+  const group = groupForm.value.groups[index]
+  const memberCount = (group.studentIds || []).length
+  if (memberCount > 0) {
+    try {
+      await ElMessageBox.confirm(
+        `删除「${group.groupName || `第${index + 1}组`}」后，其中 ${memberCount} 名学生会回到未分配状态，需要再分配到其他组。`,
+        '删除本组',
+        { type: 'warning', confirmButtonText: '删除本组', cancelButtonText: '取消' }
+      )
+    } catch {
+      return
+    }
+  }
+  groupForm.value.groups.splice(index, 1)
 }
 
 async function generateGroups() {
   groupLoading.value = true
   try {
-    const response = await previewClassGroupScheme({
+    const splitMode = groupForm.value.splitMode
+    const params = {
       entryYear,
       classCode,
-      membersPerGroup: groupForm.value.membersPerGroup,
+      membersPerGroup: splitMode === 'COUNT' ? 0 : groupForm.value.membersPerGroup,
       mode: groupForm.value.mode
-    })
+    }
+    if (splitMode === 'COUNT') {
+      params.groupCount = groupForm.value.groupCount
+    }
+    const response = await previewClassGroupScheme(params)
     const data = response.data || {}
     groupForm.value.groups = normalizeGroups(data.groups, data.members)
   } catch (e) {
@@ -1206,10 +1404,19 @@ async function saveGroups() {
     ElMessage.warning('请输入方案名称')
     return
   }
-  const groups = groupForm.value.groups.map(group => ({
+  if (!groupForm.value.groups.length) {
+    ElMessage.warning('至少保留一个分组')
+    return
+  }
+  if (groupForm.value.groups.length > students.value.length) {
+    ElMessage.warning('分组数量不能超过学生人数')
+    return
+  }
+  const groups = normalizeGroupPayload(groupForm.value.groups).map(group => ({
     ...group,
-    studentIds: (group.studentIds || []).map(Number),
-    leaderStudentId: group.leaderStudentId ? Number(group.leaderStudentId) : null
+    leaderStudentId: group.studentIds.includes(Number(group.leaderStudentId))
+      ? Number(group.leaderStudentId)
+      : null
   }))
   const allIds = groups.flatMap(group => group.studentIds)
   if (allIds.length !== students.value.length || new Set(allIds).size !== students.value.length) {
@@ -1493,6 +1700,14 @@ onBeforeUnmount(() => {
   max-width: 100%;
   align-items: center;
   gap: 10px;
+}
+
+.typing-rank-switch {
+  margin-left: 2px;
+}
+
+.typing-rank-switch :deep(.el-switch__label) {
+  font-size: 12px;
 }
 
 /* 课堂概览指示条 */
@@ -2077,6 +2292,60 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
+.th-action {
+  width: 72px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #86909c;
+}
+
+.group-unassigned-pool {
+  border: 1px dashed #c9cdd4;
+  background: #fcfcfd;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-top: 10px;
+}
+
+.pool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pool-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #4e5969;
+}
+
+.pool-tip {
+  font-size: 11px;
+  color: #86909c;
+}
+
+.pool-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pool-empty {
+  font-size: 12px;
+  color: #00b42a;
+}
+
+.unassigned-chip {
+  background: #fff7e8;
+  color: #d46b08;
+  border-color: #ffd591;
+  cursor: default;
+}
+
 .group-table-body {
   max-height: 480px;
   overflow-y: auto;
@@ -2184,6 +2453,13 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
 }
 
+.td-action {
+  width: 72px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+}
+
 .leader-cell-card {
   display: flex;
   flex-direction: column;
@@ -2227,6 +2503,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   width: 100%;
+}
+
+.footer-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .footer-hint {
@@ -2312,9 +2595,13 @@ onBeforeUnmount(() => {
     align-items: stretch;
     gap: 10px;
   }
-  .td-name, .td-members, .td-leader {
+  .td-name, .td-members, .td-leader, .td-action {
     width: 100%;
     padding: 0;
+  }
+
+  .td-action {
+    justify-content: flex-start;
   }
 }
 

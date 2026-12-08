@@ -96,7 +96,8 @@
                   v-model="itemScores[item.itemId]"
                   :min="0"
                   :max="Number(item.maxScore || 0)"
-                  :precision="0"
+                  :precision="1"
+                  :step="0.5"
                   controls-position="right"
                   @keyup.enter="onItemEnter(index)"
                 />
@@ -116,7 +117,8 @@
                 v-model="manualScore"
                 :min="0"
                 :max="maxScore"
-                :precision="0"
+                :precision="1"
+                :step="0.5"
                 controls-position="right"
                 @keyup.enter="submitGrade"
               />
@@ -140,6 +142,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Document, Download, FullScreen, Refresh } from '@element-plus/icons-vue'
+import DownloadFile from '@/plugins/download'
 import {
   getCountyExamGradingAnswer,
   getCountyExamGradingTasks,
@@ -359,7 +362,7 @@ function previewStatusLabel(task) {
 
 function openFile(path) {
   if (!path) return
-  window.open(import.meta.env.VITE_APP_BASE_API + '/common/download/resource?resource=' + encodeURIComponent(path), '_blank')
+  DownloadFile.resource(path)
 }
 
 function protectedPreviewUrl(path) {

@@ -36,6 +36,7 @@ public class ExtensionClassService {
     @Autowired private BizStudentMapper studentMapper;
     @Autowired private SysDeptMapper deptMapper;
     @Autowired private ExtensionMemberWorkbookReader memberWorkbookReader;
+    @Autowired private PasswordSecurityService passwordSecurityService;
 
     public boolean admin() { return SecurityUtils.isAdmin(SecurityUtils.getUserId()) || SecurityUtils.hasRole("admin"); }
     /** 只要有教师角色即可管理：同时兼任教研员的教师也要能管自己的班；纯教研员仍拒绝。负责人候选仍只列纯教师。 */
@@ -388,6 +389,22 @@ public class ExtensionClassService {
         if (name.length()>30) throw new ServiceException("拓展班内显示名不能超过30个字符");
         if (mapper.updateDisplayName(id,sid,name.isEmpty()?null:name)!=1)
             throw new ServiceException("该学生不在当前拓展班");
+    }
+    /**
+     * 拓展班成员可能来自不同行政班，负责人按本班有效成员名单重置初始密码。
+     * 行政班的“学生自助改密锁”只限制学生本人，不影响本入口；仍由密码安全服务写审计并踢旧会话。
+     */
+    @Transactional(rollbackFor=Exception.class)
+    public void resetMemberPassword(Long id,Long sid) {
+        mapper.lock(id); authorized(id,true); mapper.lockStudent(sid);
+        Map<String,Object> member=null;
+        for (Map<String,Object> row : mapper.members(id)) {
+            if (sid.equals(number(row.get("student_id")))) { member=row; break; }
+        }
+        if (member==null) throw new ServiceException("该学生不在当前拓展班");
+        Long userId=number(member.get("user_id"));
+        if (userId==null) throw new ServiceException("该成员没有可用的登录账号");
+        passwordSecurityService.resetStudentPassword(userId,"EXTENSION_RESET","拓展班负责人重置成员密码");
     }
     /** 座位号只在拓展班内使用；班级锁内校验唯一，避免两人对调到同一号。 */
     @Transactional(rollbackFor=Exception.class)

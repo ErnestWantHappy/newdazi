@@ -1,7 +1,12 @@
 <template>
   <div class="app-container teacher-class-page">
-    <el-tabs v-model="classTab"><el-tab-pane label="任教班级" name="regular" /><el-tab-pane v-if="canExtension" label="拓展班" name="extension" /></el-tabs>
+    <el-tabs v-model="classTab">
+      <el-tab-pane label="任教班级" name="regular" />
+      <el-tab-pane v-if="canExtension" label="拓展班" name="extension" />
+      <el-tab-pane v-if="canExtension" label="密码安全" name="security" />
+    </el-tabs>
     <ExtensionClassPanel v-if="classTab === 'extension' && canExtension" />
+    <PasswordSecurityPanel v-if="classTab === 'security' && canExtension" />
     <div v-show="classTab === 'regular'">
     <!-- 顶部产品经理视角看板：任教与班级数据概览 -->
     <div class="class-dashboard-banner">
@@ -106,6 +111,22 @@
                   <el-icon><UserFilled /></el-icon>
                   {{ scope.row.studentCount || 0 }}人
                 </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="自助改密锁" align="center" width="130">
+              <template #default="scope">
+                <el-switch
+                  :model-value="isClassPasswordLocked(scope.row)"
+                  :loading="passwordLockSavingKey === passwordPolicyKey(scope.row)"
+                  inline-prompt
+                  active-text="锁"
+                  inactive-text="开"
+                  @change="value => changeClassPasswordLock(scope.row, value)"
+                />
+                <div class="password-lock-hint">
+                  {{ isClassPasswordLocked(scope.row) ? '学生不能自助改密' : '学生可自助改密' }}
+                </div>
               </template>
             </el-table-column>
 
@@ -273,7 +294,9 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import ExtensionClassPanel from '@/components/ExtensionClassPanel'
-const classTab = ref(useRoute().query.tab === 'extension' ? 'extension' : 'regular')
+import PasswordSecurityPanel from '@/components/PasswordSecurityPanel'
+const initialTab = useRoute().query.tab
+const classTab = ref(['extension', 'security'].includes(initialTab) ? initialTab : 'regular')
 import useUserStore from '@/store/modules/user'
 import { calculateYearsInSection } from '@/utils/academicYear'
 import {
@@ -282,6 +305,10 @@ import {
   batchAddTeacherClass,
   delTeacherClass
 } from '@/api/business/teacherClass'
+import {
+  getPasswordSecurityClassPolicies,
+  updatePasswordSecurityClassPolicy
+} from '@/api/business/passwordSecurity'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   School,
@@ -301,6 +328,8 @@ const classList = ref([])
 const availableList = ref([])
 const selectedIds = ref([])
 const selectedAvailableList = ref([])
+const passwordPolicies = ref({})
+const passwordLockSavingKey = ref('')
 
 const myClassKeyword = ref('')
 const selectedGradeFilter = ref('ALL')
@@ -415,6 +444,56 @@ function getList() {
     .finally(() => {
       loading.value = false
     })
+}
+
+function passwordPolicyKey(row) {
+  return `${row.entryYear}|${row.classCode}`
+}
+
+function isClassPasswordLocked(row) {
+  return !!passwordPolicies.value[passwordPolicyKey(row)]
+}
+
+function getPasswordPolicies() {
+  getPasswordSecurityClassPolicies()
+    .then(response => {
+      const next = {}
+      for (const item of response.data || []) {
+        next[`${item.entryYear}|${item.classCode}`] = Number(item.locked) === 1
+      }
+      passwordPolicies.value = next
+    })
+    .catch(() => {})
+}
+
+async function changeClassPasswordLock(row, locked) {
+  const key = passwordPolicyKey(row)
+  const label = `${formatEntryYear(row.entryYear)} ${row.classCode}班`
+  if (locked) {
+    const confirmed = await ElMessageBox.confirm(
+      `开启后，${label} 的所有学生都将不能自助修改密码，只能由任课教师或拓展班负责人重置。确定开启吗？`,
+      '锁住学生自助改密',
+      { confirmButtonText: '确认开启', cancelButtonText: '取消', type: 'warning' }
+    ).catch(() => false)
+    if (!confirmed) return
+  }
+  passwordLockSavingKey.value = key
+  try {
+    const response = await updatePasswordSecurityClassPolicy({
+      entryYear: row.entryYear,
+      classCode: row.classCode,
+      locked: !!locked
+    })
+    passwordPolicies.value = {
+      ...passwordPolicies.value,
+      [key]: Number(response?.data?.locked || 0) === 1
+    }
+    ElMessage.success(locked ? '已关闭本班学生自助改密' : '已开放本班学生自助改密')
+  } catch (error) {
+    ElMessage.error(error?.message || '设置失败')
+  } finally {
+    passwordLockSavingKey.value = ''
+  }
 }
 
 function getAvailableList() {
@@ -544,6 +623,7 @@ function handleDesktop(row) {
 onMounted(() => {
   getList()
   getAvailableList()
+  getPasswordPolicies()
 })
 </script>
 

@@ -46,6 +46,11 @@
               @click="openTextbook"
               >电子教材</el-button
             >
+            <CompanionClassEntry
+              v-if="!loading && !companionExamBlocked && !accessCheckFailed && activeLearningMode === 'daily' && hasLesson && hasTextbook && lessonId"
+              scene="student"
+              :lesson-id="lessonId"
+            />
             <el-button
               type="warning"
               link
@@ -88,7 +93,7 @@
             </div>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="password">修改密码</el-dropdown-item>
+                <el-dropdown-item v-if="!userStore.passwordChangeLocked" command="password">修改密码</el-dropdown-item>
                 <el-dropdown-item divided command="logout"
                   >退出登录</el-dropdown-item
                 >
@@ -320,6 +325,28 @@
                   · 正确率 {{ typingStates[q.questionId].bestAccuracy }}%
                   · 完成率 {{ typingStates[q.questionId].bestCompletion }}%
                 </span>
+              </div>
+              <div
+                v-if="typingStates[q.questionId]?.history"
+                class="typing-history-note"
+                :class="{
+                  'is-baseline': typingStates[q.questionId].history.isBaseline,
+                  'is-faster': !typingStates[q.questionId].history.isBaseline && typingStates[q.questionId].history.speedDelta > 0,
+                  'is-slower': !typingStates[q.questionId].history.isBaseline && typingStates[q.questionId].history.speedDelta < 0
+                }"
+              >
+                <template v-if="typingStates[q.questionId].history.isBaseline">
+                  已建立个人基准：本次 {{ typingStates[q.questionId].history.currentSpeed }} 字/分，下次打字会自动对比。
+                </template>
+                <template v-else>
+                  本次 {{ typingStates[q.questionId].history.currentSpeed }} 字/分
+                  vs 历史最高 {{ typingStates[q.questionId].history.historicalBestSpeed }} 字/分
+                  · {{ typingStates[q.questionId].history.speedDelta > 0
+                    ? `更快 ${typingStates[q.questionId].history.speedDelta} 字/分`
+                    : typingStates[q.questionId].history.speedDelta < 0
+                      ? `慢 ${Math.abs(typingStates[q.questionId].history.speedDelta)} 字/分`
+                      : '与历史最高持平' }}
+                </template>
               </div>
               <div class="action-buttons">
               <!-- 开始/重新打字按钮 -->
@@ -1110,6 +1137,13 @@
     <!-- PDF预览组件 -->
     <pdf-preview ref="pdfPreviewRef" />
     <student-feedback-dialog v-model="feedbackVisible" :lesson-id="lessonId" />
+    <typing-rank-board
+      v-if="typingRankEnabled && typingRankQuestionId"
+      :lesson-id="lessonId"
+      :question-id="typingRankQuestionId"
+      :answer="answers[typingRankQuestionId] || ''"
+      :running="Boolean(typingStates[typingRankQuestionId]?.started && !typingStates[typingRankQuestionId]?.submitted)"
+    />
     <el-dialog v-model="textPreviewVisible" title="作品预览" width="90%" destroy-on-close>
       <practical-text-preview v-if="textPreviewAttachmentId" :attachment-id="textPreviewAttachmentId" />
     </el-dialog>
@@ -1122,6 +1156,8 @@
 import QuestionMedia from '@/components/QuestionMedia/QuestionMedia.vue';
 import { slotImages } from '@/utils/questionMedia';
 import StudentSpaceSwitch from "@/components/StudentSpaceSwitch"
+import CompanionClassEntry from "@/components/StudyCompanion/ClassEntry.vue";
+import TypingRankBoard from "@/components/TypingRankBoard/index.vue";
 import PlatformLogo from "@/components/PlatformLogo/index.vue";
 import studentLogo from "@/assets/logo/logo.png";
 import { formatPracticalFileSize, practicalFileNameLimit } from '@/utils/practicalFileDisplay';
@@ -1139,6 +1175,7 @@ import {
   markClassroomTaskState,
 } from "@/api/business/studentHome";
 import { checkCurrentCountyExam } from "@/api/business/countyExam";
+import { startTypingRank } from "@/api/business/typingRank";
 import { updateUserPwd } from "@/api/system/user";
 import useUserStore from "@/store/modules/user";
 import { useRouter } from "vue-router";
@@ -1193,6 +1230,7 @@ const guideSheetBindingId = ref(null);
 const activeLearningMode = ref("daily");
 const guideSheetRef = ref(null);
 const accessCheckFailed = ref(false);
+const companionExamBlocked = ref(true);
 const allQuestions = ref([]);
 const lessonConfig = ref({
   shuffleMode: 0,
@@ -1544,6 +1582,8 @@ function retryWrongQuestion(questionId) {
 // 打字题状态管理
 const typingStates = ref({});
 const timerIntervals = {};
+const typingRankEnabled = ref(false);
+const typingRankQuestionId = ref(null);
 // 拼音提示按题目独立保存，仅存在于当前页面内存；不写入答案、localStorage 或服务器。
 const typingPinyin = createTypingPinyinController();
 
@@ -1560,7 +1600,11 @@ const typingQuestions = computed(() =>
 );
 
 // 切换课程或重新进入页面时回到默认隐藏；同一页面内重新打字不清除该题显示状态。
-watch(lessonId, () => typingPinyin.reset(), { flush: "sync" });
+watch(lessonId, () => {
+  typingPinyin.reset();
+  typingRankEnabled.value = false;
+  typingRankQuestionId.value = null;
+}, { flush: "sync" });
 onActivated(() => typingPinyin.reset());
 // 只在题目正文变化时重算已展开题目的注音；答案和计时变化不会触发。
 watch(
@@ -1821,7 +1865,9 @@ async function fetchData(opts = {}) {
   try {
     // 区域抽测检查失败时停止加载日常课程，避免网络异常导致优先级失效。
     const countyExamRes = await checkCurrentCountyExam();
+    if (sequence !== lessonFetchSequence) return;
     if (countyExamRes.data?.hasExam && !countyExamRes.data?.ended) {
+      companionExamBlocked.value = true;
       router.replace("/student/county-exam");
       return;
     }
@@ -1838,9 +1884,11 @@ async function fetchData(opts = {}) {
     if (res.hasLesson) await resolveMissingPracticalModes(res.questions || [], res.lessonId);
     if (sequence !== lessonFetchSequence) return;
     if (res.blockedByCountyExam) {
+      companionExamBlocked.value = true;
       router.replace("/student/county-exam");
       return;
     }
+    companionExamBlocked.value = false;
     hasLesson.value = res.hasLesson || false;
     hasGuideSheet.value = false;
     guideSheetBindingId.value = null;
@@ -1855,6 +1903,8 @@ async function fetchData(opts = {}) {
       const theoryChanged = Number(res.theoryRevision || 0) !== theoryRevision.value || lessonId.value !== res.lessonId;
       const typingChanged = Number(res.typingRevision || 0) !== typingRevision.value || lessonId.value !== res.lessonId;
       if (typingChanged) {
+        typingRankEnabled.value = false;
+        typingRankQuestionId.value = null;
         for (const q of allQuestions.value) {
           if (q.questionType !== 'typing') continue;
           clearInterval(timerIntervals[q.questionId]);
@@ -2100,6 +2150,7 @@ function initTypingStates() {
       bestSpeed: submitted?.typingSpeed ?? null,
       bestAccuracy: submitted?.accuracyRate ?? null,
       bestCompletion: submitted?.completionRate ?? null,
+      history: null,
     };
     
     // 如果已提交，恢复之前的文本
@@ -2122,6 +2173,18 @@ function startTypingPractice(qid) {
 
   state.started = true;
   state.startTime = Date.now();
+
+  // 实时榜按本轮开始时间计算进度；教师关闭后后端会返回 enabled=false，前端不再展示。
+  startTypingRank({ lessonId: lessonId.value, questionId: qid })
+    .then((res) => {
+      if (!state.started || state.submitted) return;
+      typingRankQuestionId.value = qid;
+      typingRankEnabled.value = res.data?.enabled !== false;
+    })
+    .catch(() => {
+      typingRankEnabled.value = false;
+      typingRankQuestionId.value = null;
+    });
 
   // 聚焦输入框
   nextTick(() => {
@@ -2295,9 +2358,17 @@ function autoSubmitTyping(qid) {
         state.bestSpeed = best.typingSpeed;
         state.bestAccuracy = best.accuracyRate;
         state.bestCompletion = best.completionRate;
+        state.history = best.typingHistory || null;
         submittedAnswers.value[qid] = best;
       }
-      ElMessage.success(`打字成绩已提交！本轮最高: ${state.bestScore}分`);
+      const historyDelta = Number(state.history?.speedDelta)
+      if (state.history?.isBaseline) {
+        ElMessage.success(`打字成绩已提交！已建立个人基准：${state.history.currentSpeed} 字/分`);
+      } else if (Number.isFinite(historyDelta) && historyDelta > 0) {
+        ElMessage.success(`打字成绩已提交！比历史最高更快 ${historyDelta} 字/分`);
+      } else {
+        ElMessage.success(`打字成绩已提交！本轮最高: ${state.bestScore}分`);
+      }
     })
     .catch((error) => {
       state.submitting = false;
@@ -3152,6 +3223,31 @@ onUnmounted(() => {
   font-size: 12px;
   line-height: 1.7;
   color: #529b2e;
+}
+
+.typing-history-note {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f4f4f5;
+  color: #606266;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.typing-history-note.is-baseline {
+  background: #ecf5ff;
+  color: #409eff;
+}
+
+.typing-history-note.is-faster {
+  background: #f0f9eb;
+  color: #529b2e;
+  font-weight: 600;
+}
+
+.typing-history-note.is-slower {
+  background: #fdf6ec;
+  color: #e6a23c;
 }
 
 /* 分数显示 */

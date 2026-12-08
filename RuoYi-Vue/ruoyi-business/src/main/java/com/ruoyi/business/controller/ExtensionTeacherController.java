@@ -48,6 +48,11 @@ public class ExtensionTeacherController {
         service.renameSeat(id,sid,seatNo);
         return AjaxResult.success();
     }
+    @PutMapping("/classes/{id}/members/{sid}/reset-password")
+    public AjaxResult resetMemberPassword(@PathVariable Long id,@PathVariable Long sid) {
+        service.resetMemberPassword(id,sid);
+        return AjaxResult.success("已重置为初始密码");
+    }
     @PostMapping("/classes/{id}/lessons/{lessonId}/members")
     public AjaxResult addLessonMembers(@PathVariable Long id,@PathVariable Long lessonId,@RequestBody Map<String,List<Long>> body) {
         return AjaxResult.success(service.addLessonMembers(id,lessonId,body==null?null:body.get("studentIds")));

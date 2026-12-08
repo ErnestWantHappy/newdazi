@@ -10,33 +10,8 @@
               <el-tag type="info" size="small">{{ examName }}</el-tag>
             </div>
           </template>
-          <el-form ref="examRef" :model="form" :rules="rules" label-width="80px">
-            <el-row>
-              <el-col :span="12">
-                <el-form-item label="年级" prop="grade">
-                  <el-select v-model="form.grade" placeholder="请选择年级" style="width:100%">
-                    <el-option
-                      v-for="dict in biz_grade"
-                      :key="dict.value"
-                      :label="dict.label"
-                      :value="parseInt(dict.value)"
-                    ></el-option>
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="学期" prop="semester">
-                  <el-select v-model="form.semester" placeholder="请选择学期" style="width:100%">
-                    <el-option
-                      v-for="dict in biz_semester"
-                      :key="dict.value"
-                      :label="dict.label"
-                      :value="dict.value"
-                    ></el-option>
-                  </el-select>
-                </el-form-item>
-              </el-col>
-            </el-row>
+          <el-form :model="form" label-width="80px">
+            <el-form-item label="场次年级">{{ form.grade ? form.grade + '年级' : '未设置' }}</el-form-item>
 
             <!-- 出题模式设置 -->
             <el-divider content-position="left">出题设置</el-divider>
@@ -123,16 +98,7 @@
                 </div>
                 <div v-else-if="scope.row.questionType === 'typing'" class="typing-info">
                   <span>总字数：{{ scope.row.wordCount || 0 }}</span>
-                  <span style="margin-left: 15px;">时长：</span>
-                  <el-input-number 
-                    v-model="scope.row.typingDuration" 
-                    :min="1" :max="30" size="small" 
-                    controls-position="right"
-                    style="width: 100px; margin-right: 4px;"
-                  /> 分钟
-                  <span style="margin-left: 8px; color: #909399; font-size: 11px;">
-                    {{ getTypingDurationHint(scope.row) }}
-                  </span>
+                  <span style="margin-left: 15px;">题库时长：{{ scope.row.typingDuration > 0 ? scope.row.typingDuration : 5 }} 分钟</span>
                 </div>
                 <!-- 操作题显示评分标准 -->
                 <div v-else-if="scope.row.questionType === 'practical'" class="scoring-info">
@@ -233,7 +199,7 @@
                 </div>
                 <div v-else-if="scope.row.questionType === 'typing'" class="typing-info">
                   <span>总字数：{{ scope.row.wordCount || 0 }}</span>
-                  <span style="margin-left: 15px;">时长：{{ scope.row.typingDuration || 0 }} 分钟</span>
+                  <span style="margin-left: 15px;">时长：{{ scope.row.typingDuration > 0 ? scope.row.typingDuration : 5 }} 分钟</span>
                 </div>
                 <!-- 操作题显示评分标准 -->
                 <div v-else-if="scope.row.questionType === 'practical'" class="scoring-info">
@@ -318,7 +284,6 @@ const examId = ref(null);
 
 const form = ref({
   grade: null,
-  semester: null,
   shuffleMode: 0,
   randomChoiceCount: 0,
   randomJudgmentCount: 0,
@@ -340,11 +305,6 @@ const queryParams = ref({
   orderByColumn: 'createTime',
   isAsc: 'desc',
 });
-
-const rules = {
-  grade: [{ required: true, message: "年级不能为空", trigger: "change" }],
-  semester: [{ required: true, message: "学期不能为空", trigger: "change" }]
-};
 
 // 总分计算（与教师端逻辑一致）
 const totalScore = computed(() => {
@@ -415,57 +375,31 @@ function sortQuestions() {
 }
 
 // 提交表单 — 先更新抽测配置，再保存题目
-function submitForm() {
-  proxy.$refs["examRef"].validate(valid => {
-    if (valid) {
-      if (totalScore.value !== 100) {
-        proxy.$modal.msgError(`当前总分为 ${totalScore.value} 分，必须凑满 100 分才能保存！`);
-        return;
-      }
-      if (hasInconsistentScores.value) {
-        proxy.$modal.msgError('随机抽题模式下，同一题型的分值必须一致！');
-        return;
-      }
-
-      sortQuestions();
-      
-      // 1. 更新抽测的出题模式配置
-      const examData = {
-        examId: examId.value,
-        shuffleMode: form.value.shuffleMode,
-        randomChoiceCount: form.value.randomChoiceCount,
-        randomJudgmentCount: form.value.randomJudgmentCount,
-        totalScore: totalScore.value,
-      };
-
-      // 2. 构造题目数据
-      const questionsPayload = selectedQuestions.value
-        .sort((a, b) => Number(a.orderNum || 0) - Number(b.orderNum || 0))
-        .map((item, index) => ({
-          questionId: item.questionId,
-          questionScore: Number(item.questionScore || 0),
-          orderNum: index + 1,
-        }));
-
-      // 先更新抽测配置，再保存题目
-      updateCountyExam(examData).then(() => {
-        return saveCountyExamQuestions(examId.value, questionsPayload);
-      }).then(() => {
-        proxy.$modal.msgSuccess("组卷已保存");
-        router.push('/county-exam');
-      });
-    }
-  });
-}
-
-function getDefaultSemester() {
-  const now = new Date();
-  const month = now.getMonth() + 1;
-  if (month >= 2 && month <= 7) {
-    return '1';
-  } else {
-    return '0';
+async function submitForm() {
+  if (totalScore.value !== 100) {
+    proxy.$modal.msgError(`当前总分为 ${totalScore.value} 分，必须凑满 100 分才能保存！`);
+    return;
   }
+  if (hasInconsistentScores.value) {
+    proxy.$modal.msgError('随机抽题模式下，同一题型的分值必须一致！');
+    return;
+  }
+  sortQuestions();
+  await updateCountyExam({
+    examId: examId.value,
+    shuffleMode: form.value.shuffleMode,
+    randomChoiceCount: form.value.randomChoiceCount,
+    randomJudgmentCount: form.value.randomJudgmentCount,
+    totalScore: totalScore.value,
+  });
+  const questions = selectedQuestions.value.map((item, index) => ({
+    questionId: item.questionId,
+    questionScore: Number(item.questionScore || 0),
+    orderNum: index + 1,
+  }));
+  await saveCountyExamQuestions(examId.value, questions);
+  proxy.$modal.msgSuccess("组卷已保存");
+  router.push('/county-exam');
 }
 
 function formatJudgeAnswer(answer) {
@@ -482,25 +416,6 @@ function formatJudgeAnswer(answer) {
     return '错';
   }
   return normalized || '未配置';
-}
-
-// 打字题时长推荐提示
-function getTypingDurationHint(row) {
-  const wordCount = row.wordCount || 0;
-  if (wordCount === 0 || !row.typingDuration) return '';
-  
-  const grade = form.value.grade || 7;
-  const baseSpeed = grade <= 6 ? 20 : 40;
-  const recommendedMin = Math.ceil(wordCount / baseSpeed);
-  const duration = row.typingDuration;
-  
-  if (duration === recommendedMin) {
-    return '✓ 推荐时长';
-  } else if (duration < recommendedMin) {
-    return `⚠️ 时间较短，推荐 ${recommendedMin} 分钟，可能导致整体分数偏低`;
-  } else {
-    return `⚠️ 时间较长，推荐 ${recommendedMin} 分钟，可能导致整体分数偏高`;
-  }
 }
 
 function stripHtml(html) {
@@ -649,7 +564,6 @@ function initialize() {
     
     form.value = {
       grade: exam.examGrade || null,
-      semester: getDefaultSemester(),
       shuffleMode: exam.shuffleMode ?? 0,
       randomChoiceCount: exam.randomChoiceCount ?? 0,
       randomJudgmentCount: exam.randomJudgmentCount ?? 0,

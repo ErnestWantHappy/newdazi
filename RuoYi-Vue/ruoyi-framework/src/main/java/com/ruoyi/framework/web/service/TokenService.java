@@ -1,6 +1,7 @@
 package com.ruoyi.framework.web.service;
 
 import java.util.HashMap;
+import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import javax.servlet.http.HttpServletRequest;
@@ -118,6 +119,42 @@ public class TokenService
             redisCache.deleteObject(userKey);
             onlinePresenceService.forget(user);
         }
+    }
+
+    /**
+     * 踢掉指定用户的全部或除当前令牌外的登录会话。
+     *
+     * <p>学生密码被重置后必须让旧密码建立的会话失效，否则旧标签页仍能继续作答。
+     * 当前用 SCAN 逐条核对，避免维护不完整的用户会话索引；该方法只在改密等低频操作调用。</p>
+     */
+    public int kickUserSessions(Long userId, String exceptToken)
+    {
+        if (userId == null)
+        {
+            return 0;
+        }
+        Collection<String> keys = redisCache.scanKeys(CacheConstants.LOGIN_TOKEN_KEY + "*", 1000);
+        int kicked = 0;
+        for (String key : keys)
+        {
+            LoginUser user = redisCache.getCacheObject(key);
+            if (user == null || !userId.equals(user.getUserId()))
+            {
+                continue;
+            }
+            if (StringUtils.isNotEmpty(exceptToken) && exceptToken.equals(user.getToken()))
+            {
+                continue;
+            }
+            redisCache.deleteObject(key);
+            onlinePresenceService.forget(user);
+            kicked++;
+        }
+        if (kicked > 0)
+        {
+            log.info("用户密码变更后已踢下线 {} 个旧会话，userId={}", kicked, userId);
+        }
+        return kicked;
     }
 
     /**

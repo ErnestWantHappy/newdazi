@@ -22,7 +22,8 @@ const useUserStore = defineStore(
       schools: [],
       currentDeptId: null,
       needsSchoolSelection: needsSchoolSelection(),
-      needChangePwd: false
+      needChangePwd: false,
+      passwordChangeLocked: false
     }),
     actions: {
       // 登录
@@ -76,14 +77,15 @@ const useUserStore = defineStore(
               this.currentDeptId = schools[0].deptId
             }
             this.needsSchoolSelection = needsSchoolSelection()
+            this.passwordChangeLocked = !!res.passwordChangeLocked
             /* 初始密码提示 */
-            if(res.isDefaultModifyPwd) {
+            if(!this.passwordChangeLocked && res.isDefaultModifyPwd) {
               ElMessageBox.confirm('您的密码还是初始密码，请修改密码！',  '安全提示', {  confirmButtonText: '确定',  cancelButtonText: '取消',  type: 'warning' }).then(() => {
                 router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
               }).catch(() => {})
             }
             /* 过期密码提示 */
-            if(!res.isDefaultModifyPwd && res.isPasswordExpired) {
+            if(!this.passwordChangeLocked && !res.isDefaultModifyPwd && res.isPasswordExpired) {
               ElMessageBox.confirm('您的密码已过期，请尽快修改密码！',  '安全提示', {  confirmButtonText: '确定',  cancelButtonText: '取消',  type: 'warning' }).then(() => {
                 router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
               }).catch(() => {})
@@ -106,6 +108,7 @@ const useUserStore = defineStore(
             this.currentDeptId = null
             this.needsSchoolSelection = false
             this.needChangePwd = false
+            this.passwordChangeLocked = false
             useStudentSpace().reset()
             usePermissionStore().routesReady = false
             removeToken()

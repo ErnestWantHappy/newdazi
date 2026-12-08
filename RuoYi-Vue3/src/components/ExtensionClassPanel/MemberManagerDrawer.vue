@@ -34,6 +34,7 @@ const members = shallowRef([])
 const membersLoading = shallowRef(false)
 const memberError = shallowRef('')
 const memberRemoving = shallowRef(null)
+const memberResetting = shallowRef(null)
 
 const renameVisible = shallowRef(false)
 const renameRow = shallowRef(null)
@@ -125,6 +126,7 @@ function resetForOpen() {
   members.value = []
   memberError.value = ''
   memberRemoving.value = null
+  memberResetting.value = null
   renameVisible.value = false
   renameRow.value = null
   renameValue.value = ''
@@ -336,6 +338,31 @@ async function removeMember(row) {
     memberError.value = error?.message || '移出失败，请稍后重试'
   } finally {
     memberRemoving.value = null
+  }
+}
+
+async function resetMemberPassword(row) {
+  try {
+    await ElMessageBox.confirm(
+      `将 ${row.student_name} 的密码重置为初始密码 123456？该学生所有已登录设备会被强制下线。`,
+      '重置成员密码',
+      { type: 'warning', confirmButtonText: '确认重置' }
+    )
+  } catch {
+    return
+  }
+  const id = classId.value
+  if (!id || memberResetting.value !== null) return
+  memberResetting.value = row.student_id
+  memberError.value = ''
+  try {
+    await api.resetExtensionMemberPassword(id, row.student_id)
+    if (classId.value !== id) return
+    ElMessage.success('密码已重置为 123456，旧登录会话已下线')
+  } catch (error) {
+    memberError.value = error?.message || '密码重置失败，请稍后重试'
+  } finally {
+    memberResetting.value = null
   }
 }
 
@@ -591,8 +618,16 @@ async function submitImport() {
               </el-button>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="80" align="right">
+          <el-table-column label="操作" width="180" align="right">
             <template #default="{ row }">
+              <el-button
+                link
+                type="warning"
+                :loading="memberResetting === row.student_id"
+                @click="resetMemberPassword(row)"
+              >
+                重置密码
+              </el-button>
               <el-button
                 link
                 type="danger"

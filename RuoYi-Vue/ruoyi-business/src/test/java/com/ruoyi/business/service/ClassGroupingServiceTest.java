@@ -1,7 +1,9 @@
 package com.ruoyi.business.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
@@ -263,6 +265,107 @@ class ClassGroupingServiceTest
         verify(mapper, never()).insertSnapshot(anyMap());
     }
 
+    @Test
+    void shouldPreviewByGroupCountForFortyStudents()
+    {
+        when(mapper.selectClassStudents(9L, "2025", "1")).thenReturn(students(40));
+        Map<String, Object> request = new HashMap<String, Object>();
+        request.put("groupCount", 9);
+
+        Map<String, Object> result = service.previewScheme(200L, 9L, "2025", "1", request);
+
+        List<Map<String, Object>> groups = (List<Map<String, Object>>) result.get("groups");
+        assertEquals(9, groups.size());
+        int total = 0;
+        for (Map<String, Object> group : groups)
+        {
+            int size = ((List<?>) group.get("studentIds")).size();
+            assertTrue(size == 4 || size == 5);
+            total += size;
+        }
+        assertEquals(40, total);
+    }
+
+    @Test
+    void shouldPreviewByMembersPerGroup()
+    {
+        when(mapper.selectClassStudents(9L, "2025", "1")).thenReturn(students(40));
+        Map<String, Object> request = new HashMap<String, Object>();
+        request.put("membersPerGroup", 6);
+
+        Map<String, Object> result = service.previewScheme(200L, 9L, "2025", "1", request);
+
+        List<Map<String, Object>> groups = (List<Map<String, Object>>) result.get("groups");
+        assertEquals(7, groups.size());
+        int total = 0;
+        for (Map<String, Object> group : groups)
+        {
+            int size = ((List<?>) group.get("studentIds")).size();
+            assertTrue(size == 5 || size == 6);
+            total += size;
+        }
+        assertEquals(40, total);
+    }
+
+    @Test
+    void shouldAllowEmptyGroupWithoutGhostLeader()
+    {
+        when(mapper.selectClassStudents(9L, "2025", "1"))
+                .thenReturn(java.util.Arrays.asList(student(101L), student(102L)));
+        when(mapper.selectNextSchemeVersion(9L, "2025", "1", "九组")).thenReturn(1);
+        when(mapper.insertScheme(anyMap())).thenAnswer(invocation -> {
+            invocation.<Map<String, Object>>getArgument(0).put("schemeId", 500L);
+            return 1;
+        });
+        when(mapper.insertGroup(anyMap())).thenAnswer(invocation -> {
+            invocation.<Map<String, Object>>getArgument(0).put("groupId", 600L);
+            return 1;
+        });
+        Map<String, Object> stored = new LinkedHashMap<String, Object>();
+        stored.put("schemeId", 500L);
+        when(mapper.selectScheme(500L)).thenReturn(stored);
+        when(mapper.selectGroups(500L)).thenReturn(new ArrayList<Map<String, Object>>());
+        when(mapper.selectMembers(500L)).thenReturn(new ArrayList<Map<String, Object>>());
+
+        Map<String, Object> emptyGroup = new HashMap<String, Object>();
+        emptyGroup.put("studentIds", Collections.emptyList());
+        Map<String, Object> filledGroup = new HashMap<String, Object>();
+        filledGroup.put("studentIds", java.util.Arrays.asList(101L, 102L));
+        Map<String, Object> request = new HashMap<String, Object>();
+        request.put("schemeName", "九组");
+        request.put("groups", java.util.Arrays.asList(emptyGroup, filledGroup));
+
+        service.saveScheme(200L, 9L, "2025", "1", request);
+
+        ArgumentCaptor<Map<String, Object>> groupCaptor = mapCaptor();
+        verify(mapper, org.mockito.Mockito.times(2)).insertGroup(groupCaptor.capture());
+        assertNull(groupCaptor.getAllValues().get(0).get("leaderStudentId"));
+    }
+
+    @Test
+    void shouldRejectEmptyGroupWithLeader()
+    {
+        when(mapper.selectClassStudents(9L, "2025", "1"))
+                .thenReturn(java.util.Arrays.asList(student(101L), student(102L)));
+        when(mapper.selectNextSchemeVersion(9L, "2025", "1", "九组")).thenReturn(1);
+        when(mapper.insertScheme(anyMap())).thenAnswer(invocation -> {
+            invocation.<Map<String, Object>>getArgument(0).put("schemeId", 500L);
+            return 1;
+        });
+        Map<String, Object> group = new HashMap<String, Object>();
+        group.put("studentIds", Collections.emptyList());
+        group.put("leaderStudentId", 101L);
+        Map<String, Object> request = new HashMap<String, Object>();
+        request.put("schemeName", "九组");
+        request.put("groups", Collections.singletonList(group));
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> service.saveScheme(200L, 9L, "2025", "1", request));
+
+        assertEquals("空分组不能指定组长", error.getMessage());
+        verify(mapper, never()).insertGroup(anyMap());
+    }
+
     private static BizLesson ownedLesson()
     {
         BizLesson lesson = new BizLesson();
@@ -277,6 +380,13 @@ class ClassGroupingServiceTest
         Map<String, Object> student = new HashMap<String, Object>();
         student.put("studentId", studentId);
         return student;
+    }
+
+    private static List<Map<String, Object>> students(int count)
+    {
+        List<Map<String, Object>> students = new ArrayList<Map<String, Object>>();
+        for (int i = 1; i <= count; i++) students.add(student((long) i));
+        return students;
     }
 
     private static Map<String, Object> layoutItem(Long studentId)

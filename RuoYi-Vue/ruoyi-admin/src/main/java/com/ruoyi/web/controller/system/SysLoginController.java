@@ -72,6 +72,9 @@ public class SysLoginController
     @Autowired
     private com.ruoyi.business.mapper.BizStudentMapper bizStudentMapper;
 
+    @Autowired
+    private com.ruoyi.business.service.PasswordSecurityService passwordSecurityService;
+
     /**
      * 获取用户信息
      * 
@@ -104,6 +107,8 @@ public class SysLoginController
         ajax.put("permissions", permissions);
         ajax.put("schools", loginUser.getManageDepts());
         ajax.put("currentDeptId", loginUser.getDeptId());
+        // 学生所在行政班关闭自助改密时，前端隐藏入口，后端 updatePwd 仍会再次拒绝。
+        ajax.put("passwordChangeLocked", student != null && passwordSecurityService.isClassLocked(student));
         ajax.put("isDefaultModifyPwd", initPasswordIsModify(user.getPwdUpdateDate()));
         ajax.put("isPasswordExpired", passwordIsExpiration(user.getPwdUpdateDate()));
         return ajax;

@@ -32,6 +32,8 @@ export const removeExtensionMember = (id, sid) => request({ url: `${teacher}/cla
 export const renameExtensionMember = (id, sid, displayName) => request({ url: `${teacher}/classes/${id}/members/${sid}/name`, method: 'put', data: { displayName } })
 // 座位号只在本拓展班使用，班级内唯一。
 export const updateExtensionMemberSeat = (id, sid, seatNo) => request({ url: `${teacher}/classes/${id}/members/${sid}/seat`, method: 'put', data: { seatNo } })
+// 拓展班成员可能来自不同行政班，负责人可直接把本班有效成员重置为初始密码。
+export const resetExtensionMemberPassword = (id, sid) => request({ url: `${teacher}/classes/${id}/members/${sid}/reset-password`, method: 'put' })
 export const createExtensionLesson = (id, data) => request({ url: `${teacher}/classes/${id}/lessons`, method: 'post', data })
 // 只把本班活跃成员补进当前课的冻结名单，历史课名单不受影响。
 export const addExtensionLessonMembers = (id, lessonId, studentIds) => request({ url: `${teacher}/classes/${id}/lessons/${lessonId}/members`, method: 'post', data: { studentIds } })

@@ -15,11 +15,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="autoAdvanceReadyTime" column="auto_advance_ready_time" />
         <result property="theoryOpen"    column="theory_open"    />
         <result property="practicalOpen" column="practical_open" />
+        <result property="typingRankEnabled" column="typing_rank_enabled" />
     </resultMap>
 
     <sql id="selectBizLessonAssignmentVo">
         select assignment_id, lesson_id, entry_year, class_code, assigner_id, dept_id, assign_time,
-               auto_advance_ready_time, theory_open, practical_open from biz_lesson_assignment
+               auto_advance_ready_time, theory_open, practical_open, typing_rank_enabled
+        from biz_lesson_assignment
     </sql>
 
     <select id="selectBizLessonAssignmentList" parameterType="BizLessonAssignment" resultMap="BizLessonAssignmentResult">
@@ -67,7 +69,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="assignerId != null">assigner_id = #{assignerId},</if>
             <if test="deptId != null">dept_id = #{deptId},</if>
             <if test="assignTime != null">assign_time = #{assignTime},</if>
+            <if test="typingRankEnabled != null">typing_rank_enabled = #{typingRankEnabled},</if>
         </trim>
+        where assignment_id = #{assignmentId}
+    </update>
+
+    <update id="updateTypingRankEnabled">
+        update biz_lesson_assignment
+        set typing_rank_enabled = #{enabled}
         where assignment_id = #{assignmentId}
     </update>
 

@@ -111,6 +111,12 @@ public class StudentHomeController extends BaseController
     private com.ruoyi.business.service.TheoryRedoService theoryRedoService;
 
     @Autowired
+    private com.ruoyi.business.service.TypingHistoryService typingHistoryService;
+
+    @Autowired
+    private com.ruoyi.business.service.TypingRankService typingRankService;
+
+    @Autowired
     private PracticalArtifactService practicalArtifactService;
 
     @Autowired
@@ -735,6 +741,14 @@ public class StudentHomeController extends BaseController
                     answer.setTypingSpeed(resolvedStats.getTypingSpeed());
                     answer.setAccuracyRate(resolvedStats.getAccuracyRate());
                     answer.setCompletionRate(resolvedStats.getCompletionRate());
+                    // 历史比较只取同学生、同题、同题面内容的正式提交；首次提交建立基准。
+                    answer.setTypingCompletedCount(completedCount);
+                    answer.setTypingCorrectCount(correctCount);
+                    String contentHash = typingHistoryService.contentHash(original);
+                    answer.setTypingContentHash(contentHash);
+                    Map<String, Object> historySummary = typingHistoryService.summary(studentId, questionId, contentHash);
+                    answer.setTypingHistoryAttemptCount((Integer) historySummary.get("attemptCount"));
+                    answer.setTypingHistoryBestSpeed((Integer) historySummary.get("bestSpeed"));
                 }
             }
             
@@ -761,6 +775,7 @@ public class StudentHomeController extends BaseController
             if (!Boolean.TRUE.equals(savedAnswer.getTypingSubmission())) continue;
             BizStudentAnswer persisted = studentAnswerMapper.selectLatestByStudentLessonQuestion(
                     studentId, lessonId, savedAnswer.getQuestionId());
+            typingHistoryService.append(savedAnswer);
             if (persisted != null && persisted.getScore() != null) {
                 totalScore += persisted.getScore().intValue() - savedAnswer.getScore().intValue();
                 Map<String, Object> result = new java.util.HashMap<>();
@@ -769,7 +784,21 @@ public class StudentHomeController extends BaseController
                 result.put("typingSpeed", persisted.getTypingSpeed());
                 result.put("accuracyRate", persisted.getAccuracyRate());
                 result.put("completionRate", persisted.getCompletionRate());
+                int currentSpeed = savedAnswer.getTypingSpeed() == null ? 0 : savedAnswer.getTypingSpeed();
+                int attemptCount = savedAnswer.getTypingHistoryAttemptCount() == null
+                        ? 0 : savedAnswer.getTypingHistoryAttemptCount();
+                Integer historicalBestSpeed = savedAnswer.getTypingHistoryBestSpeed();
+                Map<String, Object> typingHistory = new java.util.HashMap<>();
+                typingHistory.put("isBaseline", attemptCount == 0);
+                typingHistory.put("currentSpeed", currentSpeed);
+                typingHistory.put("historicalBestSpeed", historicalBestSpeed);
+                typingHistory.put("speedDelta", historicalBestSpeed == null ? null : currentSpeed - historicalBestSpeed);
+                typingHistory.put("attemptCount", attemptCount + 1);
+                result.put("typingHistory", typingHistory);
                 typingResults.put(savedAnswer.getQuestionId(), result);
+                typingRankService.markFinal(student, lessonId, savedAnswer.getQuestionId(),
+                        persisted.getScore(), persisted.getTypingSpeed(),
+                        persisted.getAccuracyRate(), persisted.getCompletionRate());
             }
         }
 

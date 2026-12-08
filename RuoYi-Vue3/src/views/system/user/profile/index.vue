@@ -44,7 +44,7 @@
                   <el-tab-pane label="基本资料" name="userinfo">
                      <userInfo :user="state.user" />
                   </el-tab-pane>
-                  <el-tab-pane label="修改密码" name="resetPwd">
+                  <el-tab-pane v-if="!userStore.passwordChangeLocked" label="修改密码" name="resetPwd">
                      <resetPwd />
                   </el-tab-pane>
                </el-tabs>
@@ -59,8 +59,10 @@ import userAvatar from "./userAvatar"
 import userInfo from "./userInfo"
 import resetPwd from "./resetPwd"
 import { getUserProfile } from "@/api/system/user"
+import useUserStore from "@/store/modules/user"
 
 const route = useRoute()
+const userStore = useUserStore()
 const selectedTab = ref("userinfo")
 const state = reactive({
   user: {},
@@ -78,7 +80,7 @@ function getUser() {
 
 onMounted(() => {
   const activeTab = route.params && route.params.activeTab
-  if (activeTab) {
+  if (activeTab && !(userStore.passwordChangeLocked && activeTab === "resetPwd")) {
     selectedTab.value = activeTab
   }
   getUser()

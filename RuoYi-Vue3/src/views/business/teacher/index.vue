@@ -1,6 +1,7 @@
 <template>
   <div class="app-container teacher-dashboard">
     <ResearchNotificationBar />
+    <PasswordSecurityAlert />
     <div v-if="countyGradingEntry.hasTask" class="county-grading-entry" @click="goToCountyExamGrading">
       <div>
         <strong>区域抽测评卷</strong>
@@ -96,6 +97,19 @@
                     >
                       <el-icon><Reading /></el-icon>
                       <span>教材</span>
+                    </button>
+                    <button
+                      v-if="showLessonCompanion(lesson)"
+                      type="button"
+                      class="companion-chip"
+                      :class="{ 'is-unbound': !isCompanionBound(lesson) }"
+                      :title="isCompanionBound(lesson)
+                        ? '打开本课智能学伴'
+                        : '尚未绑定教材课次，点击前往课程设计绑定'"
+                      @click.stop="openLessonCompanion(lesson, group)"
+                    >
+                      <el-icon><Compass /></el-icon>
+                      <span>学伴</span>
                     </button>
                     <div v-if="lesson.courseType === 'shared'" class="shared-course-meta">
                       <span class="shared-tag">共享课程</span>
@@ -446,6 +460,7 @@ import ExtensionClassPanel from '@/components/ExtensionClassPanel'
 import useExtensionUser from '@/store/modules/user'
 const extensionAllowed = computed(() => { const roles = useExtensionUser().roles; return roles.includes('admin') || roles.includes('teacher') })
 import ResearchNotificationBar from '@/views/business/researchActivity/components/ResearchNotificationBar.vue'
+import PasswordSecurityAlert from '@/components/PasswordSecurityAlert'
 import { computed, ref, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getDashboardData, getDashboardPracticalStatus } from '@/api/business/teacher';
@@ -460,7 +475,9 @@ import {
   updateAdvancePolicy
 } from '@/api/business/lesson';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, Close, Edit, Check, DataLine, Connection, Cpu, Monitor, MoreFilled, DArrowRight, Setting, View, Reading } from '@element-plus/icons-vue';
+import { Plus, Close, Edit, Check, DataLine, Connection, Cpu, Monitor, MoreFilled, DArrowRight, Setting, View, Reading, Compass } from '@element-plus/icons-vue';
+import { useCompanionCatalog } from '@/composables/useCompanionCatalog';
+import { useCompanionEntry } from '@/composables/useCompanionEntry';
 import ClassSelectionDialog from './components/ClassSelectionDialog.vue';
 import LessonAdvanceDialog from './components/LessonAdvanceDialog.vue';
 
@@ -471,6 +488,9 @@ const classDialogRef = ref(null);
 const loading = ref(true);
 const gradeGroups = ref([]);
 const deletingLessonIds = ref([]);
+const companionCatalog = useCompanionCatalog();
+const { open: openCompanion, cancel: cancelCompanion } = useCompanionEntry();
+watch(companionCatalog, cancelCompanion);
 
 function hasUngradedPractical(lesson) {
   return (lesson.practicalDeadlineClasses || []).some(item => Number(item.ungradedCount || 0) > 0);
@@ -1009,6 +1029,44 @@ async function openTextbook(lesson) {
   }
 }
 
+function showLessonCompanion(lesson) {
+  if (!companionCatalog.value?.preview) return false;
+  return [3, 4, 5, 6].includes(Number(lesson?.grade))
+    || Boolean(companionCatalog.value?.books?.[lesson?.textbookBookId]?.length);
+}
+
+function isCompanionBound(lesson) {
+  return Boolean(
+    lesson?.textbookBookId
+    && lesson?.textbookSectionKey
+    && companionCatalog.value?.books?.[lesson.textbookBookId]?.includes(lesson.textbookSectionKey)
+  );
+}
+
+async function openLessonCompanion(lesson, group) {
+  if (isCompanionBound(lesson)) {
+    openCompanion('preview', {
+      bookId: lesson.textbookBookId,
+      sectionKey: lesson.textbookSectionKey
+    });
+    return;
+  }
+  if (!lesson?.canDesign) {
+    ElMessage.info('该课程尚未绑定电子教材课次，请联系创建教师在课程设计中绑定');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      '当前课程尚未绑定对应的电子教材课次，绑定后教师首页和学生端顶部均可一键打开智能学伴。是否立即前往课程设计页面进行绑定？',
+      '提示',
+      { confirmButtonText: '去绑定', cancelButtonText: '取消', type: 'info' }
+    );
+    handleEditLesson(lesson, group);
+  } catch {
+    // 教师取消跳转
+  }
+}
+
 function removeLessonFromDashboard(lessonId) {
   const targetId = Number(lessonId);
   gradeGroups.value = gradeGroups.value.map(group => ({
@@ -1314,6 +1372,48 @@ onBeforeUnmount(stopDashboardStatusCalibration);
 }
 
 .textbook-chip .el-icon {
+  font-size: 11px;
+}
+
+.companion-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 7px;
+  margin-bottom: 2px;
+  border: 1px solid #a7f3d0;
+  border-radius: 9px;
+  background: #ecfdf5;
+  color: #059669;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.companion-chip:hover {
+  background: #059669;
+  border-color: #059669;
+  color: #fff;
+}
+
+.companion-chip.is-unbound {
+  border-style: dashed;
+  border-color: #d1d5db;
+  background: #f9fafb;
+  color: #6b7280;
+}
+
+.companion-chip.is-unbound:hover {
+  background: #409eff;
+  border-color: #409eff;
+  border-style: solid;
+  color: #fff;
+}
+
+.companion-chip .el-icon {
   font-size: 11px;
 }
 

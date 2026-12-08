@@ -1,6 +1,20 @@
 # 架构资料索引
 
-2026-12-03 **当前正式 1.30.114**：课堂监控以学号为主身份，去掉 `#`，机位/IP 降到第二行小字；拓展课操作行增加“Python 学情”，学情增加账号、真实班级、当前拓展课座位号、学生×题目矩阵、个人明细和 5 组图表；题单移除只解除关联并保留历史提交；题库 Python/画程题新增“引用”，他人公开 Python 题只复制公开测试点、不复制参考代码与 `analysis`；学生历史成绩分母与分项满分统一按课程全部题计算。独立审查修复薄弱题常见问题、知识点口径、`practical_mode` 判定、比率分母 4 项。无 DDL。release `20261203_classroom_analytics_score_v1`，JAR `34a7aa49…`、首页 `63f55d91…`，产品更新 192/PUBLISHED 真实教师可见，新学情接口真实命中 384 单元格。后端全量 1224/0/4，前端门禁 100/100。详见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)、[业务边界](BUSINESS_BOUNDARIES.md)。真实拓展班入口、真实机位 IP/分组视图、学生历史成绩弹窗待验。
+2026-12-08 **当前正式 1.30.124**：教师首页密码风险提示、拓展班成员重置密码、行政班自助改密锁、改密审计与疑似批量改密预警；教研按创建时间降序；课堂自由组数与空组增删；打字历史对比和 Redis 实时榜。130 已完成正式库迁移、Nginx 可信转发头、前后端切换和真实教师主体验收，产品更新 **202/PUBLISHED**。真实学生打字榜/历史对比、真实机房 NAT/多级代理和机位助手来源仍待补验。详见[业务边界](BUSINESS_BOUNDARIES.md)、[数据模型](DATA_MODEL.md)、[专题](../../contexts/password-security-typing-rank-20261208/tasks.md)和[部署与回滚](DEPLOYMENT_RUNBOOK.md)。
+
+2026-12-08 **历史 1.30.123**。智能学伴切换为 80 端口 Nginx 同源反代，向全平台小学教师与学生开放三上～六下全 8 册 144 课；产品更新 **201/PUBLISHED**，真实教师可见。见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)和[部署与回滚](DEPLOYMENT_RUNBOOK.md)。
+
+2026-12-07 **历史 1.30.122**。智能学伴默认配置仍关闭，大目湾实验学校 2022 级 506 班试点已启用；五上 5a 册 18 个课次接通，当前绑定第 14 课。同版修复学伴书架空册和区域抽测旧草稿覆盖服务器答案。前后端，产品更新 **200/PUBLISHED**，真实教师可见。
+
+2026-12-07 **智能学伴试点入口（1.30.122 已启用）**：教师从书架/阅读器预览本课或八册总览，从课堂监控进学伴看板；学生在有当前课与教材映射时进本课学伴。预览与课堂使用独立实例，平台只跳转、不并库、不传平台身份/学生身份、不自动开关课堂；默认配置仍关闭，当前只为 506 班和已映射课次开放。真实浏览器、双实例隔离、课堂占用和 Linux 运行已验；真实学生机、机房 NAT/座位、奖励语音/作品预览和全 144 课映射待验。配置与验证见[学伴设计](../../contexts/study-companion-20261207/design.md)、[任务与截图](../../contexts/study-companion-20261207/tasks.md)，边界见[业务边界](BUSINESS_BOUNDARIES.md)。
+
+2026-12-07 **历史 1.30.117**。区域抽测支持网页作品、受试学生下载私有素材和操作题小数评分。130 前后端及两处评分列已更新，产品更新 **195/PUBLISHED**。见[业务边界](BUSINESS_BOUNDARIES.md#区域抽测答卷与交卷)、[核心上下文](../../contexts/PROJECT_CORE.md)和[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-12-04 **历史 1.30.116**：区域抽测含选择、判断、打字题的场次无法保存答案和交卷、教研员无法关场的缺陷已修复并上线 130；同版含学生取卷重试、草稿恢复、上传期间锁交卷、组卷死控件清理、未发布导出标记。前后端，无 DDL。release `20261204_county_exam_fix_v1`，JAR `b9ac8c65…`，首页 `ec3e57a2…`，产品更新 **194/PUBLISHED**。线上真实班级抽测全流程尚未演练。答卷持久化与关场边界见[业务边界](BUSINESS_BOUNDARIES.md#区域抽测答卷与交卷)，本机复测见[验收进度](../../PLANS.md#区域抽测混合卷修复)，详见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-12-04 **历史 1.30.115**：修复批改页、学生做题页和 Python 刷题页本机运行 Python 时，程序末尾不带换行的输出（如 `print(..., end=" ")`）导致“运行结束”但结果区空白。根因是本机 Pyodide worker 执行完学生代码后未刷新 `sys.stdout/sys.stderr`；已在 `interactiveWorker.js` 增加结束前刷新。仅前端，无 DDL、无后端或成绩变更。release `20261204_python_flush_fix_v1`，首页 `04c6df49…`；后端仍为 `20261203_classroom_analytics_score_v1/ruoyi-admin.jar`（`34a7aa49…`），产品更新 **193/PUBLISHED**。黄老师账号 `675491` 批改页同题实测输出 `1003 … 1094`；旧首页缓存需 `Ctrl+F5`。详见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-12-03 **历史 1.30.114**：课堂监控以学号为主身份，去掉 `#`，机位/IP 降到第二行小字；拓展课操作行增加“Python 学情”，学情增加账号、真实班级、当前拓展课座位号、学生×题目矩阵、个人明细和 5 组图表；题单移除只解除关联并保留历史提交；题库 Python/画程题新增“引用”，他人公开 Python 题只复制公开测试点、不复制参考代码与 `analysis`；学生历史成绩分母与分项满分统一按课程全部题计算。独立审查修复薄弱题常见问题、知识点口径、`practical_mode` 判定、比率分母 4 项。无 DDL。release `20261203_classroom_analytics_score_v1`，JAR `34a7aa49…`、首页 `63f55d91…`，产品更新 192/PUBLISHED 真实教师可见，新学情接口真实命中 384 单元格。后端全量 1224/0/4，前端门禁 100/100。真实拓展班入口、真实机位 IP/分组视图、学生历史成绩弹窗待验。
 
 2026-12-02 **历史本机记录（已随 1.30.114 上线）**：课堂身份、Python 学情与题库引用本机验收，真实拓展班入口、真实机位助手/分组视图待验。[专题](../../contexts/python-analytics-question-reference-20261202/tasks.md)
 
@@ -99,6 +113,8 @@
 
 | 任务类型 | 必读资料 | 需要时继续读 |
 | --- | --- | --- |
+| 教师密码安全、拓展班重置、自由分组、教研排序、打字历史与实时榜（已发布 1.30.124） | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/password-security-typing-rank-20261208/requirements.md`、`design.md`、`tasks.md`、`ADR-001-password-audit-and-trusted-ip.md`、`ADR-002-typing-history-and-realtime-rank.md` |
+| 智能学伴入口、教师备课预览、课堂看板、学生本课入口（1.30.122 试点已启用，默认配置关闭） | `BUSINESS_BOUNDARIES.md` | `contexts/study-companion-20261207/requirements.md`、`design.md`、`tasks.md`、`ADR-001-origin-isolation-and-no-sso.md` |
 | 课堂监控学号/IP、拓展课 Python 学情、题单移除口径、题库 Python/画程引用（本机未发布） | `BUSINESS_BOUNDARIES.md` | `contexts/python-analytics-question-reference-20261202/requirements.md`、`design.md`、`tasks.md` |
 | 选择题图片、Excel图文导入、私有图片鉴权与保存回执 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/choice-question-media/requirements.md`、`design.md`、`tasks.md`、`ADR-001-additive-media-and-safe-save.md`、`release-1.30.82.md` |
 | Python 操作题批改、最高分代码、无答题行补建、批量采用页面快照保护与窄屏布局 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/python-grading/requirements.md`、`design.md`、`tasks.md`、`release-1.30.88.md`、`release-1.30.89.md`、`release-1.30.90.md`、`ADR-020-python-grading-best-submission-source.md` |

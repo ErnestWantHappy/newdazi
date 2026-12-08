@@ -1,5 +1,6 @@
 package com.ruoyi.business.domain.dto;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -7,7 +8,7 @@ import java.util.List;
  */
 public class CountyExamGradeRequest {
     private Long answerId;
-    private Integer score;
+    private BigDecimal score;
     private List<ScoringDetailRequest> scoringDetails;
 
     public Long getAnswerId() {
@@ -18,11 +19,11 @@ public class CountyExamGradeRequest {
         this.answerId = answerId;
     }
 
-    public Integer getScore() {
+    public BigDecimal getScore() {
         return score;
     }
 
-    public void setScore(Integer score) {
+    public void setScore(BigDecimal score) {
         this.score = score;
     }
 
@@ -36,7 +37,7 @@ public class CountyExamGradeRequest {
 
     public static class ScoringDetailRequest {
         private Long itemId;
-        private Integer score;
+        private BigDecimal score;
 
         public Long getItemId() {
             return itemId;
@@ -46,11 +47,11 @@ public class CountyExamGradeRequest {
             this.itemId = itemId;
         }
 
-        public Integer getScore() {
+        public BigDecimal getScore() {
             return score;
         }
 
-        public void setScore(Integer score) {
+        public void setScore(BigDecimal score) {
             this.score = score;
         }
     }

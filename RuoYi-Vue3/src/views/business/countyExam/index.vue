@@ -7,7 +7,7 @@
       :closable="false"
       show-icon
       title="状态流水线：草稿 → 开启 → 关闭 → 已发布"
-      description="草稿可配置组卷与参考班；开启后学生作答；关闭后评卷；发布后成绩对学校可见。评卷入口与「关闭/发布」独立控制。"
+      description="草稿可配置组卷与参考班，开启后学生作答，关闭后可开放评卷。成绩发布后，教研员可在详情中查看和导出。"
     />
 
     <div class="toolbar-panel">
@@ -376,6 +376,8 @@
           </el-table>
         </el-tab-pane>
         <el-tab-pane label="题目" name="paper">
+          <el-alert v-if="Number(detailDrawer.exam?.shuffleMode) === 2" type="info" :closable="false"
+            :title="`下表为完整题池，每名学生按抽题规则生成试卷，个人卷满分 ${detailDrawer.exam.totalScore} 分。`" />
           <el-table :data="detailDrawer.questions" border row-key="questionId" class="question-table">
             <el-table-column label="题型" width="90">
               <template #default="{ row }">{{ questionTypeText(row.questionType) }}</template>
@@ -612,7 +614,7 @@ async function handleDelete(row) {
 
 async function handleOpen(row) {
   // E1：开启前核对清单（参考班、组卷、时长）
-  const detailResponse = await getCountyExam(row.examId).catch(() => ({ data: {} }))
+  const detailResponse = await getCountyExam(row.examId)
   const detail = detailResponse.data || {}
   const questions = detail.questions || []
   const classes = detail.classes || detail.assignedClasses || []
@@ -624,6 +626,10 @@ async function handleOpen(row) {
   }
   if (classCount <= 0) {
     ElMessage.warning('开启前请先选择参考班级（每校最多 1 个班）')
+    return
+  }
+  if (missingPracticalGraders(questions, detail.graders)) {
+    ElMessage.warning('开启前请为每一道操作题配置评卷教师')
     return
   }
   const checklist = [
@@ -656,12 +662,16 @@ async function handleOpen(row) {
   getList()
 }
 
+function missingPracticalGraders(questions, graders = []) {
+  const configured = new Set(graders.filter(item => item.graderId).map(item => String(item.questionId)))
+  return questions.some(item => item.questionType === 'practical' && !configured.has(String(item.questionId)))
+}
+
 async function handleClose(row) {
-  const detailResponse = await getCountyExam(row.examId).catch(() => ({ data: {} }))
+  const detailResponse = await getCountyExam(row.examId)
   const questions = detailResponse.data?.questions || []
   const graders = detailResponse.data?.graders || []
-  const hasPractical = questions.some(item => item.questionType === 'practical')
-  if (hasPractical && graders.length === 0) {
+  if (missingPracticalGraders(questions, graders)) {
     ElMessage.warning('请先为每一道操作题配置评卷教师，再关闭区域抽测')
     return
   }
@@ -670,7 +680,14 @@ async function handleClose(row) {
     '关闭区域抽测',
     { type: 'warning' }
   )
-  const response = await closeCountyExam(row.examId)
+  let response
+  try {
+    response = await closeCountyExam(row.examId)
+  } catch (error) {
+    getList()
+    await ElMessageBox.alert(error?.message || '请刷新场次列表核对状态后重试。', '未能确认关场结果', { type: 'error' })
+    return
+  }
   const autoSubmitCount = response.data?.autoSubmitCount || 0
   ElMessage.success(autoSubmitCount > 0 ? `已关闭，自动提交 ${autoSubmitCount} 名未提交学生` : '已关闭')
   getList()
