@@ -10,6 +10,8 @@ import { isRelogin } from "@/utils/request";
 import useUserStore from "@/store/modules/user";
 import useSettingsStore from "@/store/modules/settings";
 import usePermissionStore from "@/store/modules/permission";
+import useStudentSeatGuardStore from "@/store/modules/studentSeatGuard";
+import { isSeatGuardExemptPath } from "@/utils/studentSeatGuard";
 import { ensureVForm, needsVForm } from '@/utils/vform';
 
 NProgress.configure({ showSpinner: false });
@@ -20,6 +22,38 @@ const whiteList = ["/login", "/register", "/public/research-notice/**"];
 const isWhiteList = (path) => {
   return whiteList.some((pattern) => isPathMatch(pattern, path));
 };
+
+function proceedStudentRoute(to, userStore, next, replace = false) {
+  if (!to.path.startsWith("/student")) {
+    next({ path: "/student/index", replace: true });
+    return;
+  }
+  if (isSeatGuardExemptPath(to.path)) {
+    next(replace ? { ...to, replace: true } : undefined);
+    return;
+  }
+  const seatGuardStore = useStudentSeatGuardStore();
+  if (seatGuardStore.checkedAccount === userStore.id && seatGuardStore.checked) {
+    if (seatGuardStore.blocked) {
+      next({ path: "/student/index", replace: true });
+    } else {
+      next(replace ? { ...to, replace: true } : undefined);
+    }
+    return;
+  }
+  seatGuardStore
+    .checkCurrent(userStore.id)
+    .then((blocked) => {
+      if (blocked) {
+        next({ path: "/student/index", replace: true });
+      } else {
+        next(replace ? { ...to, replace: true } : undefined);
+      }
+    })
+    .catch(() => {
+      next(replace ? { ...to, replace: true } : undefined);
+    });
+}
 
 router.beforeEach((to, from, next) => {
   NProgress.start();
@@ -72,12 +106,8 @@ router.beforeEach((to, from, next) => {
                 const isResearcher = roles.includes("researcher");
 
                 if (isStudent) {
-                  // 学生登录后或刷新，强制跳转到学生首页 (除非已经在路径下)
-                  if (!to.path.startsWith("/student")) {
-                    next({ path: "/student/index", replace: true });
-                  } else {
-                    next({ ...to, replace: true });
-                  }
+                  // 学生登录后或刷新，强制跳转到学生首页 (除非已经在路径下)，且锁定态禁止进子页
+                  proceedStudentRoute(to, userStore, next, true);
                 } else {
                   // 教师/教研员/管理员 登录后跳转逻辑
                   if (isTeacher && userStore.needChangePwd && to.path !== '/user/profile') {
@@ -116,9 +146,9 @@ router.beforeEach((to, from, next) => {
         const isTeacher = userStore.roles.includes("teacher");
         const isResearcher = userStore.roles.includes("researcher");
 
-        if (isStudent && !to.path.startsWith("/student")) {
-          // 如果是学生，但目标路径不是以/student开头，则强制送回学生首页
-          next({ path: "/student/index" });
+        if (isStudent) {
+          // 学生仅允许停留在 /student 路径，且机位锁定态下禁止绕过进入其他子路由
+          proceedStudentRoute(to, userStore, next, false);
         } else if (isTeacher && userStore.needChangePwd && to.path !== '/user/profile') {
           ElMessage.warning('为保证账号安全，请先修改为强密码（含大小写字母、数字及特殊符号，至少6位）');
           next({ path: '/user/profile' });

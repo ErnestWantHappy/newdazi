@@ -62,7 +62,6 @@ class BizStudentImportGovernanceTest
     private RedisCache redisCache;
     @Mock
     private AnswerDeletionGuardService answerDeletionGuardService;
-
     @InjectMocks
     private BizStudentServiceImpl service;
 

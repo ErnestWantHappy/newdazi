@@ -1,6 +1,7 @@
 package com.ruoyi.business.service;
 
 import java.util.Arrays;
+import com.ruoyi.business.mapper.BizLessonClassQuestionMapper;
 import com.ruoyi.business.mapper.BizStudentAnswerMapper;
 import com.ruoyi.business.mapper.StudentBusinessRecordMapper;
 import com.ruoyi.common.exception.ServiceException;
@@ -22,6 +23,9 @@ class AnswerDeletionGuardServiceTest
 
     @Mock
     private StudentBusinessRecordMapper studentBusinessRecordMapper;
+
+    @Mock
+    private BizLessonClassQuestionMapper lessonClassQuestionMapper;
 
     @InjectMocks
     private AnswerDeletionGuardService service;
@@ -49,5 +53,14 @@ class AnswerDeletionGuardServiceTest
         when(studentAnswerMapper.countByQuestionIds(Arrays.asList(22L, 29L))).thenReturn(315);
 
         assertThrows(ServiceException.class, () -> service.assertQuestionsDeletable(new Long[] { 22L, 29L }));
+    }
+
+    @Test
+    void questionUsedOnlyByHistoricalBindingCannotBeHardDeleted()
+    {
+        when(studentAnswerMapper.countByQuestionIds(Arrays.asList(12L))).thenReturn(0);
+        when(lessonClassQuestionMapper.countBindingsByQuestionIds(Arrays.asList(12L))).thenReturn(2);
+
+        assertThrows(ServiceException.class, () -> service.assertQuestionsDeletable(new Long[] { 12L }));
     }
 }

@@ -47,6 +47,7 @@ public class PracticalAiJobWorker
     @Autowired private ObjectMapper objectMapper;
     @Autowired private FlowchartMapper flowchartMapper;
     @Autowired private BizLessonQuestionMapper lessonQuestionMapper;
+    @Autowired private LessonClassQuestionBindingService lessonClassQuestionBindingService;
     @Autowired private FlowchartImageRenderer flowchartImageRenderer;
 
     @Async("practicalAiExecutor")
@@ -115,7 +116,7 @@ public class PracticalAiJobWorker
                 throw new ServiceException("学生已补交，原 AI 任务版本失效");
             PracticalAiGradingInput input = new PracticalAiGradingInput();
             if (PracticalAiJobService.isFlowchartJob(job.getReferenceAnswerJson())) {
-                prepareFlowchartInput(answer, result, input);
+                prepareFlowchartInput(job, answer, result, input);
             } else {
                 PracticalRubricSnapshot rubric = snapshotMapper.selectByVersionId(result.getPracticalVersionId());
                 if (rubric == null || !result.getRubricSnapshotId().equals(rubric.getSnapshotId()))
@@ -166,7 +167,7 @@ public class PracticalAiJobWorker
         }
     }
 
-    private void prepareFlowchartInput(BizStudentAnswer answer, PracticalAiResult result,
+    private void prepareFlowchartInput(PracticalAiJob job, BizStudentAnswer answer, PracticalAiResult result,
                                        PracticalAiGradingInput input) throws Exception {
         FlowchartSubmission submission = flowchartMapper.selectSubmissionById(result.getPracticalVersionId());
         if (submission == null || !result.getAnswerId().equals(submission.getAnswerId()))
@@ -177,7 +178,7 @@ public class PracticalAiJobWorker
         PracticalRubricSnapshot rubric = new PracticalRubricSnapshot();
         rubric.setLessonId(submission.getLessonId()); rubric.setQuestionId(submission.getQuestionId());
         rubric.setQuestionContent("流程图操作题：依据题干、标准答案图和学生作品图判断完成质量");
-        rubric.setQuestionScore(resolveQuestionScore(submission.getLessonId(), submission.getQuestionId()));
+        rubric.setQuestionScore(resolveQuestionScore(job, submission.getLessonId(), submission.getQuestionId()));
         rubric.setScoringItemsJson("[]");
         input.setRubric(rubric);
         input.setScoringItems(new ArrayList<com.ruoyi.business.domain.vo.PracticalScoringItemVo>());
@@ -195,7 +196,18 @@ public class PracticalAiJobWorker
         input.setAuxiliaryContextJson(objectMapper.writeValueAsString(auxiliary));
     }
 
-    private int resolveQuestionScore(Long lessonId, Long questionId) {
+    private int resolveQuestionScore(PracticalAiJob job, Long lessonId, Long questionId) {
+        if (lessonClassQuestionBindingService != null && job != null)
+        {
+            com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo bound =
+                    lessonClassQuestionBindingService.findQuestion(
+                            lessonId, questionId, job.getDeptId(),
+                            job.getEntryYear(), job.getClassCode());
+            if (bound != null && bound.getQuestionScore() != null)
+            {
+                return bound.getQuestionScore().intValue();
+            }
+        }
         for (com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo item :
                 lessonQuestionMapper.selectDetailsByLessonId(lessonId)) {
             if (questionId.equals(item.getQuestionId()) && item.getQuestionScore() != null)

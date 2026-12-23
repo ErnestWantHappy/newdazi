@@ -37,10 +37,10 @@ import com.ruoyi.business.mapper.PracticalGradingDeadlineMapper;
 import com.ruoyi.business.domain.ProgrammingQuestionConfig;
 import com.ruoyi.business.service.LessonGuideSheetBindingService;
 import com.ruoyi.business.service.StudentToolService;
-import com.ruoyi.business.service.StudentAnswerArchiveService;
 import com.ruoyi.business.service.AnswerDeletionGuardService;
 import com.ruoyi.business.service.PracticalRubricSnapshotService;
 import com.ruoyi.business.service.FlowchartService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.business.util.AcademicYearUtils;
 import com.ruoyi.business.domain.BizTeacherClass;
 import com.ruoyi.common.core.domain.entity.SysDept;
@@ -128,7 +128,7 @@ public class BizLessonServiceImpl implements IBizLessonService
     private StudentToolService studentToolService;
 
     @Autowired
-    private StudentAnswerArchiveService studentAnswerArchiveService;
+    private LessonClassQuestionBindingService lessonClassQuestionBindingService;
 
     @Autowired
     private BizTextbookMapper textbookMapper;
@@ -663,9 +663,12 @@ public class BizLessonServiceImpl implements IBizLessonService
             }
         }
 
+        Long targetDeptId = (existingLesson != null && existingLesson.getDeptId() != null)
+                ? existingLesson.getDeptId() : deptId;
+
         BizLesson lessonToSave = new BizLesson();
         lessonToSave.setLessonId(lessonDetailVo.getLessonId());
-        lessonToSave.setDeptId(deptId);
+        lessonToSave.setDeptId(targetDeptId);
         lessonToSave.setLessonTitle(lessonDetailVo.getLessonTitle());
         lessonToSave.setGrade(lessonDetailVo.getGrade());
         lessonToSave.setEntryYear(entryYear);
@@ -673,7 +676,7 @@ public class BizLessonServiceImpl implements IBizLessonService
         Integer lessonNum;
         if (lessonToSave.getLessonId() == null) {
             Integer maxLessonNum = bizLessonMapper.selectMaxLessonNumByEntryYearGradeAndCreator(
-                    entryYear, lessonDetailVo.getGrade(), userId, username, deptId);
+                    entryYear, lessonDetailVo.getGrade(), userId, username, targetDeptId);
             lessonNum = (maxLessonNum == null ? 0 : maxLessonNum) + 1;
         } else {
             lessonNum = existingLesson.getLessonNum();
@@ -687,7 +690,7 @@ public class BizLessonServiceImpl implements IBizLessonService
         // 允许清空教师说明
         lessonToSave.setTeacherNote(lessonDetailVo.getTeacherNote() == null ? "" : lessonDetailVo.getTeacherNote().trim());
         // 推进策略：考勤强制关；常规课一律采用教师统一策略（不在设计器逐课配置）
-        applyTeacherAdvancePolicyToLesson(lessonToSave, userId, deptId, normalizedMode);
+        applyTeacherAdvancePolicyToLesson(lessonToSave, userId, targetDeptId, normalizedMode);
         // 物联网开关：考勤课强制关闭；常规课按设计器选择保存。
         lessonToSave.setIotEnabled("attendance".equals(normalizedMode)
                 ? Boolean.FALSE : Boolean.TRUE.equals(lessonDetailVo.getIotEnabled()));
@@ -712,29 +715,25 @@ public class BizLessonServiceImpl implements IBizLessonService
             bizLessonMapper.updateTextbookBinding(lessonId, textbookBookId, textbookSectionKey);
         }
 
-        // 调分不再拦截：历史答题的 score 与客观题对错保持落库原状，仅新提交按新分值与最新评分快照计分。
+        // 调分不覆盖历史答题成绩；班级题集替换必须保留已开始班级的原版本。
         List<Long> previousQuestionIds = lessonQuestionMapper.selectQuestionIdsByLessonId(lessonId);
+        List<BizLessonQuestion> previousRelations = lessonQuestionMapper.selectByLessonId(lessonId);
         List<BizLessonQuestionDetailVo> questions = lessonDetailVo.getQuestions();
         LinkedHashSet<Long> newQuestionIds = questions == null
                 ? new LinkedHashSet<Long>()
                 : questions.stream().filter(Objects::nonNull)
                     .map(BizLessonQuestionDetailVo::getQuestionId).filter(Objects::nonNull)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
-        LinkedHashSet<Long> removedQuestionIds = previousQuestionIds == null
-                ? new LinkedHashSet<Long>()
-                : previousQuestionIds.stream().filter(Objects::nonNull)
-                    .collect(Collectors.toCollection(LinkedHashSet::new));
-        removedQuestionIds.removeAll(newQuestionIds);
         // 与含图题安全另存共用题目行锁，避免检查引用后又被课程绑定。
         for (Long questionId : new java.util.TreeSet<Long>(newQuestionIds)) {
-            bizQuestionMapper.selectQuestionForUpdate(questionId);
+            com.ruoyi.business.domain.BizQuestion locked = bizQuestionMapper.selectQuestionForUpdate(questionId);
+            // 共享收回后保留原课程，禁止新增引用。可见性以持锁读取的题目为准。
+            if (previousQuestionIds == null || !previousQuestionIds.contains(questionId)) {
+                com.ruoyi.business.security.PythonQuestionVisibility.checkSelection(locked, userId);
+            }
         }
-        // 先完整归档再移出在线答案表；外层事务保证归档、删关联和重建题目要么全部成功，要么全部回滚。
-        studentAnswerArchiveService.archiveRemovedQuestions(lessonId, removedQuestionIds);
-
-        // 旧客户端可能不提交时长；先读旧关联，避免全量重建时静默丢失课程覆盖。
+        // 旧客户端可能不提交时长；先保留旧覆盖，再按班级固化历史题集。
         Map<Long, Integer> typingOverrides = new HashMap<>();
-        List<BizLessonQuestion> previousRelations = lessonQuestionMapper.selectByLessonId(lessonId);
         if (previousRelations != null) {
             for (BizLessonQuestion previous : previousRelations) {
                 if (previous.getTypingDurationOverride() != null) {
@@ -742,7 +741,7 @@ public class BizLessonServiceImpl implements IBizLessonService
                 }
             }
         }
-        lessonQuestionMapper.deleteByLessonId(lessonId);
+        List<BizLessonQuestion> questionToInsert = new ArrayList<>();
         if (!CollectionUtils.isEmpty(questions)) {
             for (BizLessonQuestionDetailVo question : questions) {
                 com.ruoyi.business.domain.BizQuestion storedQuestion = bizQuestionMapper.selectBizQuestionByQuestionId(question.getQuestionId());
@@ -792,7 +791,7 @@ public class BizLessonServiceImpl implements IBizLessonService
                     }
                 }
             }
-            List<BizLessonQuestion> questionToInsert = questions.stream().map(q -> {
+            questionToInsert = questions.stream().map(q -> {
                 BizLessonQuestion item = new BizLessonQuestion();
                 item.setLessonId(lessonId);
                 item.setQuestionId(q.getQuestionId());
@@ -801,6 +800,14 @@ public class BizLessonServiceImpl implements IBizLessonService
                 item.setTypingDurationOverride(typingOverrides.get(q.getQuestionId()));
                 return item;
             }).collect(Collectors.toList());
+        }
+        lessonClassQuestionBindingService.prepareQuestionChange(
+                lessonId, targetDeptId, entryYear, previousRelations,
+                questionToInsert, lessonDetailVo.getAssignedClassCodes(), username);
+
+        // 答案继续保留在线表，由班级题目快照隔离；不再因模板换题把历史答卷移走。
+        lessonQuestionMapper.deleteByLessonId(lessonId);
+        if (!CollectionUtils.isEmpty(questionToInsert)) {
             lessonQuestionMapper.batchInsert(questionToInsert);
         }
         practicalRubricSnapshotService.snapshotLesson(lessonId, questions, userId);
@@ -816,29 +823,31 @@ public class BizLessonServiceImpl implements IBizLessonService
                 ? new HashMap<>()
                 : previousAssignments.stream()
                     .filter(Objects::nonNull)
-                    .filter(item -> Objects.equals(deptId, item.getDeptId()))
+                    .filter(item -> Objects.equals(targetDeptId, item.getDeptId()))
                     .filter(item -> Objects.equals(assignmentEntryYear, item.getEntryYear()))
                     .filter(item -> StringUtils.isNotBlank(item.getClassCode()))
-                    .collect(Collectors.toMap(BizLessonAssignment::getClassCode, item -> item, (left, right) -> left));
+                    .collect(Collectors.toMap(
+                            item -> com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(item.getClassCode()),
+                            item -> item, (left, right) -> left));
 
         lessonClassScopeMapper.markLessonAssignmentsInactive(lessonId);
         lessonAssignmentMapper.deleteByLessonId(lessonId);
         List<String> classCodes = lessonDetailVo.getAssignedClassCodes();
         if (!CollectionUtils.isEmpty(classCodes)) {
-            validateAssignedClasses(userId, deptId, entryYear, classCodes);
+            validateAssignedClasses(userId, targetDeptId, entryYear, classCodes);
             List<BizLessonAssignment> assignments = new ArrayList<>();
             for (String classCode : classCodes) {
                 if (StringUtils.isBlank(classCode)) {
                     continue;
                 }
-                String pureClassCode = classCode.replace("班", "").trim();
+                String pureClassCode = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
                 
                 // 【核心】班级互斥：删除该班级在其他课程的指派
-                deactivateOtherCurrentAssignments(deptId, entryYear, pureClassCode, lessonId);
+                deactivateOtherCurrentAssignments(targetDeptId, entryYear, pureClassCode, lessonId);
                 
                 BizLessonAssignment assignment = new BizLessonAssignment();
                 assignment.setLessonId(lessonId);
-                assignment.setDeptId(deptId);
+                assignment.setDeptId(targetDeptId);
                 assignment.setClassCode(pureClassCode);
                 assignment.setEntryYear(entryYear);
                 assignment.setAssignerId(userId);
@@ -855,6 +864,8 @@ public class BizLessonServiceImpl implements IBizLessonService
                 }
             }
         }
+        lessonClassQuestionBindingService.syncAssignedBindings(
+                lessonId, targetDeptId, entryYear, username);
         BizLessonGuideSheetBinding binding = lessonGuideSheetBindingService.synchronize(
                 lessonDetailVo, lessonId, userId, username);
         lessonDetailVo.setGuideSheetBinding(binding);
@@ -894,6 +905,7 @@ public class BizLessonServiceImpl implements IBizLessonService
      */
     private void deleteSupervisionFacts(Long lessonId)
     {
+        lessonClassQuestionBindingService.deleteByLessonId(lessonId);
         practicalGradingDeadlineMapper.deleteAuditsByLessonId(lessonId);
         practicalGradingDeadlineMapper.deleteDeadlinesByLessonId(lessonId);
         lessonClassScopeMapper.deleteByLessonId(lessonId);
@@ -933,6 +945,7 @@ public class BizLessonServiceImpl implements IBizLessonService
         if (hasOrdinaryQuestions)
         {
             long totalScore = 0L;
+            List<BizLessonQuestionDetailVo> choiceQuestions = new ArrayList<>();
             for (BizLessonQuestionDetailVo question : questions)
             {
                 if (question == null || question.getQuestionId() == null || question.getQuestionScore() == null
@@ -940,12 +953,21 @@ public class BizLessonServiceImpl implements IBizLessonService
                 {
                     throw new ServiceException("课程题目或分值配置不完整");
                 }
-                totalScore += question.getQuestionScore();
+                if ("choice".equals(question.getQuestionType()))
+                {
+                    choiceQuestions.add(question);
+                }
+                else
+                {
+                    totalScore += question.getQuestionScore();
+                }
             }
-            if (Integer.valueOf(2).equals(detailVo.getShuffleMode()))
+            int shuffleMode = detailVo.getShuffleMode() == null ? 0 : detailVo.getShuffleMode();
+            totalScore += com.ruoyi.business.utils.QuestionGroupShuffleUtil.calculateChoiceEffectiveScore(
+                    choiceQuestions, shuffleMode, detailVo.getRandomChoiceCount(), detailVo.getRandomContextCount(), false);
+            if (shuffleMode == 2)
             {
-                // 候选题不等于学生试卷：仅扣除未抽中的理论题，打字和操作题仍全量计分。
-                totalScore -= unselectedQuestionScore(questions, "choice", detailVo.getRandomChoiceCount());
+                // 候选题不等于学生试卷：仅扣除未抽中的判断题，打字和操作题仍全量计分。
                 totalScore -= unselectedQuestionScore(questions, "judgment", detailVo.getRandomJudgmentCount());
             }
             if (totalScore != 100L)
@@ -1184,7 +1206,7 @@ public class BizLessonServiceImpl implements IBizLessonService
                 .collect(java.util.stream.Collectors.toSet());
         for (String classCode : classCodes)
         {
-            String normalized = StringUtils.trimToEmpty(classCode).replace("班", "");
+            String normalized = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
             if (!available.contains(normalized))
             {
                 throw new ServiceException("班级不存在或不属于当前学校：" + classCode);

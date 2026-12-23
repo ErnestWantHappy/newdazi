@@ -2,6 +2,7 @@ import router from '@/router'
 import { clearSeatHelperToken } from '@/utils/seatHelper'
 import usePermissionStore from '@/store/modules/permission'
 import useStudentSpace from '@/store/modules/studentSpace'
+import useStudentSeatGuardStore from '@/store/modules/studentSeatGuard'
 import { ElMessageBox, } from 'element-plus'
 import { login, logout, getInfo, selectSchool as selectSchoolApi } from '@/api/login'
 import { getToken, setToken, removeToken, needsSchoolSelection, setSchoolSelectionPending } from '@/utils/auth'
@@ -23,6 +24,8 @@ const useUserStore = defineStore(
       currentDeptId: null,
       needsSchoolSelection: needsSchoolSelection(),
       needChangePwd: false,
+      smsReady: false,
+      smsEnabled: false,
       passwordChangeLocked: false
     }),
     actions: {
@@ -36,6 +39,9 @@ const useUserStore = defineStore(
           login(username, password, code, uuid).then(res => {
             setSchoolSelectionPending(!!res.needsSchoolSelection)
             setToken(res.token)
+            useStudentSeatGuardStore().reset()
+            this.smsReady = false
+            sessionStorage.setItem('teacherBindPending', '1')
             this.token = res.token
             this.roles = []
             usePermissionStore().routesReady = false
@@ -78,6 +84,8 @@ const useUserStore = defineStore(
             }
             this.needsSchoolSelection = needsSchoolSelection()
             this.passwordChangeLocked = !!res.passwordChangeLocked
+            this.smsEnabled = !!res.teacherSms
+            this.smsReady = this.smsEnabled && this.roles.includes('teacher') && !res.isDefaultModifyPwd && !res.isPasswordExpired
             /* 初始密码提示 */
             if(!this.passwordChangeLocked && res.isDefaultModifyPwd) {
               ElMessageBox.confirm('您的密码还是初始密码，请修改密码！',  '安全提示', {  confirmButtonText: '确定',  cancelButtonText: '取消',  type: 'warning' }).then(() => {
@@ -104,12 +112,16 @@ const useUserStore = defineStore(
             this.token = ''
             this.roles = []
             this.permissions = []
+            this.smsReady = false
+            this.smsEnabled = false
+            sessionStorage.removeItem('teacherBindPending')
             this.schools = []
             this.currentDeptId = null
             this.needsSchoolSelection = false
             this.needChangePwd = false
             this.passwordChangeLocked = false
             useStudentSpace().reset()
+            useStudentSeatGuardStore().reset()
             usePermissionStore().routesReady = false
             removeToken()
             resolve()

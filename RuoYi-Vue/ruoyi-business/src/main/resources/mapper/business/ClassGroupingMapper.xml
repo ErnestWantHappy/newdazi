@@ -43,11 +43,37 @@
       WHERE lesson_id = #{lessonId}
       GROUP BY student_id, lesson_id, question_id
     ) latest ON latest.answer_id = a.answer_id
-    INNER JOIN biz_lesson_question lq ON lq.lesson_id = a.lesson_id AND lq.question_id = a.question_id
     INNER JOIN biz_question q ON q.question_id = a.question_id
+    INNER JOIN biz_student s ON s.student_id = a.student_id
+    INNER JOIN sys_user u ON u.user_id = s.user_id
+    LEFT JOIN biz_lesson_class_question binding_row
+      ON binding_row.lesson_id = a.lesson_id
+     AND binding_row.dept_id = u.dept_id
+     AND binding_row.entry_year = s.entry_year
+     AND binding_row.class_code = s.class_code
+     AND binding_row.question_id = a.question_id
     WHERE a.lesson_id = #{lessonId}
       AND a.student_id IN
       <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">#{studentId}</foreach>
+      AND (
+        binding_row.id IS NOT NULL
+        OR (
+          NOT EXISTS (
+            SELECT 1
+            FROM biz_lesson_class_question class_binding
+            WHERE class_binding.lesson_id = a.lesson_id
+              AND class_binding.dept_id = u.dept_id
+              AND class_binding.entry_year = s.entry_year
+              AND class_binding.class_code = s.class_code
+          )
+          AND EXISTS (
+            SELECT 1
+            FROM biz_lesson_question current_relation
+            WHERE current_relation.lesson_id = a.lesson_id
+              AND current_relation.question_id = a.question_id
+          )
+        )
+      )
     GROUP BY a.student_id
   </select>
   <select id="selectLayout" resultType="map">select layout_id as layoutId,teacher_user_id as teacherUserId,dept_id as deptId,entry_year as entryYear,class_code as classCode,columns_count as columnsCount,layout_version as layoutVersion,update_time as updateTime from biz_classroom_layout where teacher_user_id=#{teacherUserId} and dept_id=#{deptId} and entry_year=#{entryYear} and class_code=#{classCode}</select>

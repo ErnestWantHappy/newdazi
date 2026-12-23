@@ -83,8 +83,10 @@ public class SeatHelperPairService {
         // 密钥只在数据库成功提交后发布，客户端另用随机轮询凭据领取并确认保存。
         afterCommit(() -> {
             try {
-                save("pair-result:"+hash(token),result,120);
-                save("live:"+registered.deviceId,map("localIp",pending.get("localIp"),"at",System.currentTimeMillis()),75);
+                // 领取窗口必须不短于配对有效期：助手在 300 秒内轮询领取，
+                // 若结果先过期，助手会保留已作废的旧密钥，之后心跳与取票永久失败，只能靠人工重新关联。
+                save("pair-result:"+hash(token),result,300);
+                save("live:"+registered.deviceId,map("localIp",pending.get("localIp"),"at",System.currentTimeMillis()),180);
             } catch(Exception e) {throw new IllegalStateException("自动关联结果暂不可用，请重新打开助手",e);}
         });
         return device;

@@ -175,48 +175,95 @@
             <el-icon><EditPen /></el-icon> 理论测试
           </div>
           <div class="theory-grid">
-            <el-card
-              v-for="(question, index) in theoryQuestions"
-              :key="question.questionId"
-              class="theory-card"
-              shadow="hover"
-            >
-              <template #header>
-                <div class="card-header">
-                  <span class="badge">{{ questionTypeText(question.questionType) }} · {{ question.questionScore }} 分</span>
+            <template v-for="block in theoryDisplayBlocks" :key="block.key">
+              <div v-if="block.isContext" class="context-group-card">
+                <div class="context-group-header">
+                  <el-tag type="primary" effect="plain" size="small">共用情境材料</el-tag>
+                  <strong v-if="block.contextTitle" class="context-group-title">{{ block.contextTitle }}</strong>
                 </div>
-              </template>
+                <div v-if="block.contextContent" class="context-group-content">{{ block.contextContent }}</div>
+                <QuestionMedia
+                  v-if="block.contextMedia?.stem?.length"
+                  :question="{ questionId: block.items[0].question.questionId, media: block.contextMedia }"
+                  :context="{ examId }"
+                />
+                <div class="context-group-questions">
+                  <el-card
+                    v-for="item in block.items"
+                    :key="item.question.questionId"
+                    class="theory-card"
+                    shadow="hover"
+                  >
+                    <template #header>
+                      <div class="card-header">
+                        <span class="badge">{{ questionTypeText(item.question.questionType) }} · {{ item.question.questionScore }} 分</span>
+                      </div>
+                    </template>
 
-              <div class="question-stem">
-                {{ index + 1 }}. {{ question.questionContent }}
-              </div>
-              <QuestionMedia :question="question" :context="{ examId }" />
+                    <div class="question-stem">
+                      {{ item.index + 1 }}. {{ item.question.questionContent }}
+                    </div>
+                    <QuestionMedia :question="item.question" :context="{ examId }" />
 
-              <div v-if="question.questionType === 'choice'" class="options-group">
-                <div
-                  v-for="option in ['A', 'B', 'C', 'D']"
-                  :key="option"
-                  class="option-radio"
-                  :class="{ active: answers[question.questionId] === option }"
-                  role="radio" tabindex="0" :aria-checked="answers[question.questionId] === option" :aria-disabled="theorySubmitted || isReadOnly"
-                  @keydown.enter.prevent="!theorySubmitted && !isReadOnly && setTheoryAnswer(question,option)" @keydown.space.prevent="!theorySubmitted && !isReadOnly && setTheoryAnswer(question,option)"
-                  @click="!theorySubmitted && !isReadOnly && setTheoryAnswer(question, option)"
-                >
-                  <span class="opt-label">{{ option }}</span>
-                  <div class="choice-option-content"><span class="opt-text">{{ question['option' + option] || (slotImages(question,option).length ? '' : '未配置') }}</span><QuestionMedia :question="question" :slot="option" :context="{ examId }" /></div>
+                    <div v-if="item.question.questionType === 'choice'" class="options-group">
+                      <div
+                        v-for="option in ['A', 'B', 'C', 'D']"
+                        :key="option"
+                        class="option-radio"
+                        :class="{ active: answers[item.question.questionId] === option }"
+                        role="radio" tabindex="0" :aria-checked="answers[item.question.questionId] === option" :aria-disabled="theorySubmitted || isReadOnly"
+                        @keydown.enter.prevent="!theorySubmitted && !isReadOnly && setTheoryAnswer(item.question,option)" @keydown.space.prevent="!theorySubmitted && !isReadOnly && setTheoryAnswer(item.question,option)"
+                        @click="!theorySubmitted && !isReadOnly && setTheoryAnswer(item.question, option)"
+                      >
+                        <span class="opt-label">{{ option }}</span>
+                        <div class="choice-option-content"><span class="opt-text">{{ item.question['option' + option] || (slotImages(item.question,option).length ? '' : '未配置') }}</span><QuestionMedia :question="item.question" :slot="option" :context="{ examId }" /></div>
+                      </div>
+                    </div>
+                  </el-card>
                 </div>
               </div>
-
-              <div
-                v-else-if="question.questionType === 'judgment'"
-                class="audit-group"
+              <el-card
+                v-else
+                class="theory-card"
+                shadow="hover"
               >
-                <el-radio-group v-model="answers[question.questionId]" :disabled="theorySubmitted || isReadOnly" @change="value => setTheoryAnswer(question, value)">
-                  <el-radio value="T" border>正确</el-radio>
-                  <el-radio value="F" border>错误</el-radio>
-                </el-radio-group>
-              </div>
-            </el-card>
+                <template #header>
+                  <div class="card-header">
+                    <span class="badge">{{ questionTypeText(block.question.questionType) }} · {{ block.question.questionScore }} 分</span>
+                  </div>
+                </template>
+
+                <div class="question-stem">
+                  {{ block.index + 1 }}. {{ block.question.questionContent }}
+                </div>
+                <QuestionMedia :question="block.question" :context="{ examId }" />
+
+                <div v-if="block.question.questionType === 'choice'" class="options-group">
+                  <div
+                    v-for="option in ['A', 'B', 'C', 'D']"
+                    :key="option"
+                    class="option-radio"
+                    :class="{ active: answers[block.question.questionId] === option }"
+                    role="radio" tabindex="0" :aria-checked="answers[block.question.questionId] === option" :aria-disabled="theorySubmitted || isReadOnly"
+                    @keydown.enter.prevent="!theorySubmitted && !isReadOnly && setTheoryAnswer(block.question,option)" @keydown.space.prevent="!theorySubmitted && !isReadOnly && setTheoryAnswer(block.question,option)"
+                    @click="!theorySubmitted && !isReadOnly && setTheoryAnswer(block.question, option)"
+                  >
+                    <span class="opt-label">{{ option }}</span>
+                    <div class="choice-option-content"><span class="opt-text">{{ block.question['option' + option] || (slotImages(block.question,option).length ? '' : '未配置') }}</span><QuestionMedia :question="block.question" :slot="option" :context="{ examId }" /></div>
+                  </div>
+                </div>
+
+                <div
+                  v-else-if="block.question.questionType === 'judgment'"
+                  class="audit-group"
+                >
+                  <el-radio-group v-model="answers[block.question.questionId]" :disabled="theorySubmitted || isReadOnly" @change="value => setTheoryAnswer(block.question, value)">
+                    <el-radio value="T" border>正确</el-radio>
+                    <el-radio value="F" border>错误</el-radio>
+                  </el-radio-group>
+                </div>
+              </el-card>
+            </template>
           </div>
           <div class="submit-theory-bar">
             <span v-if="!theorySubmitted">选项暂存在本机，点击「提交理论测试」可保存到服务器。</span>
@@ -245,7 +292,16 @@
               <p class="question-stem">{{ question.questionContent }}</p>
               <div v-if="question.filePath" class="material-row">
                 <span>素材文件：{{ getFileName(question.filePath) }}</span>
-                <el-button type="primary" size="small" icon="Download" @click="downloadMaterial(question.filePath)">下载素材</el-button>
+                <el-button
+                  type="primary"
+                  size="small"
+                  icon="Download"
+                  :loading="!!materialDownloading[question.questionId]"
+                  :disabled="isReadOnly || !!materialDownloading[question.questionId]"
+                  @click="downloadMaterial(question)"
+                >
+                  {{ materialDownloading[question.questionId] ? '下载中...' : '下载素材' }}
+                </el-button>
               </div>
               <div class="upload-row">
                 <div v-if="practicalUploads[question.questionId]" class="uploaded-file">
@@ -267,16 +323,11 @@
                 <el-upload
                   :show-file-list="false"
                   :disabled="isReadOnly || finalSubmitting || practicalUploading[question.questionId]"
-                  :action="uploadUrl"
-                  :headers="uploadHeaders"
-                  :data="{ examId, questionId: question.questionId }"
-                  :before-upload="() => beforePracticalUpload(question.questionId)"
-                  :on-success="(res) => handleUploadSuccess(question.questionId, res)"
-                  :on-error="() => handleUploadError(question.questionId)"
+                  :http-request="options => uploadPracticalWork(question.questionId, options)"
                   accept=".docx,.doc,.pdf,.pptx,.ppt,.xlsx,.xls,.jpg,.jpeg,.png,.html,.htm"
                 >
                   <el-button type="success" icon="Upload" :loading="practicalUploading[question.questionId]" :disabled="isReadOnly || finalSubmitting">
-                    {{ practicalUploads[question.questionId] ? '覆盖上传' : '上传作品' }}
+                    {{ practicalUploading[question.questionId] ? '上传中...' : (practicalUploads[question.questionId] ? '覆盖上传' : '上传作品') }}
                   </el-button>
                 </el-upload>
                 <span v-if="practicalErrors[question.questionId]" role="alert">{{ practicalErrors[question.questionId] }}</span>
@@ -324,7 +375,9 @@
 <script setup name="StudentCountyExam">
 import QuestionMedia from '@/components/QuestionMedia/QuestionMedia.vue'
 import { slotImages } from '@/utils/questionMedia'
+import { groupTheoryQuestionsForDisplay } from '@/utils/questionGroupShuffle'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCurrentCountyExam, saveCountyExamDraft, submitCountyExam } from '@/api/business/countyExam'
 import { updateUserPwd } from '@/api/system/user'
@@ -332,6 +385,8 @@ import PdfPreview from '@/components/PdfPreview/index.vue'
 import useUserStore from '@/store/modules/user'
 import { questionTypeLabel } from '@/utils/questionType'
 import Download from '@/plugins/download'
+import { isSessionExpiredError } from '@/utils/session'
+import { isCountyExamClosedMessage, validateCountyExamUploadFile } from './countyExamSubmitHelpers'
 
 const userStore = useUserStore()
 
@@ -362,6 +417,7 @@ const practicalUploads = ref({})
 const practicalPreviewStatuses = ref({})
 const practicalPreviewPaths = ref({})
 const practicalUploading = ref({})
+const materialDownloading = ref({})
 const practicalErrors = ref({})
 const hasPendingUpload = computed(() => Object.values(practicalUploading.value).some(Boolean))
 const typingDraftTimers = ref({})
@@ -397,6 +453,7 @@ const pwdRules = {
 
 const typingQuestions = computed(() => allQuestions.value.filter(item => item.questionType === 'typing'))
 const theoryQuestions = computed(() => allQuestions.value.filter(item => ['choice', 'judgment'].includes(item.questionType)))
+const theoryDisplayBlocks = computed(() => groupTheoryQuestionsForDisplay(theoryQuestions.value))
 const practicalQuestions = computed(() => allQuestions.value.filter(item => item.questionType === 'practical'))
 const paperScore = computed(() => allQuestions.value.reduce((total, q) => total + Number(q.questionScore || 0), 0))
 const theorySubmitted = computed(() => theoryQuestions.value.length > 0 && theoryQuestions.value.every(item => submittedAnswers.value[item.questionId]))
@@ -703,8 +760,12 @@ async function submitTypingByQuestionId(questionId) {
     removeTypingDraft(questionId)
     removeTypingStart(questionId)
     ElMessage.success('打字已提交')
-  } catch {
-    state.saveError = '打字提交未获确认，已保留本机草稿。请点击「提交打字」重试。'
+  } catch (error) {
+    if (isSessionExpiredError(error)) {
+      state.saveError = '登录状态已失效，打字草稿已保留在本机，请重新登录后继续提交。'
+    } else {
+      state.saveError = '打字提交未获确认，已保留本机草稿。请点击「提交打字」重试。'
+    }
     if (state.timeLeft > 0 && !isReadOnly.value) startTypingTimer(questionId)
   } finally {
     state.submitting = false
@@ -822,18 +883,35 @@ function theoryDraftKey(questionId) {
   return `county-exam-theory-${studentInfo.value.studentId}-${examId.value}-${questionId}`
 }
 
-function beforePracticalUpload(questionId) {
-  if (isReadOnly.value || finalSubmitting.value || practicalUploading.value[questionId]) return false
+async function uploadPracticalWork(questionId, { file }) {
+  if (isReadOnly.value || finalSubmitting.value || practicalUploading.value[questionId]) return
+  const check = validateCountyExamUploadFile(file?.name)
+  if (!check.valid) {
+    practicalErrors.value[questionId] = check.message
+    ElMessage.warning(check.message)
+    return
+  }
   practicalUploading.value[questionId] = true
   practicalErrors.value[questionId] = ''
-  return true
-}
-
-async function handleUploadSuccess(questionId, response) {
   try {
+    const formData = new FormData()
+    formData.append('examId', examId.value)
+    formData.append('questionId', questionId)
+    formData.append('file', file)
+    const uploadRes = await axios.post(uploadUrl, formData, {
+      headers: { ...uploadHeaders.value },
+      timeout: 30000
+    })
+    const response = uploadRes?.data || {}
     if (response.code !== 200) {
-      practicalErrors.value[questionId] = '本次作品未保存，请重新上传。'
-      ElMessage.error(response.msg || '上传失败')
+      const msg = response.msg || '上传失败'
+      if (isCountyExamClosedMessage(msg)) {
+        ElMessage.warning(msg)
+        await fetchData()
+        return
+      }
+      practicalErrors.value[questionId] = '本次作品未保存：' + msg
+      ElMessage.error(msg)
       return
     }
     const { data } = await saveCountyExamDraft({
@@ -852,17 +930,20 @@ async function handleUploadSuccess(questionId, response) {
     practicalPreviewPaths.value[questionId] = ''
     ElMessage.success('上传成功，正在转换中')
     schedulePracticalPreviewPolling(questionId)
-  } catch {
-    practicalErrors.value[questionId] = '本次作品保存未获确认，请重新上传或刷新核对。'
+  } catch (error) {
+    const errMsg = error?.response?.data?.msg || error?.message || ''
+    if (isCountyExamClosedMessage(errMsg)) {
+      ElMessage.warning(errMsg)
+      await fetchData()
+      return
+    }
+    const isTimeout = error?.code === 'ECONNABORTED' || String(errMsg).toLowerCase().includes('timeout')
+    const tip = isTimeout ? '上传超时，请检查网络后重新点击上传' : '本次作品上传失败，请重试。'
+    practicalErrors.value[questionId] = tip
+    ElMessage.error(tip)
   } finally {
     practicalUploading.value[questionId] = false
   }
-}
-
-function handleUploadError(questionId) {
-  practicalUploading.value[questionId] = false
-  practicalErrors.value[questionId] = '本次作品上传失败，请重试。'
-  ElMessage.error('上传失败，请重试')
 }
 
 function handleUploadExceed() {
@@ -969,9 +1050,26 @@ function getFileName(filePath) {
   return filePath.split('/').pop()
 }
 
-function downloadMaterial(filePath) {
-  if (!filePath) return
-  Download.resource(filePath)
+async function downloadMaterial(question) {
+  const filePath = question?.filePath
+  const questionId = question?.questionId
+  if (!filePath || !questionId || materialDownloading.value[questionId]) return
+  materialDownloading.value[questionId] = true
+  try {
+    const ok = await Download.resource(filePath)
+    if (ok) {
+      if (/\.html?$/i.test(filePath)) {
+        ElMessage.success({
+          message: '素材已开始下载，若浏览器右上角出现“不安全/保留”提示，请点「保留」后再打开',
+          duration: 6000
+        })
+      } else {
+        ElMessage.success('素材已开始下载，请在浏览器下载列表中打开')
+      }
+    }
+  } finally {
+    materialDownloading.value[questionId] = false
+  }
 }
 
 function formatTime(seconds) {
@@ -1480,5 +1578,35 @@ onUnmounted(() => {
     border-right: none;
     border-bottom: 1px solid #e5e7eb;
   }
+}
+.context-group-card {
+  grid-column: 1 / -1;
+  background: #f5f8ff;
+  border: 1px solid #d5e4ff;
+  border-radius: 12px;
+  padding: 16px;
+}
+.context-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.context-group-title {
+  font-size: 15px;
+  color: #1f2d3d;
+}
+.context-group-content {
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #303133;
+  margin-bottom: 10px;
+}
+.context-group-questions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
 }
 </style>

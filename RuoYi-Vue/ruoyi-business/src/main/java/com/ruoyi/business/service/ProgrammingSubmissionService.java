@@ -79,6 +79,7 @@ public class ProgrammingSubmissionService {
     @Autowired @Qualifier("judge0HttpClient") private Judge0Client httpClient;
     @Autowired @Qualifier("judge0MockClient") private Judge0Client mockClient;
     @Autowired(required = false) private PythonPracticeService pythonPracticeService;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     public ProgrammingQuestionConfig getTeacherConfig(Long questionId, Long currentUserId, boolean admin) {
         assertQuestionOwner(requirePythonQuestion(questionId), currentUserId, admin);
@@ -271,8 +272,14 @@ public class ProgrammingSubmissionService {
         return result;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void saveDraft(BizStudent student, Long deptId, Long lessonId, Long questionId, String sourceCode) {
         assertStudentQuestionAccess(student, deptId, lessonId, questionId); validateSource(sourceCode);
+        if (questionBindingService != null) {
+            questionBindingService.lockClassForWrite(
+                    lessonId, deptId, student.getEntryYear(), student.getClassCode());
+            assertLockedCurrentPythonQuestion(student, deptId, lessonId, questionId);
+        }
         ProgrammingDraft draft = new ProgrammingDraft(); draft.setStudentId(student.getStudentId()); draft.setLessonId(lessonId); draft.setQuestionId(questionId); draft.setSourceCode(sourceCode); programmingMapper.upsertDraft(draft);
     }
 
@@ -296,19 +303,39 @@ public class ProgrammingSubmissionService {
             existing = programmingMapper.selectSubmissionByKey(student.getStudentId(), lessonId, questionId, submissionKey);
             if (existing != null) { releaseReservation(student, lessonId, questionId, rateKey); return existing; }
             ProgrammingSubmission submission = new ProgrammingSubmission(); submission.setSubmissionKey(submissionKey); submission.setStudentId(student.getStudentId()); submission.setLessonId(lessonId); submission.setQuestionId(questionId); submission.setSourceCode(sourceCode); submission.setCustomInput("CUSTOM_RUN".equals(kind) ? (customInput == null ? "" : customInput) : null); submission.setSubmissionKind(kind); submission.setStatusCode(STATUS_WAITING); submission.setStatusMessage("等待判题"); submission.setRequestIp(requestIp); submission.setSubmittedAt(new Date());
-            programmingMapper.insertSubmission(submission);
+            final ProgrammingSubmission candidate = submission;
+            ProgrammingSubmission persisted = candidate;
+            if (questionBindingService != null && transactionTemplate != null) {
+                persisted = transactionTemplate.execute(status -> {
+                    questionBindingService.lockClassForWrite(
+                            lessonId, deptId, student.getEntryYear(), student.getClassCode());
+                    ProgrammingSubmission duplicate = programmingMapper.selectSubmissionByKey(
+                            student.getStudentId(), lessonId, questionId, submissionKey);
+                    if (duplicate != null) return duplicate;
+                    assertLockedCurrentPythonQuestion(student, deptId, lessonId, questionId);
+                    programmingMapper.insertSubmission(candidate);
+                    return candidate;
+                });
+                if (persisted != candidate) {
+                    releaseReservation(student, lessonId, questionId, rateKey);
+                    return persisted;
+                }
+            } else {
+                programmingMapper.insertSubmission(candidate);
+            }
+            ProgrammingSubmission effective = persisted;
             try {
                 // 槽位键记下提交当时的班级桶，判题结束归还时不再依赖可能已变更的学生档案。
                 // 放进入队异常保护内：Redis 写失败也必须走服务失败收尾，不能留下永久 WAITING。
-                redisCache.setCacheObject(slotKey(submission.getSubmissionId()), classSlotKey(student, lessonId, questionId), SUBMISSION_SLOT_TTL_SECONDS, TimeUnit.SECONDS);
-                worker.judge(submission.getSubmissionId());
+                redisCache.setCacheObject(slotKey(effective.getSubmissionId()), classSlotKey(student, lessonId, questionId), SUBMISSION_SLOT_TTL_SECONDS, TimeUnit.SECONDS);
+                worker.judge(effective.getSubmissionId());
             } catch (RuntimeException e) {
-                completeServiceFailure(submission, "判题任务无法进入队列：" + safeMessage(e));
-                releaseSlot(submission.getSubmissionId(), student, lessonId, questionId);
+                completeServiceFailure(effective, "判题任务无法进入队列：" + safeMessage(e));
+                releaseSlot(effective.getSubmissionId(), student, lessonId, questionId);
                 // 判题没有真正开始，不能占用学生每分钟额度。
                 redisCache.decrementCounterOrDelete(rateKey);
             }
-            return submission;
+            return effective;
         } catch (DuplicateKeyException e) {
             releaseReservation(student, lessonId, questionId, rateKey);
             existing = programmingMapper.selectSubmissionByKey(student.getStudentId(), lessonId, questionId, submissionKey);
@@ -561,9 +588,19 @@ public class ProgrammingSubmissionService {
         boolean canWriteAnswer = false;
         BizStudent answerStudent = studentMapper.selectBizStudentByStudentId(finalRow.getStudentId());
         if (answerStudent != null) {
+            if (questionBindingService != null) {
+                questionBindingService.lockClassForWrite(finalRow.getLessonId(),
+                        answerStudent.getDeptId(), answerStudent.getEntryYear(), answerStudent.getClassCode());
+            }
             BizLessonAssignment currentAssignment = lessonAssignmentMapper.selectCurrentAssignmentForUpdate(
                     answerStudent.getEntryYear(), answerStudent.getClassCode(), answerStudent.getDeptId());
             canWriteAnswer = currentAssignment != null && finalRow.getLessonId().equals(currentAssignment.getLessonId());
+            if (canWriteAnswer && questionBindingService != null) {
+                BizLessonQuestionDetailVo bound = questionBindingService.findQuestion(
+                        finalRow.getLessonId(), finalRow.getQuestionId(), answerStudent.getDeptId(),
+                        answerStudent.getEntryYear(), answerStudent.getClassCode());
+                canWriteAnswer = isPythonPractical(bound);
+            }
         }
         int passed = 0; double totalWeight = 0D; double passedWeight = 0D; double maxTime = 0D; int maxMemory = 0;
         Map<Long, ProgrammingTestCase> casesById = new HashMap<Long, ProgrammingTestCase>();
@@ -579,7 +616,8 @@ public class ProgrammingSubmissionService {
         String status = forcedStatus == null ? summarize(results, passed) : forcedStatus;
         finalRow.setStatusCode(status); finalRow.setStatusMessage(statusMessage(status)); finalRow.setPassedCaseCount(passed); finalRow.setTotalCaseCount(testCases.size()); finalRow.setTimeSeconds(maxTime); finalRow.setMemoryKb(maxMemory); finalRow.setJudgedAt(new Date());
         if ("SUBMIT".equals(finalRow.getSubmissionKind()) && !STATUS_SERVICE_ERROR.equals(status)) {
-            int questionScore = lessonQuestionScore(finalRow.getLessonId(), finalRow.getQuestionId());
+            int questionScore = lessonQuestionScore(
+                    finalRow.getStudentId(), finalRow.getLessonId(), finalRow.getQuestionId());
             finalRow.setScore(JudgeOutcome.weightedScore(questionScore, passedWeight, totalWeight));
         }
         if (programmingMapper.updateSubmissionResult(finalRow) != 1) return;
@@ -613,8 +651,33 @@ public class ProgrammingSubmissionService {
         BizLesson lesson = lessonMapper.selectBizLessonByLessonId(lessonId);
         if (lesson == null) throw new ServiceException("课程不存在");
         if (lesson.getDeptId() == null || !deptId.equals(lesson.getDeptId())) throw forbidden("无权访问该课程");
-        for (BizLessonQuestionDetailVo q : lessonQuestionMapper.selectDetailsByLessonId(lessonId)) if (questionId.equals(q.getQuestionId()) && isPythonPractical(q)) return;
+        List<BizLessonQuestionDetailVo> questions = questionBindingService == null
+                ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        lessonId, deptId, student.getEntryYear(), student.getClassCode());
+        for (BizLessonQuestionDetailVo q : questions) if (questionId.equals(q.getQuestionId()) && isPythonPractical(q)) return;
         throw new ServiceException("题目不存在或不是 Python 编程题");
+    }
+
+    /** 调用前必须已按课程行→当前指派行的顺序加锁。 */
+    private void assertLockedCurrentPythonQuestion(BizStudent student, Long deptId,
+                                                    Long lessonId, Long questionId) {
+        String entryYear = student.getEntryYear() == null ? null : student.getEntryYear().trim();
+        String classCode = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(
+                student.getClassCode());
+        BizLessonAssignment currentAssignment = lessonAssignmentMapper.selectCurrentAssignmentForUpdate(
+                entryYear, classCode, deptId);
+        if (currentAssignment == null || !lessonId.equals(currentAssignment.getLessonId())
+                || !Integer.valueOf(1).equals(currentAssignment.getPracticalOpen()))
+        {
+            throw forbidden("当前课程已切换或操作题暂未开放，请刷新页面后重试");
+        }
+        BizLessonQuestionDetailVo bound = questionBindingService.findQuestion(
+                lessonId, questionId, deptId, entryYear, classCode);
+        if (!isPythonPractical(bound))
+        {
+            throw new ServiceException("题目已不属于当前班级课程，请刷新页面后重试");
+        }
     }
 
     private BizQuestion requirePythonQuestion(Long questionId) { BizQuestion question = questionMapper.selectBizQuestionByQuestionId(questionId); if (!isPythonPractical(question)) throw new ServiceException("题目不存在或不是 Python 在线编程操作题"); return question; }
@@ -662,7 +725,23 @@ public class ProgrammingSubmissionService {
     }
     private String summarize(List<ProgrammingSubmissionCase> rows, int passed) { if (passed == rows.size()) return "ACCEPTED"; if (passed > 0) return "PARTIAL"; for (ProgrammingSubmissionCase row : rows) if (!"WRONG_ANSWER".equals(row.getStatusCode())) return row.getStatusCode(); return "WRONG_ANSWER"; }
     private String statusMessage(String status) { if (STATUS_COMPLETED.equals(status)) return "运行完成"; if ("ACCEPTED".equals(status)) return "通过"; if ("PARTIAL".equals(status)) return "部分通过"; if ("WRONG_ANSWER".equals(status)) return "答案错误"; if ("SYNTAX_ERROR".equals(status)) return "语法错误"; if ("RUNTIME_ERROR".equals(status)) return "运行错误"; if ("TIME_LIMIT".equals(status)) return "运行超时"; if ("MEMORY_LIMIT".equals(status)) return "内存超限"; return "判题服务异常，代码和提交已保留"; }
-    private int lessonQuestionScore(Long lessonId, Long questionId) { for (BizLessonQuestionDetailVo q : lessonQuestionMapper.selectDetailsByLessonId(lessonId)) if (questionId.equals(q.getQuestionId())) return q.getQuestionScore() == null ? 0 : q.getQuestionScore().intValue(); return 0; }
+    private int lessonQuestionScore(Long studentId, Long lessonId, Long questionId) {
+        List<BizLessonQuestionDetailVo> questions = null;
+        if (questionBindingService != null && studentId != null) {
+            BizStudent student = studentMapper.selectBizStudentByStudentId(studentId);
+            if (student != null) {
+                questions = questionBindingService.selectQuestionsForClass(
+                        lessonId, student.getDeptId(), student.getEntryYear(), student.getClassCode());
+            }
+        }
+        if (questions == null) questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+        for (BizLessonQuestionDetailVo q : questions) {
+            if (questionId.equals(q.getQuestionId())) {
+                return q.getQuestionScore() == null ? 0 : q.getQuestionScore().intValue();
+            }
+        }
+        return 0;
+    }
     /**
      * 预留“每分钟提交额度 + 学生锁 + 班级槽位”，返回本次占用的分钟桶键。
      *

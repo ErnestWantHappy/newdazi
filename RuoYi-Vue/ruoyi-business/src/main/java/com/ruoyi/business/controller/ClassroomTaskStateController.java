@@ -12,8 +12,10 @@ import com.ruoyi.business.mapper.BizLessonAssignmentMapper;
 import com.ruoyi.business.mapper.BizLessonQuestionMapper;
 import com.ruoyi.business.mapper.BizStudentMapper;
 import com.ruoyi.business.mapper.BizStudentAnswerMapper;
+import com.ruoyi.business.service.ClassroomGuardService;
 import com.ruoyi.business.service.ClassroomTaskStateService;
 import com.ruoyi.business.service.GuideSheetAccessService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.exception.ServiceException;
@@ -40,14 +42,23 @@ public class ClassroomTaskStateController extends BaseController
     @Autowired private BizLessonAssignmentMapper assignmentMapper;
     @Autowired private BizLessonQuestionMapper lessonQuestionMapper;
     @Autowired private GuideSheetAccessService guideSheetAccessService;
+    @Autowired private ClassroomGuardService classroomGuardService;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
     @Autowired private com.ruoyi.business.service.PracticalGradingDeadlineService gradingDeadlines;
 
     @PreAuthorize("@studentSs.isStudent()")
     @PostMapping("/student")
+    @Transactional(rollbackFor = Exception.class)
     public AjaxResult markStudentState(@RequestBody StateRequest request)
     {
         BizStudent student = studentMapper.selectBizStudentByUserId(SecurityUtils.getUserId());
         if (student == null) throw new ServiceException("未找到学生信息");
+        if (questionBindingService != null)
+        {
+            questionBindingService.lockClassForWrite(
+                    request.getLessonId(), student.getDeptId(),
+                    student.getEntryYear(), student.getClassCode());
+        }
         if (!ClassroomTaskStateService.ENTERED.equals(request.getTaskState())
                 && !ClassroomTaskStateService.WORKING.equals(request.getTaskState()))
         {
@@ -59,7 +70,9 @@ public class ClassroomTaskStateController extends BaseController
         {
             throw new ServiceException("当前课程已发生变化，请刷新页面");
         }
-        assertQuestionBelongsToLesson(request.getLessonId(), request.getQuestionId());
+        assertQuestionBelongsToLesson(request.getLessonId(), request.getQuestionId(),
+                student.getDeptId(), student.getEntryYear(), student.getClassCode());
+        classroomGuardService.assertAllowed(student, request.getLessonId(), "UPLOAD", "课堂任务状态");
         return success(taskStateService.mark(student, student.getDeptId(), request.getLessonId(),
                 request.getQuestionId(), request.getTaskState()));
     }
@@ -72,7 +85,8 @@ public class ClassroomTaskStateController extends BaseController
                                       @RequestParam String classCode)
     {
         Long lessonDeptId = guideSheetAccessService.requireViewableLessonClassDept(lessonId, entryYear, classCode);
-        assertQuestionBelongsToLesson(lessonId, questionId);
+        assertQuestionBelongsToLesson(lessonId, questionId,
+                lessonDeptId, entryYear, classCode);
         List<BizStudentTaskState> states = taskStateService.listClassStates(
                 lessonDeptId, lessonId, questionId, entryYear, classCode);
         return success(states);
@@ -103,7 +117,8 @@ public class ClassroomTaskStateController extends BaseController
         }
         Long lessonDeptId = guideSheetAccessService.requireViewableLessonClassDept(
                 request.getLessonId(), request.getEntryYear(), request.getClassCode());
-        assertQuestionBelongsToLesson(request.getLessonId(), request.getQuestionId());
+        assertQuestionBelongsToLesson(request.getLessonId(), request.getQuestionId(),
+                lessonDeptId, request.getEntryYear(), request.getClassCode());
         BizStudent student = studentMapper.selectBizStudentByStudentId(request.getStudentId());
         if (student == null || !lessonDeptId.equals(student.getDeptId())
                 || !request.getEntryYear().trim().equals(student.getEntryYear())
@@ -116,8 +131,9 @@ public class ClassroomTaskStateController extends BaseController
                 student.getEntryYear(), normalizeClassCode(student.getClassCode()), lessonDeptId);
         if (current == null || !request.getLessonId().equals(current.getLessonId()))
             throw new ServiceException("该课程已结束，仅能退回当前课程的作业");
-        BizLessonQuestionDetailVo question = lessonQuestionMapper.selectDetailsByLessonId(request.getLessonId())
-                .stream().filter(item -> request.getQuestionId().equals(item.getQuestionId())).findFirst().orElse(null);
+        BizLessonQuestionDetailVo question = findLessonQuestion(
+                request.getLessonId(), request.getQuestionId(),
+                lessonDeptId, request.getEntryYear(), request.getClassCode());
         if (question == null || !"practical".equalsIgnoreCase(question.getQuestionType())
                 || "PYTHON".equalsIgnoreCase(question.getPracticalMode())
                 || "DATA_LAB".equalsIgnoreCase(question.getPracticalMode()))
@@ -139,20 +155,32 @@ public class ClassroomTaskStateController extends BaseController
         return success("已退回学生重交");
     }
 
-    private void assertQuestionBelongsToLesson(Long lessonId, Long questionId)
+    private void assertQuestionBelongsToLesson(Long lessonId, Long questionId, Long deptId,
+                                                String entryYear, String classCode)
     {
         if (lessonId == null || questionId == null) throw new ServiceException("课程和题目不能为空");
-        List<BizLessonQuestionDetailVo> questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
-        boolean exists = questions != null && questions.stream()
-                .anyMatch(item -> questionId.equals(item.getQuestionId()));
-        if (!exists) throw new ServiceException("题目不属于当前课程");
+        if (findLessonQuestion(lessonId, questionId, deptId, entryYear, classCode) == null) {
+            throw new ServiceException("题目不属于当前班级课程");
+        }
+    }
+
+    private BizLessonQuestionDetailVo findLessonQuestion(Long lessonId, Long questionId, Long deptId,
+                                                          String entryYear, String classCode)
+    {
+        List<BizLessonQuestionDetailVo> questions = questionBindingService == null
+                ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        lessonId, deptId, entryYear, classCode);
+        if (questions == null) return null;
+        return questions.stream()
+                .filter(item -> questionId.equals(item.getQuestionId()))
+                .findFirst().orElse(null);
     }
 
     private String normalizeClassCode(String classCode)
     {
-        if (classCode == null) return "";
-        String normalized = classCode.trim();
-        return normalized.endsWith("班") ? normalized.substring(0, normalized.length() - 1) : normalized;
+        String normalized = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        return normalized == null ? "" : normalized;
     }
 
     public static class StateRequest

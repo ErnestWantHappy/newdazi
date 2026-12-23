@@ -32,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -198,6 +200,74 @@ class GuideSheetAccessServiceTest
 
         assertThrows(ServiceException.class,
                 () -> service.assertCanViewLessonClass(3L, "2025", "1班"));
+    }
+
+    @Test
+    void lessonCreatorWithoutClassGrantCannotManageSeatGuardOrDuplicates()
+    {
+        login(40L, 10L, "creator");
+        BizLesson lesson = new BizLesson();
+        lesson.setLessonId(3L);
+        lesson.setDeptId(10L);
+        lesson.setCreatorId(40L);
+        lesson.setEntryYear("2025");
+        BizLessonAssignment assignment = new BizLessonAssignment();
+        assignment.setLessonId(3L);
+        assignment.setDeptId(10L);
+        assignment.setEntryYear("2025");
+        assignment.setClassCode("1");
+        when(lessonMapper.selectBizLessonByLessonId(3L)).thenReturn(lesson);
+        when(lessonAssignmentMapper.selectBizLessonAssignmentList(any()))
+                .thenReturn(Collections.singletonList(assignment));
+
+        assertThrows(ServiceException.class,
+                () -> service.requireManageableLessonClassDept(3L, "2025", "1班"));
+        verify(teacherClassMapper).checkTeacherClassExists(any());
+    }
+
+    @Test
+    void classManagerCanManageSeatGuardAndDuplicatesUsingNormalizedClassCode()
+    {
+        login(40L, 10L, "creator");
+        BizLesson lesson = new BizLesson();
+        lesson.setLessonId(3L);
+        lesson.setDeptId(10L);
+        lesson.setCreatorId(40L);
+        lesson.setEntryYear("2025");
+        BizLessonAssignment assignment = new BizLessonAssignment();
+        assignment.setLessonId(3L);
+        assignment.setDeptId(10L);
+        assignment.setEntryYear("2025");
+        assignment.setClassCode("1");
+        when(lessonMapper.selectBizLessonByLessonId(3L)).thenReturn(lesson);
+        when(lessonAssignmentMapper.selectBizLessonAssignmentList(any()))
+                .thenReturn(Collections.singletonList(assignment));
+        when(teacherClassMapper.checkTeacherClassExists(any())).thenReturn(1);
+
+        assertEquals(10L, service.requireManageableLessonClassDept(3L, "2025", "01班"));
+        verify(teacherClassMapper).checkTeacherClassExists(any());
+    }
+
+    @Test
+    void administratorCanManageSeatGuardWithoutClassGrant()
+    {
+        login(1L, 10L, "admin");
+        BizLesson lesson = new BizLesson();
+        lesson.setLessonId(3L);
+        lesson.setDeptId(10L);
+        lesson.setCreatorId(99L);
+        lesson.setEntryYear("2025");
+        BizLessonAssignment assignment = new BizLessonAssignment();
+        assignment.setLessonId(3L);
+        assignment.setDeptId(10L);
+        assignment.setEntryYear("2025");
+        assignment.setClassCode("1");
+        when(lessonMapper.selectBizLessonByLessonId(3L)).thenReturn(lesson);
+        when(lessonAssignmentMapper.selectBizLessonAssignmentList(any()))
+                .thenReturn(Collections.singletonList(assignment));
+
+        assertEquals(10L, service.requireManageableLessonClassDept(3L, "2025", "1"));
+        verify(teacherClassMapper, never()).checkTeacherClassExists(any());
     }
 
     @Test

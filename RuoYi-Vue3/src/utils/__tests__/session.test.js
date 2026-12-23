@@ -62,3 +62,45 @@ test('心跳恢复后后续真实过期仍能提示', async () => {
   await c.handleSessionExpired()
   assert.equal(state.dialogs, 2)
 })
+
+test('留在当前页后写操作401仍必弹窗，且已确认失效不重复发复核请求', async () => {
+  const { context: c, state } = harness(async () => ({ data: { code: 401 } }))
+  await c.handleSessionExpired()
+  assert.equal(state.dialogs, 1); assert.equal(state.calls, 1)
+
+  state.now += 60000
+  await c.handleSessionExpired()
+  assert.equal(state.dialogs, 1); assert.equal(state.calls, 1)
+
+  await c.handleSessionExpired('提交失败，认证失败', { forcePrompt: true })
+  assert.equal(state.dialogs, 2); assert.equal(state.calls, 1)
+})
+
+test('未确认过期时写操作401可绕过5秒冷却立即复核并弹窗', async () => {
+  const { context: c, state } = harness(async () => { throw { response: { status: 401 } } })
+  // 假设先发生了一次普通复核失败（如 503）触发了 5 秒冷却，紧接着写操作撞上 401。
+  let step = 0
+  const h = harness(async () => {
+    step++
+    if (step === 1) throw { response: { status: 503 } }
+    throw { response: { status: 401 } }
+  })
+  await h.context.handleSessionExpired()
+  assert.equal(h.state.dialogs, 0); assert.equal(h.state.warnings, 1); assert.equal(h.state.calls, 1)
+
+  await h.context.handleSessionExpired('无法访问系统资源', { forcePrompt: true })
+  assert.equal(h.state.calls, 2)
+  assert.equal(h.state.dialogs, 1)
+})
+
+test('切换新令牌后旧的确认失效标记不能误伤新会话', async () => {
+  const { context: c, state } = harness(async () => ({ data: { code: 401 } }))
+  await c.handleSessionExpired()
+  assert.equal(state.dialogs, 1); assert.equal(state.calls, 1)
+
+  state.token = 'session-new'
+  state.now += 60000
+  await c.handleSessionExpired(undefined, { forcePrompt: true })
+  assert.equal(state.calls, 2)
+  assert.equal(state.dialogs, 2)
+})

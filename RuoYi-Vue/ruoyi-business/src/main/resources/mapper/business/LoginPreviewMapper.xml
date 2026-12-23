@@ -97,11 +97,29 @@
             SELECT c.scope_id, COUNT(*) AS submitted_count, SUM(a.score IS NULL) AS pending
             FROM recent_class c
             INNER JOIN biz_student_answer a ON a.lesson_id = c.lesson_id
-            INNER JOIN biz_lesson_question lq ON lq.lesson_id = a.lesson_id AND lq.question_id = a.question_id
             INNER JOIN biz_question q ON q.question_id = a.question_id AND q.question_type = 'practical'
             INNER JOIN biz_student s ON s.student_id = a.student_id AND s.entry_year = c.entry_year AND s.class_code = c.class_code
             INNER JOIN sys_user u ON u.user_id = s.user_id AND u.dept_id = c.dept_id AND u.del_flag = '0' AND u.status = '0'
             WHERE a.student_answer IS NOT NULL AND TRIM(a.student_answer) &lt;&gt; '' AND a.submit_time IS NOT NULL
+              AND (
+                  EXISTS (
+                      SELECT 1 FROM biz_lesson_class_question b
+                      WHERE b.lesson_id = c.lesson_id AND b.dept_id = c.dept_id
+                        AND b.entry_year = c.entry_year AND b.class_code = c.class_code
+                        AND b.question_id = a.question_id
+                  )
+                  OR (
+                      NOT EXISTS (
+                          SELECT 1 FROM biz_lesson_class_question b2
+                          WHERE b2.lesson_id = c.lesson_id AND b2.dept_id = c.dept_id
+                            AND b2.entry_year = c.entry_year AND b2.class_code = c.class_code
+                      )
+                      AND EXISTS (
+                          SELECT 1 FROM biz_lesson_question lq
+                          WHERE lq.lesson_id = a.lesson_id AND lq.question_id = a.question_id
+                      )
+                  )
+              )
             GROUP BY c.scope_id
         )
         SELECT DATE_FORMAT(c.used_at, '%m-%d %H:%i') AS time, DATE_FORMAT(c.used_at, '%Y-%m-%d') AS usageDay,

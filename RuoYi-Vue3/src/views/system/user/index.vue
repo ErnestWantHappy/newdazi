@@ -86,8 +86,11 @@
                   <span>{{ parseTime(scope.row.createTime) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" align="center" width="150" class-name="small-padding fixed-width">
+              <el-table-column label="操作" align="center" :width="userStore.smsEnabled && userStore.id == 1 ? 178 : 150" class-name="small-padding fixed-width">
                 <template #default="scope">
+                  <el-tooltip v-if="userStore.smsEnabled && userStore.id == 1 && scope.row.userId !== 1" content="解除教师安全手机号绑定" placement="top">
+                    <el-button link type="primary" icon="Unlock" @click="unbindTeacher(scope.row)" v-hasPermi="['system:user:resetPwd']" />
+                  </el-tooltip>
                   <el-tooltip content="修改" placement="top" v-if="scope.row.userId !== 1">
                     <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-hasPermi="['system:user:edit']"></el-button>
                   </el-tooltip>
@@ -257,6 +260,14 @@ import {
 const router = useRouter()
 const appStore = useAppStore()
 const userStore = useUserStore()
+import request from '@/utils/request'
+async function unbindTeacher(row) {
+  try {
+    await proxy.$modal.confirm('请先核实教师本人身份。确认解除账号 ' + row.userName + ' 的安全手机号绑定？')
+    await request({ url: '/teacher/security/binding/' + row.userId, method: 'delete' })
+    proxy.$modal.msgSuccess('已解除绑定，请提醒教师重新绑定')
+  } catch { /* 取消或请求层已提示 */ }
+}
 const { proxy } = getCurrentInstance()
 const { sys_normal_disable, sys_user_sex } = proxy.useDict("sys_normal_disable", "sys_user_sex")
 

@@ -5,6 +5,7 @@ import com.ruoyi.business.domain.BizStudent;
 import com.ruoyi.business.mapper.*;
 import com.ruoyi.business.service.AnswerDeletionGuardService;
 import com.ruoyi.business.service.IBizTeacherClassService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
@@ -36,6 +37,7 @@ class UnifiedDeletionTest {
     @Mock SysUserMapper userMapper;
     @Mock SysUserRoleMapper userRoleMapper;
     @Mock IBizTeacherClassService teacherClassService;
+    @Mock LessonClassQuestionBindingService lessonClassQuestionBindingService;
     @Mock AnswerDeletionGuardService answerDeletionGuardService;
     @Mock PurgeMapper purgeMapper;
     @Mock PurgeFileService purgeFileService;
@@ -72,6 +74,7 @@ class UnifiedDeletionTest {
         lesson(7L, 8L);
         when(bizLessonMapper.deleteBizLessonByLessonIds(any())).thenReturn(1);
         assertEquals(1, lessons.deleteBizLessonByLessonId(7L));
+        verify(lessonClassQuestionBindingService).deleteByLessonId(7L);
         verify(purgeMapper).deleteAnswersByLessons(Collections.singletonList(7L));
         verify(purgeMapper).deleteGuideAnswersByLessons(Collections.singletonList(7L));
         // 导学单进度与作品记录也必须随课清理，否则会留下无主行。

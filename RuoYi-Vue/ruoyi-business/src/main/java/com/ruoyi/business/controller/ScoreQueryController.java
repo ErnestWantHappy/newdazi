@@ -29,6 +29,7 @@ import com.ruoyi.business.domain.BizLessonAssignment;
 import com.ruoyi.business.domain.vo.LessonInfoVo;
 import com.ruoyi.business.mapper.BizLessonAssignmentMapper;
 import com.ruoyi.business.service.GuideSheetAccessService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.business.util.AcademicYearUtils;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
@@ -75,6 +76,9 @@ public class ScoreQueryController extends BaseController {
 
     @Autowired
     private GuideSheetAccessService guideSheetAccessService;
+
+    @Autowired
+    private LessonClassQuestionBindingService lessonClassQuestionBindingService;
 
     @Autowired
     private BizTeacherClassMapper teacherClassMapper;
@@ -217,11 +221,15 @@ public class ScoreQueryController extends BaseController {
         {
             return AjaxResult.error("课程不存在或不属于当前学校");
         }
+        String normalizedYear = entryYear.trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        guideSheetAccessService.assertCanViewLessonClass(
+                lessonId, normalizedYear, normalizedClass);
         // 历史课程也可查看开关状态：取该班与该课程最后一次指派的开关（无指派记录则视为默认关闭）。
         // 仅列出 history 语义：若该班当前课程就是本课，normalized true；否则为历史课查看。
-        BizLessonAssignment assignment = findAssignmentByLesson(deptId, entryYear, classCode, lessonId);
+        BizLessonAssignment assignment = findAssignmentByLesson(deptId, normalizedYear, normalizedClass, lessonId);
         boolean isCurrent = false;
-        BizLessonAssignment current = findAssignment(deptId, entryYear, classCode);
+        BizLessonAssignment current = findAssignment(deptId, normalizedYear, normalizedClass);
         if (current != null && Long.valueOf(lessonId).equals(current.getLessonId())) {
             isCurrent = true;
         }
@@ -234,7 +242,10 @@ public class ScoreQueryController extends BaseController {
         boolean hasTheory = false;
         boolean hasPractical = false;
         List<com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo> lessonQuestions =
-                lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+                lessonClassQuestionBindingService == null
+                        ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                        : lessonClassQuestionBindingService.selectQuestionsForClass(
+                                lessonId, deptId, normalizedYear, normalizedClass);
         for (com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo q : lessonQuestions)
         {
             if ("choice".equalsIgnoreCase(q.getQuestionType()) || "judgment".equalsIgnoreCase(q.getQuestionType()))
@@ -1331,15 +1342,20 @@ public class ScoreQueryController extends BaseController {
                 || org.apache.commons.lang3.StringUtils.isBlank(entryYear)) {
             throw new ServiceException("入学年份和班级编号必须同时提供");
         }
-        guideSheetAccessService.assertCanViewLessonClass(lessonId, entryYear.trim(), classCode.trim());
-        // 1. 查询课程的所有题目详情
-        List<com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo> questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
-        
+        String normalizedYear = entryYear.trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        guideSheetAccessService.assertCanViewLessonClass(lessonId, normalizedYear, normalizedClass);
         Long deptId = SecurityUtils.getDeptId();
+        // 1. 查询该班实际学习并锁定的题目详情
+        List<com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo> questions =
+                lessonClassQuestionBindingService == null
+                        ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                        : lessonClassQuestionBindingService.selectQuestionsForClass(
+                                lessonId, deptId, normalizedYear, normalizedClass);
         
         // 2. 查询该课程的答题记录 (根据筛选条件)
         List<com.ruoyi.business.domain.BizStudentAnswer> allAnswers =
-                studentAnswerMapper.selectByLessonAndClass(lessonId, classCode.trim(), entryYear.trim(), deptId);
+                studentAnswerMapper.selectByLessonAndClass(lessonId, normalizedClass, normalizedYear, deptId);
         
         // 3. 按题目ID分组答题记录
         Map<Long, List<com.ruoyi.business.domain.BizStudentAnswer>> answerMap = new HashMap<>();
@@ -1420,15 +1436,17 @@ public class ScoreQueryController extends BaseController {
                 || org.apache.commons.lang3.StringUtils.isBlank(entryYear)) {
             throw new ServiceException("课程、入学年份和班级编号必须同时提供");
         }
-        guideSheetAccessService.assertCanViewLessonClass(lessonId, entryYear.trim(), classCode.trim());
+        String normalizedYear = entryYear.trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        guideSheetAccessService.assertCanViewLessonClass(lessonId, normalizedYear, normalizedClass);
         // 获取学校类型并计算年级
         Long deptId = SecurityUtils.getDeptId();
         SysDept dept = deptMapper.selectDeptById(deptId);
         String schoolType = dept != null ? dept.getSchoolType() : "1";
-        int gradeNum = calculateGrade(entryYear, schoolType);
+        int gradeNum = calculateGrade(normalizedYear, schoolType);
         
         List<com.ruoyi.business.domain.vo.StudentAnswerMatrixVo> result = studentAnswerMapper.selectStudentAnswerMatrix(
-                lessonId, classCode.trim(), entryYear.trim(), deptId);
+                lessonId, normalizedClass, normalizedYear, deptId);
         
         // 格式化 className 为 年级+班级号 (如 "601")
         for (com.ruoyi.business.domain.vo.StudentAnswerMatrixVo vo : result) {

@@ -39,4 +39,10 @@ class QuestionWorkbenchMapperTest {
         assertFalse(sql(null).contains("q.practical_mode = ?"));
         assertFalse(sql(null).contains("q.practical_mode is null"));
     }
+
+    @Test void pythonListIncludesInputAndOutputDescriptions() throws Exception {
+        String sql = sql("PYTHON");
+        assertTrue(sql.contains("pc.input_description"));
+        assertTrue(sql.contains("pc.output_description"));
+    }
 }

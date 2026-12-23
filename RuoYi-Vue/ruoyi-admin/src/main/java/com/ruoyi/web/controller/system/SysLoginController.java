@@ -35,6 +35,8 @@ public class SysLoginController
 {
     @Autowired
     private SysLoginService loginService;
+    @Autowired
+    private TeacherRecoveryAccounts teacherMobile;
 
     @Autowired
     private com.ruoyi.framework.web.service.LoginAttemptGuard loginAttemptGuard;
@@ -61,8 +63,20 @@ public class SysLoginController
     public AjaxResult login(@RequestBody LoginBody loginBody)
     {
         AjaxResult ajax = AjaxResult.success();
-        LoginResult loginResult = loginAttemptGuard.execute(loginBody.getUsername(), () ->
+        LoginResult loginResult;
+        try {
+            loginResult = loginAttemptGuard.execute(loginBody.getUsername(), () ->
                 loginService.login(loginBody.getUsername(), loginBody.getPassword(), loginBody.getCode(), loginBody.getUuid()));
+        } catch (RuntimeException ex) {
+            org.springframework.web.context.request.ServletRequestAttributes attrs =
+                com.ruoyi.common.utils.ServletUtils.getRequestAttributes();
+            Object id = attrs == null ? null : attrs.getRequest().getAttribute("teacherPasswordMismatch");
+            if (id instanceof Long && teacherMobile != null) {
+                String ticket = teacherMobile.ticket((Long) id);
+                if (ticket != null) return AjaxResult.error("账号或密码错误").put("resetTicket", ticket);
+            }
+            throw ex;
+        }
         ajax.put(Constants.TOKEN, loginResult.getToken());
         ajax.put("needsSchoolSelection", loginResult.isNeedsSchoolSelection());
         ajax.put("schools", loginResult.getSchools());
@@ -104,6 +118,7 @@ public class SysLoginController
         AjaxResult ajax = AjaxResult.success();
         ajax.put("user", user);
         ajax.put("roles", roles);
+        ajax.put("teacherSms", teacherMobile != null && teacherMobile.isEnabled());
         ajax.put("permissions", permissions);
         ajax.put("schools", loginUser.getManageDepts());
         ajax.put("currentDeptId", loginUser.getDeptId());

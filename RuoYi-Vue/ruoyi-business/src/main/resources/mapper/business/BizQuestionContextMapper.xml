@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.business.mapper.BizQuestionContextMapper">
+
+    <resultMap id="BizQuestionContextResult" type="com.ruoyi.business.domain.BizQuestionContext">
+        <id property="contextId" column="context_id"/>
+        <result property="title" column="title"/>
+        <result property="content" column="content"/>
+        <result property="mediaJson" column="media_json"/>
+        <result property="creatorId" column="creator_id"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectById" parameterType="Long" resultMap="BizQuestionContextResult">
+        select context_id, title, content, media_json, creator_id, create_by, create_time, update_by, update_time
+        from biz_question_context
+        where context_id = #{contextId}
+    </select>
+
+    <select id="selectForUpdate" parameterType="Long" resultMap="BizQuestionContextResult">
+        select context_id, title, content, media_json, creator_id, create_by, create_time, update_by, update_time
+        from biz_question_context
+        where context_id = #{contextId}
+        for update
+    </select>
+
+    <insert id="insertContext" parameterType="com.ruoyi.business.domain.BizQuestionContext" useGeneratedKeys="true" keyProperty="contextId">
+        insert into biz_question_context (title, content, media_json, creator_id, create_by, create_time)
+        values (#{title}, #{content}, #{mediaJson}, #{creatorId}, #{createBy}, now())
+    </insert>
+
+    <update id="updateContext" parameterType="com.ruoyi.business.domain.BizQuestionContext">
+        update biz_question_context
+        set title = #{title},
+            content = #{content},
+            media_json = #{mediaJson},
+            update_by = #{updateBy},
+            update_time = now()
+        where context_id = #{contextId}
+    </update>
+
+    <delete id="deleteById" parameterType="Long">
+        delete from biz_question_context where context_id = #{contextId}
+    </delete>
+
+    <select id="selectQuestionsByContextId" parameterType="Long" resultMap="com.ruoyi.business.mapper.BizQuestionMapper.BizQuestionResult">
+        <include refid="com.ruoyi.business.mapper.BizQuestionMapper.selectBizQuestionVo"/>
+        where q.context_id = #{contextId}
+        order by COALESCE(q.context_order, 999999) asc, q.question_id asc
+    </select>
+
+    <update id="updateQuestionContext">
+        update biz_question
+        set context_id = #{contextId},
+            context_order = #{contextOrder}
+        where question_id = #{questionId}
+    </update>
+
+    <update id="clearQuestionContext" parameterType="Long">
+        update biz_question
+        set context_id = null,
+            context_order = null
+        where question_id = #{questionId}
+    </update>
+
+    <select id="countQuestionsByContextId" parameterType="Long" resultType="int">
+        select count(1) from biz_question where context_id = #{contextId}
+    </select>
+
+    <select id="countContextMediaReference" resultType="int">
+        select count(1) from biz_question_context
+        where context_id = #{contextId}
+          and media_json like concat('%"', #{imageId}, '"%')
+    </select>
+</mapper>

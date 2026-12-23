@@ -1,0 +1,44 @@
+{
+  "title": "让每一次练习，都有回响",
+  "fps": 24,
+  "width": 1920,
+  "height": 1080,
+  "duration": 60,
+  "voice": "Huihui",
+  "voiceRate": -2,
+  "shots": [
+    { "id": "s01", "name": "空教室晨光", "start": 0, "end": 4 },
+    { "id": "s02", "name": "四十个屏幕", "start": 4, "end": 9 },
+    { "id": "s03", "name": "光与标志", "start": 9, "end": 14 },
+    { "id": "s04", "name": "教室亮起", "start": 14, "end": 18 },
+    { "id": "s05", "name": "备课", "start": 18, "end": 25 },
+    { "id": "s06", "name": "练习", "start": 25, "end": 32 },
+    { "id": "s07", "name": "批改与学情", "start": 32, "end": 38 },
+    { "id": "s08", "name": "从教室到城", "start": 38, "end": 44 },
+    { "id": "s09", "name": "被看见", "start": 44, "end": 52 },
+    { "id": "s10", "name": "落版", "start": 52, "end": 60 }
+  ],
+  "transitions": [
+    { "from": "s01", "to": "s02", "type": "fade", "duration": 0.8 },
+    { "from": "s02", "to": "s03", "type": "fadeblack", "duration": 1.0 },
+    { "from": "s03", "to": "s04", "type": "fadewhite", "duration": 0.8 },
+    { "from": "s04", "to": "s05", "type": "fade", "duration": 0.6 },
+    { "from": "s05", "to": "s06", "type": "fade", "duration": 0.7 },
+    { "from": "s06", "to": "s07", "type": "fade", "duration": 0.6 },
+    { "from": "s07", "to": "s08", "type": "fade", "duration": 0.8 },
+    { "from": "s08", "to": "s09", "type": "fadeblack", "duration": 1.0 },
+    { "from": "s09", "to": "s10", "type": "fade", "duration": 1.0 }
+  ],
+  "narration": [
+    { "id": "n01", "start": 0.9, "text": "一堂课，只有四十分钟。" },
+    { "id": "n02", "start": 4.6, "text": "四十个孩子，四十种节奏。" },
+    { "id": "n04", "start": 14.5, "text": "如果，每一间教室，都有光。" },
+    { "id": "n05", "start": 19.0, "text": "备课，从一本书，到一整套课。" },
+    { "id": "n06", "start": 26.0, "text": "练习，不必等到下课。" },
+    { "id": "n07", "start": 32.7, "text": "每一个分数背后，都有一个具体的孩子。" },
+    { "id": "n08", "start": 39.3, "text": "从一间教室，到一座城。" },
+    { "id": "n09", "start": 45.6, "text": "我们做的不是系统，是被看见。" },
+    { "id": "n10", "start": 52.8, "text": "信息科技学业测评平台。" },
+    { "id": "n11", "start": 56.2, "text": "让每一次练习，都有回响。" }
+  ]
+}

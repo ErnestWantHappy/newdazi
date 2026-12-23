@@ -274,6 +274,28 @@ public class RedisCache
     }
 
     /**
+     * 向 Set 缓存添加元素，用于维护用户活跃会话索引等 O(1) 二级索引
+     */
+    public <T> long addCacheSetValue(final String key, final T value)
+    {
+        Long count = redisTemplate.opsForSet().add(key, value);
+        return count == null ? 0L : count;
+    }
+
+    /**
+     * 从 Set 缓存移除一个或多个元素
+     */
+    public long removeCacheSetValue(final String key, final Object... values)
+    {
+        if (values == null || values.length == 0)
+        {
+            return 0L;
+        }
+        Long count = redisTemplate.opsForSet().remove(key, values);
+        return count == null ? 0L : count;
+    }
+
+    /**
      * 缓存Map
      *
      * @param key

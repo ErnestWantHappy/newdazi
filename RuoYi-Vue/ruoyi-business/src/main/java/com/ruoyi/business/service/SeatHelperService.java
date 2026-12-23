@@ -36,6 +36,10 @@ public class SeatHelperService {
     private static final String PREFIX="seat-helper:";
     // 覆盖一次课堂（登录 token 120 分钟）；会话退出后由 mayOwnSeat 立即释放，不靠 TTL 兜底。
     private static final long LATEST_TTL = 7200L;
+    // 助手每 30 秒上报一次内网 IP；留出约 5 次丢失的余量，避免网络卡顿就被判离线。
+    private static final long LIVE_TTL_SECONDS = 180L;
+    // 学生机位卡片由网页轮询续期；后台标签页或子模块会暂停轮询，留出 3 分钟余量。
+    private static final long STUDENT_LINK_TTL_SECONDS = 180L;
 
     public boolean isEnabled(Long dept) {
         if (!enabled) return false;
@@ -48,12 +52,27 @@ public class SeatHelperService {
      */
     public Map<String,Object> seatSnapshot(BizStudent student) throws Exception {
         if (!enabled || student == null || student.getDeptId() == null || !isEnabled(student.getDeptId())) return null;
-        SeatHelperDevice device=liveStudentDevice(student);
+        LoginUser caller = SecurityUtils.getLoginUser();
+        if (caller == null || caller.getToken() == null || !caller.getUserId().equals(student.getUserId())
+                || !student.getDeptId().equals(caller.getDeptId())) return null;
+        SeatHelperDevice device=liveStudentDevice(student, caller);
         if (device == null) return null;
         Map<String,Object> live=read("live:"+device.deviceId);
         if (live == null) return null;
-        return map("deviceId",device.deviceId,"roomName",device.roomName,"seatName",device.seatName,
+        Map<String,Object> snapshot = map("deviceId",device.deviceId,"roomName",device.roomName,"seatName",device.seatName,
                 "localIp",live.get("localIp"),"observedAt",live.get("at"));
+        return snapshot;
+    }
+
+    /** 常用机位是核查线索，不代表谁实际坐在这台电脑前。 */
+    String registeredSeatNote(BizStudent student, String room, String deviceId) {
+        if (student.getEntryYear() == null || student.getClassCode() == null || deviceId == null || room == null) return null;
+        String clazz = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(student.getClassCode());
+        List<Map<String,Object>> matches = mapper.registeredStudents(student.getDeptId(),room,student.getEntryYear(),clazz,deviceId);
+        if (matches == null || matches.size() != 1 || matches.get(0).get("studentName") == null) return null;
+        Map<String,Object> match = matches.get(0);
+        String state = student.getStudentId().equals(number(match.get("studentId"))) ? "与登录账号一致" : "与登录账号不同，请核对座次";
+        return "当时本班常用机位登记：" + match.get("studentName") + "（" + state + "，实际操作人未确认）";
     }
     private boolean schoolEnabled(Map<String,Object> school) {
         return enabled && school != null && (Boolean.TRUE.equals(school.get("enabled")) || "1".equals(String.valueOf(school.get("enabled"))));
@@ -129,7 +148,9 @@ public class SeatHelperService {
         SeatHelperDevice device=authenticate(request);
         String ip=string(request,"localIp");
         if (!isPrivateIpv4(ip)) ip="";
-        save("live:"+device.deviceId,map("localIp",ip,"at",System.currentTimeMillis()),75);
+        // 助手每 30 秒上报一次；取票请求会挤占心跳，机房网络抖动时连续丢失两次就会掉线。
+        // 放宽到 180 秒可容忍约 5 次丢失，避免学生只是网络卡顿就被判离线、网页一直显示“获取中”。
+        save("live:"+device.deviceId,map("localIp",ip,"at",System.currentTimeMillis()),LIVE_TTL_SECONDS);
         if (!open) return map("ok",true);
         Map<String,Object> ticket=map("deviceId",device.deviceId);
         String browser=string(request,"browserKey");
@@ -203,7 +224,8 @@ public class SeatHelperService {
             return map("enabled",true,"associated",false,"browserDeferred",owner!=null && owner.get("browserKey")!=null,"preferredBrowser",owner!=null && Boolean.TRUE.equals(owner.get("preferredBrowser")));
         adoptLatest(student.getStudentId(),login);
         save("session:"+hash(login.getToken()),link,3600);
-        save("student:"+student.getStudentId(),map("deviceId",device.deviceId,"session",login.getToken(),"userId",login.getUserId()),90);
+        // 学生页切到后台标签页或子模块时轮询会暂停，90 秒过期会把正常上课的学生误判成未关联。
+        save("student:"+student.getStudentId(),map("deviceId",device.deviceId,"session",login.getToken(),"userId",login.getUserId()),STUDENT_LINK_TTL_SECONDS);
         Map<String,Object> live=read("live:"+device.deviceId);
         return map("enabled",true,"associated",true,"online",live!=null,"roomName",device.roomName,"seatName",device.seatName,"localIp",live==null?null:live.get("localIp"));
     }
@@ -325,7 +347,16 @@ public class SeatHelperService {
     }
     private Map<String,Object> superseded() { return map("enabled",true,"associated",false,"superseded",true); }
     private SeatHelperDevice liveStudentDevice(BizStudent student) throws Exception {
+        return liveStudentDevice(student, null);
+    }
+    private SeatHelperDevice liveStudentDevice(BizStudent student, LoginUser caller) throws Exception {
         Map<String,Object> link=read("student:"+student.getStudentId()); if(link==null) return null;
+        // 大屏查看最新在线机位，敏感操作只能使用发起请求的会话及其设备。
+        if (caller != null) {
+            if (!caller.getToken().equals(link.get("session"))) return null;
+            Map<String,Object> session = read("session:"+hash(caller.getToken()));
+            if (session == null || !Objects.equals(session.get("deviceId"), link.get("deviceId"))) return null;
+        }
         // 旧登录残留的观测不允许挂到卡片上，只认最新登录。
         Map<String,Object> latest=read("latest:"+student.getStudentId());
         if(latest==null || !Objects.equals(latest.get("session"),link.get("session"))) return null;
@@ -335,6 +366,7 @@ public class SeatHelperService {
         if(device==null || !device.active || !student.getDeptId().equals(device.deptId)) return null;
         Map<String,Object> owner=read("owner:"+device.deviceId);
         if(owner==null || !Objects.equals(owner.get("session"),link.get("session"))) return null;
+        if (caller != null && !student.getStudentId().equals(number(owner.get("studentId")))) return null;
         return read("live:"+device.deviceId)!=null?device:null;
     }
     private Map<String,Object> read(String key) throws Exception { String value=redis.opsForValue().get(PREFIX+key); return value==null?null:json.readValue(value,Map.class); }

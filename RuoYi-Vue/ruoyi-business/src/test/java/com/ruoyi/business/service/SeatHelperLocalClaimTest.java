@@ -44,6 +44,28 @@ class SeatHelperLocalClaimTest {
         put("live:d",map("localIp","192.168.16.101"));signIn(a,"session-a");
     }
     @AfterEach void cleanup() {SecurityContextHolder.clearContext();}
+    @Test void seatRegistrationIsScopedAndMustBeUnambiguous() {
+        a.setEntryYear("2026");
+        a.setClassCode("1");
+        Map<String,Object> other = map("studentId", 2L, "studentName", "乙");
+        when(mapper.registeredStudents(9L,"机房","2026","1","d")).thenReturn(Collections.singletonList(other));
+        assertTrue(service.registeredSeatNote(a,"机房","d").contains("与登录账号不同"));
+        when(mapper.registeredStudents(9L,"机房","2026","1","d")).thenReturn(Arrays.asList(other, other));
+        assertNull(service.registeredSeatNote(a,"机房","d"));
+    }
+    @Test void auditOnlyUsesTheRequestingSessionAndDevice() throws Exception {
+        a.setUserId(1L);
+        login.setDeptId(9L);
+        claim('a');
+        assertEquals("192.168.16.101", service.seatSnapshot(a).get("localIp"));
+        signIn(a, "another-session");
+        login.setDeptId(9L);
+        assertNull(service.seatSnapshot(a));
+        signIn(a, "session-a");
+        login.setDeptId(9L);
+        put("session:" + SeatHelperService.hash("session-a"), map("deviceId", "other"));
+        assertNull(service.seatSnapshot(a));
+    }
     BizStudent student(long id) {BizStudent s=new BizStudent();s.setStudentId(id);s.setDeptId(9L);s.setStudentName("学生"+id);return s;}
     void signIn(BizStudent s,String token) {signIn(s,token,++clock);}
     void signIn(BizStudent s,String token,long at) {login=new LoginUser();login.setToken(token);login.setUserId(s.getStudentId());login.setLoginTime(at);SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login,null,Collections.emptyList()));when(access.requireCurrentStudent()).thenReturn(s);}

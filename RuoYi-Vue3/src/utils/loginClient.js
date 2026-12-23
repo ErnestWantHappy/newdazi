@@ -1,15 +1,15 @@
-/** 随机标识当前浏览器，仅用于成功认证后的会话复用，不作为登录凭据。 */
-export function getLoginClient() {
+/** 清理历史遗留的同传浏览器客户端编号，登录不再复用旧会话，避免机房多台电脑跨机误杀。 */
+export function clearLegacyLoginClient() {
   try {
-    const key = 'platform-login-client'
-    let id = localStorage.getItem(key)
-    if (!/^[a-f0-9]{32}$/.test(id || '')) {
-      id = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
-      localStorage.setItem(key, id)
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('platform-login-client')
     }
-    return id
   } catch (_) {
-    // 存储被禁用时仍允许登录，服务端账号防重复认证继续生效。
-    return undefined
+    // 存储被禁用时忽略清理异常，不阻断正常登录流程。
   }
+}
+
+export function getLoginClient() {
+  clearLegacyLoginClient()
+  return undefined
 }

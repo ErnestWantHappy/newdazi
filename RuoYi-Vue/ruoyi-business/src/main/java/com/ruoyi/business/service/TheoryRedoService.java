@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class TheoryRedoService
@@ -27,6 +29,8 @@ public class TheoryRedoService
     @Autowired private BizScoreAdjustmentMapper adjustmentMapper;
     @Autowired private GuideSheetAccessService accessService;
     @Autowired private ClassroomTaskStateWriter stateWriter;
+    @Autowired(required = false) private TypingRankService typingRankService;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     public long revision(Long studentId, Long lessonId)
     {
@@ -43,7 +47,7 @@ public class TheoryRedoService
         classCode = ClassroomRoomKey.normalizeClassCode(classCode);
         assertScope(lessonId, entryYear, classCode);
         Map<String, Object> result = new HashMap<>();
-        result.put("hasTyping", redoQuestions(lessonId, true).size() > 0);
+        result.put("hasTyping", redoQuestions(lessonId, entryYear, classCode, true).size() > 0);
         result.put("current", lessonId.equals(assignmentMapper.selectCurrentLessonByClass(
                 entryYear, classCode, SecurityUtils.getDeptId())));
         result.put("students", mapper.classStatus(SecurityUtils.getDeptId(), entryYear, classCode, lessonId));
@@ -75,6 +79,8 @@ public class TheoryRedoService
         Long deptId = SecurityUtils.getDeptId();
         Long teacherId = SecurityUtils.getUserId();
         assertScope(lessonId, year, classCode);
+        if (questionBindingService != null)
+            questionBindingService.lockLessonForWrite(lessonId);
         List<Long> ids = new ArrayList<>(request.getStudentRevisions().keySet());
         Collections.sort(ids);
         List<BizStudent> students = new ArrayList<>();
@@ -89,10 +95,11 @@ public class TheoryRedoService
             students.add(student);
         }
         assertCurrent(mapper.lockCurrentAssignment(deptId, year, classCode), lessonId, false);
-        List<BizLessonQuestionDetailVo> questions = redoQuestions(lessonId, typing);
+        List<BizLessonQuestionDetailVo> questions = redoQuestions(lessonId, year, classCode, typing);
         if (questions.isEmpty()) throw new ServiceException(typing ? "本课没有打字题" : "本课没有理论题");
         List<Long> questionIds = questions.stream().map(BizLessonQuestionDetailVo::getQuestionId).collect(Collectors.toList());
         int changed = 0;
+        List<BizStudent> resetStudents = new ArrayList<>();
         for (BizStudent student : students)
         {
             Long id = student.getStudentId();
@@ -117,7 +124,24 @@ public class TheoryRedoService
             answerMapper.deleteByStudentLessonAndQuestions(id, lessonId, questionIds);
             for (BizStudentAnswer oldAnswer : oldAnswers)
                 stateWriter.markInTransaction(student, deptId, lessonId, oldAnswer.getQuestionId(), ClassroomTaskStateService.RETURNED);
+            resetStudents.add(student);
             changed++;
+        }
+        if (typing && !resetStudents.isEmpty() && typingRankService != null)
+        {
+            final Runnable clearRank = () -> typingRankService.clearForRedo(
+                    deptId, year, classCode, lessonId, questionIds, resetStudents);
+            if (TransactionSynchronizationManager.isSynchronizationActive())
+            {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() { clearRank.run(); }
+                });
+            }
+            else
+            {
+                clearRank.run();
+            }
         }
         return changed;
     }
@@ -125,6 +149,8 @@ public class TheoryRedoService
     /** 必须在交卷事务内调用，并持锁至答案和任务状态全部写入完成。 */
     public BizStudent guardSubmission(Long studentId, Long lessonId, Long expectedRevision)
     {
+        if (questionBindingService != null)
+            questionBindingService.lockLessonForWrite(lessonId);
         if (mapper.lockStudent(studentId) == null) throw new ServiceException("学生不存在");
         BizStudent student = studentMapper.selectBizStudentByStudentId(studentId);
         if (student == null) throw new ServiceException("学生不存在");
@@ -133,19 +159,23 @@ public class TheoryRedoService
         // 首轮兼容已有页面；一旦发生重做，缺版本号和旧版本一律拒绝。
         if (currentRevision != (expectedRevision == null ? 0L : expectedRevision))
             throw new ServiceException("老师已安排理论重做，请刷新页面后重新作答");
-        Set<Long> ids = theoryQuestions(lessonId).stream().map(BizLessonQuestionDetailVo::getQuestionId).collect(Collectors.toSet());
+        Set<Long> ids = theoryQuestions(student, lessonId).stream()
+                .map(BizLessonQuestionDetailVo::getQuestionId).collect(Collectors.toSet());
         if (answerMapper.selectByStudentAndLesson(studentId, lessonId).stream().anyMatch(a -> ids.contains(a.getQuestionId())))
             throw new ServiceException("理论测试已提交，不能重复提交");
         return student;
     }
 
-    private List<BizLessonQuestionDetailVo> theoryQuestions(Long lessonId)
+    private List<BizLessonQuestionDetailVo> theoryQuestions(BizStudent student, Long lessonId)
     {
-        return redoQuestions(lessonId, false);
+        return redoQuestions(lessonId, student.getEntryYear(),
+                ClassroomRoomKey.normalizeClassCode(student.getClassCode()), false);
     }
 
     public BizStudent guardTypingSubmission(Long studentId, Long lessonId, Long expectedRevision)
     {
+        if (questionBindingService != null)
+            questionBindingService.lockLessonForWrite(lessonId);
         if (mapper.lockStudent(studentId) == null) throw new ServiceException("学生不存在");
         BizStudent student = studentMapper.selectBizStudentByStudentId(studentId);
         if (student == null) throw new ServiceException("学生不存在");
@@ -155,9 +185,14 @@ public class TheoryRedoService
         return student;
     }
 
-    private List<BizLessonQuestionDetailVo> redoQuestions(Long lessonId, boolean typing)
+    private List<BizLessonQuestionDetailVo> redoQuestions(Long lessonId, String entryYear,
+                                                           String classCode, boolean typing)
     {
-        return questionMapper.selectDetailsByLessonId(lessonId).stream()
+        List<BizLessonQuestionDetailVo> questions = questionBindingService == null
+                ? questionMapper.selectDetailsByLessonId(lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        lessonId, SecurityUtils.getDeptId(), entryYear, classCode);
+        return questions.stream()
                 .filter(q -> typing ? "typing".equals(q.getQuestionType())
                         : "choice".equals(q.getQuestionType()) || "judgment".equals(q.getQuestionType()))
                 .collect(Collectors.toList());

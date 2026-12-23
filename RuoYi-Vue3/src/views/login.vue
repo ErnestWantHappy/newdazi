@@ -116,7 +116,9 @@
                 <span v-else>登 录 中...</span>
               </el-button>
             </el-form-item>
+            <button v-if="resetTicket" type="button" class="forgot-link" @click="resetDialog.open()">忘记密码？</button>
           </el-form>
+          <TeacherMobile v-if="resetTicket" ref="resetDialog" :ticket="resetTicket" @done="resetTicket = ''; loginForm.password = ''" />
         </section>
 
         <!-- 模块3（左下）：区域学校开课动态与监管看板（移至左侧，享有充裕横向空间） -->
@@ -266,6 +268,7 @@
 import StudentSpaceSwitch from "@/components/StudentSpaceSwitch"
 const studentSpaceDialog = ref(null)
 import { getCodeImg } from "@/api/login"
+import TeacherMobile from '@/components/TeacherMobile.vue'
 import Cookies from "js-cookie"
 import { encrypt, decrypt } from "@/utils/jsencrypt"
 import useUserStore from '@/store/modules/user'
@@ -506,6 +509,15 @@ const loginForm = ref({
   uuid: ""
 })
 
+const resetTicket = ref('')
+const resetDialog = ref()
+let resetExpiry
+watch(resetTicket, value => {
+  clearTimeout(resetExpiry)
+  if (value) resetExpiry = setTimeout(() => { resetTicket.value = '' }, 600000)
+})
+onBeforeUnmount(() => clearTimeout(resetExpiry))
+watch(() => loginForm.value.username, () => { resetTicket.value = '' })
 const loginRules = {
   username: [{ required: true, trigger: "blur", message: "请输入您的账号" }],
   password: [{ required: true, trigger: "blur", message: "请输入您的密码" }],
@@ -563,7 +575,9 @@ function handleLogin(captchaVerified = false) {
         return
       }
 
+      const attempted = loginForm.value.username
       userStore.login(loginForm.value).then(res => {
+        resetTicket.value = ''
         captchaDialogVisible.value = false
         const password = loginForm.value.password
         const isStrong = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{6,20}$/.test(password)
@@ -579,6 +593,7 @@ function handleLogin(captchaVerified = false) {
         return continueAfterLogin(true)
       }).catch((error) => {
         loading.value = false
+        if (attempted === loginForm.value.username && error?.resetTicket) resetTicket.value = error.resetTicket
         if (!error?.notified) proxy.$modal.msgError(error?.message || "登录失败，请检查账号、密码和验证码")
         if (captchaEnabled.value) {
           getCode()
@@ -1000,6 +1015,19 @@ getCookie()
 
 /* 模块2（右上）：用户登录卡片（与左上焦点图等高对称） */
 .login-card {
+  position: relative;
+  .forgot-link {
+    position: absolute;
+    right: 24px;
+    bottom: 4px;
+    border: 0;
+    background: transparent;
+    color: #1763bc;
+    font-size: 14px;
+    cursor: pointer;
+    padding: 4px;
+    &:hover { text-decoration: underline; }
+  }
   display: flex;
   flex-direction: column;
   justify-content: center;

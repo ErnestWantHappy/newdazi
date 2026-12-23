@@ -182,7 +182,7 @@ public class BizStudentServiceImpl implements IBizStudentService
         
         // 自动将该班级添加到教师的管理班级中
         autoAssignTeacherClass(loginUser.getUserId(), teacherDeptId, bizStudent.getEntryYear(), bizStudent.getClassCode());
-        
+
         return result;
     }
 
@@ -1120,33 +1120,53 @@ public class BizStudentServiceImpl implements IBizStudentService
 
     @Override
     public int resetStudentPwd(Long[] userIds) {
+        if (userIds == null || userIds.length == 0) {
+            return 0;
+        }
         int successCount = 0;
         LoginUser caller = SecurityUtils.getLoginUser();
         // 越权防护基准：非管理员只能重置本校学生；学生身份以 biz_student 学籍事实为准——
         // 平台从未批量维护学生的 sys_user_role（全库 role_id=101 记录为 0），不能依赖角色判断。
         boolean callerIsAdmin = caller != null && caller.getUser() != null && caller.getUser().isAdmin();
         Long callerDeptId = caller != null && caller.getUser() != null ? caller.getUser().getDeptId() : null;
-        for(Long userId : userIds) {
-            // 查询用户信息获取用户名
-            SysUser existingUser = userMapper.selectUserById(userId);
-            if (existingUser == null) {
-                continue;
-            }
+        String batchEncryptedPassword = null;
+        List<Long> resetUserIds = new ArrayList<>();
+        try {
+            for (Long userId : userIds) {
+                if (userId == null) {
+                    continue;
+                }
+                // 查询用户信息获取用户名
+                SysUser existingUser = userMapper.selectUserById(userId);
+                if (existingUser == null) {
+                    continue;
+                }
 
-            if (!callerIsAdmin && (callerDeptId == null || !callerDeptId.equals(existingUser.getDeptId()))) {
-                log.warn("拒绝跨校重置密码: 操作人dept={}, 目标userId={}, 目标dept={}",
-                        callerDeptId, userId, existingUser.getDeptId());
-                continue;
-            }
-            BizStudent studentRecord = bizStudentMapper.selectBizStudentByUserId(userId);
-            if (studentRecord == null) {
-                log.warn("拒绝重置非学生账号密码: userId={}", userId);
-                continue;
-            }
+                if (!callerIsAdmin && (callerDeptId == null || !callerDeptId.equals(existingUser.getDeptId()))) {
+                    log.warn("拒绝跨校重置密码: 操作人dept={}, 目标userId={}, 目标dept={}",
+                            callerDeptId, userId, existingUser.getDeptId());
+                    continue;
+                }
+                BizStudent studentRecord = bizStudentMapper.selectBizStudentByUserId(userId);
+                if (studentRecord == null) {
+                    log.warn("拒绝重置非学生账号密码: userId={}", userId);
+                    continue;
+                }
 
-            // 统一走密码安全服务：重置为初始密码、清失败次数、踢旧会话并写审计。
-            if (passwordSecurityService.resetStudentPassword(userId, "TEACHER_RESET", "教师重置学生密码")) {
-                successCount++;
+                if (batchEncryptedPassword == null) {
+                    batchEncryptedPassword = passwordSecurityService.encryptDefaultStudentPassword();
+                }
+
+                // 复用批次默认口令哈希并在循环结束后统一批量踢出会话，避免全班重置多次扫 Redis。
+                if (passwordSecurityService.resetStudentPassword(
+                        userId, "TEACHER_RESET", "教师重置学生密码", batchEncryptedPassword, false)) {
+                    successCount++;
+                    resetUserIds.add(userId);
+                }
+            }
+        } finally {
+            if (!resetUserIds.isEmpty()) {
+                passwordSecurityService.kickStudentSessions(resetUserIds);
             }
         }
         return successCount;

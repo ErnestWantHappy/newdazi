@@ -39,6 +39,15 @@
         DELETE FROM biz_flowchart_question WHERE question_id = #{questionId}
     </delete>
 
+    <select id="countQuestionDependencies" resultType="int">
+        SELECT
+            (SELECT COUNT(*) FROM biz_lesson_question WHERE question_id = #{questionId})
+            + (SELECT COUNT(*) FROM biz_lesson_class_question WHERE question_id = #{questionId})
+            + (SELECT COUNT(*) FROM biz_flowchart_lesson_snapshot WHERE question_id = #{questionId})
+            + (SELECT COUNT(*) FROM biz_flowchart_draft WHERE question_id = #{questionId})
+            + (SELECT COUNT(*) FROM biz_flowchart_submission WHERE question_id = #{questionId})
+    </select>
+
     <select id="selectLessonSnapshot" resultType="com.ruoyi.business.domain.FlowchartLessonSnapshot">
         SELECT snapshot_id AS snapshotId, lesson_id AS lessonId, question_id AS questionId,
                source_revision AS sourceRevision, schema_version AS schemaVersion,

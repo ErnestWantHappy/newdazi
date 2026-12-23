@@ -27,16 +27,17 @@ async function parseBlobError(data) {
 async function handleBlobResponse(data, headers, defaultName) {
   if (blobValidate(data)) {
     saveAs(data, filenameFromHeaders(headers) || sanitizeDownloadFilename(defaultName))
-    return
+    return true
   }
   const rspObj = await parseBlobError(data)
   const code = Number(rspObj?.code ?? 500)
   const errMsg = errorCode[code] || rspObj?.msg || errorCode.default
   if (isSessionExpiredCode(code)) {
     handleSessionExpired(errMsg)
-    return
+    return false
   }
   ElMessage.error(errMsg)
+  return false
 }
 
 function getHeaders() {
@@ -56,18 +57,21 @@ async function requestDownload(config, options = {}) {
   try {
     const res = await axios({
       responseType: 'blob',
+      timeout: 25000,
       ...config,
       headers: {
         ...getHeaders(),
         ...(config.headers || {})
       }
     })
-    await handleBlobResponse(res.data, res.headers, filename)
+    return await handleBlobResponse(res.data, res.headers, filename)
   } catch (error) {
     if (!isSessionExpiredError(error)) {
       console.error(error)
-      ElMessage.error(error?.message || '下载文件出现错误，请联系管理员！')
+      const isTimeout = error?.code === 'ECONNABORTED' || String(error?.message || '').toLowerCase().includes('timeout')
+      ElMessage.error(isTimeout ? '下载超时，请检查网络后重试' : (error?.message || '下载文件出现错误，请联系管理员！'))
     }
+    return false
   } finally {
     downloadLoadingInstance?.close()
     downloadLoadingInstance = null

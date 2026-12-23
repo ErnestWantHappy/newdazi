@@ -2,6 +2,10 @@
 <template>
   <article class="qcard" :class="`qcard--${question.questionType}`">
     <div class="qcard__body">
+      <div v-if="question.contextId" class="qcard__context">
+        <el-tag size="small" type="primary" effect="plain">情境 #{{ question.contextId }}{{ question.contextOrder ? ` · 第${question.contextOrder}题` : '' }}</el-tag>
+        <span v-if="question.contextContent" class="qcard__context-text">{{ question.contextContent }}</span>
+      </div>
       <div class="qcard__title" role="button" tabindex="0" @click="emit('primary')" @keydown.enter.prevent="emit('primary')" @keydown.space.prevent="emit('primary')">
         <el-icon v-if="icon" class="qcard__icon"><component :is="icon" /></el-icon>
         <span class="qcard__title-text">{{ title }}</span>
@@ -21,6 +25,7 @@
       </div>
     </div>
     <div v-if="actions.length" class="qcard__actions">
+      <el-button v-if="question.contextId" link type="primary" @click="emit('context', question)">共用情境</el-button>
       <el-button v-if="actions.includes('view')" link type="primary" @click="emit('view')">查看</el-button>
       <el-button v-if="actions.includes('preview')" link type="primary" @click="emit('preview')">预览</el-button>
       <el-button v-if="actions.includes('reference')" link type="primary" @click="emit('reference')">引用</el-button>
@@ -47,7 +52,7 @@ const props = defineProps({
   gradeDict: { type: Array, default: () => [] },
   semesterDict: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['view', 'preview', 'reference', 'edit', 'remove', 'primary'])
+const emit = defineEmits(['view', 'preview', 'reference', 'edit', 'remove', 'primary', 'context'])
 
 const title = computed(() => cardTitle(props.question))
 const options = computed(() => (props.question.questionType === 'choice' ? choiceOptions(props.question).slice(0, 4) : []))
@@ -100,6 +105,22 @@ const practicalMeta = computed(() => {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .qcard:hover { border-color: #c6d6f5; }
+.qcard__context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  background: #f4f8ff;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #516075;
+}
+.qcard__context-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .qcard__title {
   display: flex;
   gap: 6px;

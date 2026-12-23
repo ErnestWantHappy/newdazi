@@ -34,7 +34,7 @@ public class QuestionSaveService {
         String type=q.getQuestionType()!=null?q.getQuestionType():(current==null?null:current.getQuestionType());
         // 打字题学生只能敲英文撇，弯单引号会导致永远打不对；保存前把字母间的弯单引号归一化。
         if("typing".equals(type)) q.setQuestionContent(TypingContentNormalizer.normalize(q.getQuestionContent()));
-        if(!"choice".equals(type) && !QuestionMediaCodec.hasImages(q.getMediaJson()) && (current==null || !QuestionMediaCodec.hasImages(current.getMediaJson()))) {
+        if(!supportsMedia(type) && !QuestionMediaCodec.hasImages(q.getMediaJson()) && (current==null || !QuestionMediaCodec.hasImages(current.getMediaJson()))) {
             int rows=create?questionService.insertBizQuestion(q):questionService.updateBizQuestion(q);
             if(rows==-1)throw new ServiceException("无权编辑他人创建的题目",403);
             if(rows!=1)throw new ServiceException("题目未保存，请重试");
@@ -61,12 +61,16 @@ public class QuestionSaveService {
             q.setCreateTime(original.getCreateTime());
         }
         boolean imageContent=QuestionMediaCodec.hasImages(q.getMediaJson()) || (original!=null && QuestionMediaCodec.hasImages(original.getMediaJson()));
-        if (imageContent && !"choice".equals(q.getQuestionType())) throw new ServiceException("含图选择题请保持原题型，其他题型请新建");
+        if (imageContent && !supportsMedia(q.getQuestionType())) throw new ServiceException("含图选择题或判断题请保持原题型，其他题型请新建");
         if ("choice".equals(q.getQuestionType())) {
             q.setAnswer(QuestionMediaCodec.empty(q.getAnswer()).trim().toUpperCase(java.util.Locale.ROOT));
             List<String> errors=QuestionMediaCodec.validate(q,false);
             if (!errors.isEmpty()) throw new ServiceException(String.join("；",errors));
-        } else if (q.isMediaTouched() && QuestionMediaCodec.hasImages(q.getMediaJson())) throw new ServiceException("本次仅支持选择题图片");
+        } else if ("judgment".equals(q.getQuestionType())) {
+            q.setAnswer(normalizeJudgmentAnswer(q.getAnswer()));
+            List<String> errors=QuestionMediaCodec.validate(q,false);
+            if (!errors.isEmpty()) throw new ServiceException(String.join("；",errors));
+        } else if (q.isMediaTouched() && QuestionMediaCodec.hasImages(q.getMediaJson())) throw new ServiceException("仅支持选择题和判断题配图");
         boolean contentChanged=original!=null && !QuestionMediaCodec.fingerprint(q).equals(QuestionMediaCodec.fingerprint(original));
         boolean fork=imageContent && contentChanged && original!=null && used(sourceId);
         if (fork && q.getExpectedSourceFingerprint()==null) throw new ServiceException("本题已用于课程，请刷新页面后安全保存修改");
@@ -92,7 +96,7 @@ public class QuestionSaveService {
     }
 
     public boolean used(Long id) {
-        return store.count("select (exists(select 1 from biz_lesson_question where question_id=?) or exists(select 1 from biz_county_exam_question where question_id=?) or exists(select 1 from biz_county_exam_paper_question where question_id=?) or exists(select 1 from biz_student_answer where question_id=?) or exists(select 1 from biz_student_answer_orphan_archive where question_id=?))",id,id,id,id,id)>0;
+        return store.count("select (exists(select 1 from biz_lesson_question where question_id=?) or exists(select 1 from biz_lesson_class_question where question_id=?) or exists(select 1 from biz_county_exam_question where question_id=?) or exists(select 1 from biz_county_exam_paper_question where question_id=?) or exists(select 1 from biz_student_answer where question_id=?) or exists(select 1 from biz_student_answer_orphan_archive where question_id=?))",id,id,id,id,id,id)>0;
     }
 
     private void mergeUnsubmitted(BizQuestion q,BizQuestion old) {
@@ -110,6 +114,17 @@ public class QuestionSaveService {
         if (q.getLessonNum()==null) q.setLessonNum(old.getLessonNum());
         if (q.getIsPublic()==null) q.setIsPublic(old.getIsPublic());
     }
+    private static boolean supportsMedia(String type) {
+        return "choice".equals(type) || "judgment".equals(type);
+    }
+
+    private static String normalizeJudgmentAnswer(String answer) {
+        String a = QuestionMediaCodec.empty(answer).trim();
+        if (java.util.Arrays.asList("正确", "对", "1", "TRUE", "T", "true", "t").contains(a)) return "T";
+        if (java.util.Arrays.asList("错误", "错", "0", "FALSE", "F", "false", "f").contains(a)) return "F";
+        return a.toUpperCase(java.util.Locale.ROOT);
+    }
+
     private Map<String,Object> result(Long id,String mode) {
         Map<String,Object> r=new LinkedHashMap<>();r.put("questionId",id);r.put("saveMode",mode);
         r.put("message","FORKED".equals(mode)?"已保留历史版本，本次修改已保存为新题":"题目已保存");return r;

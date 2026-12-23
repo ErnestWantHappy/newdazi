@@ -181,6 +181,51 @@ class TeacherGradingControllerValidationTest {
         verify(deadlines).assertCanGrade(555L);
     }
 
+    @Test
+    void gradeRejectsNonPracticalQuestionAnswer() {
+        BizStudentAnswer answer = new BizStudentAnswer();
+        answer.setAnswerId(66L); answer.setStudentId(10L); answer.setLessonId(20L); answer.setQuestionId(31L);
+        answer.setStudentAnswer("A");
+        Date submitTime = new Date();
+        answer.setSubmitTime(submitTime);
+        when(answers.selectByIdForUpdate(66L)).thenReturn(answer);
+        BizLessonQuestionDetailVo choice = new BizLessonQuestionDetailVo();
+        choice.setQuestionId(31L); choice.setQuestionType("choice"); choice.setQuestionScore(10L);
+        when(lessonQuestions.selectDetailsByLessonId(20L)).thenReturn(Collections.singletonList(choice));
+
+        TeacherGradingController.GradeRequest request = new TeacherGradingController.GradeRequest();
+        request.setAnswerId(66L); request.setScore(10); request.setSubmitTime(submitTime);
+        Object message = controller.grade(request).get("msg");
+
+        assertTrue(String.valueOf(message).contains("操作题"), String.valueOf(message));
+        verify(answers, never()).updateScore(anyLong(), anyInt());
+    }
+
+    @Test
+    void gradeAcceptsLegacyArchiveBindingWhenScoreNullButRubricSnapshotPresent() {
+        BizStudentAnswer answer = new BizStudentAnswer();
+        answer.setAnswerId(77L); answer.setStudentId(10L); answer.setLessonId(20L); answer.setQuestionId(30L);
+        answer.setStudentAnswer("/profile/upload/a.docx");
+        answer.setPracticalVersionId(88L);
+        Date submitTime = new Date();
+        answer.setSubmitTime(submitTime);
+        when(answers.selectByIdForUpdate(77L)).thenReturn(answer);
+        BizLessonQuestionDetailVo legacyFile = new BizLessonQuestionDetailVo();
+        legacyFile.setQuestionId(30L); legacyFile.setQuestionType("practical");
+        legacyFile.setPracticalMode("FILE"); legacyFile.setQuestionScore(null);
+        when(lessonQuestions.selectDetailsByLessonId(20L)).thenReturn(Collections.singletonList(legacyFile));
+        PracticalRubricSnapshot rubric = new PracticalRubricSnapshot();
+        rubric.setSnapshotId(9L); rubric.setQuestionScore(30);
+        when(rubrics.resolve(any(), anyLong(), any(), anyLong())).thenReturn(rubric);
+        when(rubrics.buildScoringItems(rubric)).thenReturn(Collections.emptyList());
+        when(scoringPolicy.resolveFinalScore(any(), anyInt(), any(), anyInt(), any(), any())).thenReturn(28);
+
+        TeacherGradingController.GradeRequest request = new TeacherGradingController.GradeRequest();
+        request.setAnswerId(77L); request.setScore(28); request.setPracticalVersionId(88L);
+        assertEquals("批改成功", controller.grade(request).get("msg"));
+        verify(answers).updateScore(77L, 28);
+    }
+
     private BizStudent student(Long id) {
         BizStudent student = new BizStudent();
         student.setStudentId(id); student.setDeptId(139L);

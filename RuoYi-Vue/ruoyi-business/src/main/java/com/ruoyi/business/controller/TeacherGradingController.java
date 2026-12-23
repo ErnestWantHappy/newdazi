@@ -33,6 +33,7 @@ import com.ruoyi.business.service.PracticalGradingDeadlineService;
 import com.ruoyi.business.service.PracticalArtifactService;
 import com.ruoyi.business.service.PracticalRubricSnapshotService;
 import com.ruoyi.business.service.ClassroomTaskStateService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 
 /**
  * 教师批改操作题 Controller
@@ -78,6 +79,9 @@ public class TeacherGradingController extends BaseController {
     private PracticalArtifactService practicalArtifactService;
 
     @Autowired
+    private LessonClassQuestionBindingService lessonClassQuestionBindingService;
+
+    @Autowired
     private PracticalRubricSnapshotService rubricSnapshotService;
 
     @Autowired
@@ -85,6 +89,7 @@ public class TeacherGradingController extends BaseController {
     @Autowired private com.ruoyi.business.mapper.BizLessonAssignmentMapper assignmentMapper;
     @Autowired private com.ruoyi.business.mapper.ProgrammingJudgeMapper programmingJudgeMapper;
     @Autowired private com.ruoyi.business.service.PracticalPythonRunService practicalPythonRunService;
+    @Autowired private com.ruoyi.business.service.PracticalDuplicateService practicalDuplicateService;
 
     /**
      * 获取课程的班级列表（用于批改页面班级选择下拉框）
@@ -100,6 +105,11 @@ public class TeacherGradingController extends BaseController {
         {
             String entryYear = String.valueOf(row.get("entryYear"));
             String classCode = String.valueOf(row.get("classCode"));
+            if (lessonClassQuestionBindingService != null)
+            {
+                lessonClassQuestionBindingService.ensureBinding(
+                        lessonId, deptId, entryYear, classCode);
+            }
             com.ruoyi.business.domain.vo.PracticalGradingStatusVo deadlineStatus =
                     practicalGradingDeadlineService.getStatus(
                             lessonId, deptId, entryYear, classCode, false);
@@ -115,9 +125,27 @@ public class TeacherGradingController extends BaseController {
      * 获取课程的操作题列表（用于选择要批改的题目）
      */
     @GetMapping("/practical-questions/{lessonId}")
-    public AjaxResult getPracticalQuestions(@PathVariable Long lessonId) {
+    public AjaxResult getPracticalQuestions(@PathVariable Long lessonId,
+                                            @RequestParam(required = false) String entryYear,
+                                            @RequestParam(required = false) String classCode) {
         assertLessonVisibleToCurrentTeacher(lessonId);
-        List<BizLessonQuestionDetailVo> questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+        boolean hasEntryYear = StringUtils.isNotBlank(entryYear);
+        boolean hasClassCode = StringUtils.isNotBlank(classCode);
+        if (hasEntryYear != hasClassCode) {
+            throw new ServiceException("入学年份和班级编号必须同时提供");
+        }
+        List<BizLessonQuestionDetailVo> questions;
+        if (hasEntryYear)
+        {
+            guideSheetAccessService.assertCanViewLessonClass(
+                    lessonId, entryYear.trim(), classCode.trim());
+            questions = lessonClassQuestionBindingService.selectPracticalQuestions(
+                    lessonId, SecurityUtils.getDeptId(), entryYear.trim(), classCode.trim());
+        }
+        else
+        {
+            questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+        }
         List<BizLessonQuestionDetailVo> practicalQuestions = questions.stream()
                 .filter(q -> "practical".equals(q.getQuestionType()))
                 .collect(java.util.stream.Collectors.toList());
@@ -137,18 +165,48 @@ public class TeacherGradingController extends BaseController {
         if (StringUtils.isBlank(classCode) || StringUtils.isBlank(entryYear)) {
             throw new com.ruoyi.common.exception.ServiceException("入学年份和班级编号必须同时提供");
         }
-        guideSheetAccessService.assertCanViewLessonClass(lessonId, entryYear.trim(), classCode.trim());
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        String normalizedYear = entryYear.trim();
+        guideSheetAccessService.assertCanViewLessonClass(lessonId, normalizedYear, normalizedClass);
+        if (lessonClassQuestionBindingService != null)
+        {
+            lessonClassQuestionBindingService.ensureBinding(
+                    lessonId, deptId, normalizedYear, normalizedClass);
+        }
         List<PracticalSubmissionVo> submissions = studentAnswerMapper.selectPracticalSubmissions(
-                lessonId, questionId, classCode.trim(), entryYear.trim(), deptId);
+                lessonId, questionId, normalizedClass, normalizedYear, deptId);
         practicalArtifactService.enrichSubmissions(submissions);
-        Long currentLesson = assignmentMapper.selectCurrentLessonByClass(entryYear.trim(),
-                com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode), deptId);
+        Long currentLesson = assignmentMapper.selectCurrentLessonByClass(normalizedYear, normalizedClass, deptId);
         for (PracticalSubmissionVo row : submissions) {
             row.setCanReturn(lessonId.equals(currentLesson) && row.getScore() != null
                     && !ClassroomTaskStateService.RETURNED.equals(row.getTaskState())
                     && !"PYTHON".equalsIgnoreCase(row.getPracticalMode()) && !"DATA_LAB".equalsIgnoreCase(row.getPracticalMode()));
         }
         return AjaxResult.success(submissions);
+    }
+
+    /** 当前班级同一题目的相同作业文件提示，仅作核查线索。 */
+    @GetMapping("/practical-duplicates")
+    public AjaxResult practicalDuplicates(@RequestParam Long lessonId,
+                                          @RequestParam Long questionId,
+                                          @RequestParam String classCode,
+                                          @RequestParam String entryYear)
+    {
+        return AjaxResult.success(practicalDuplicateService.list(
+                lessonId, questionId, entryYear, classCode));
+    }
+
+    /** 教师确认已核实的一组相同文件后，不再重复提醒。 */
+    @PostMapping("/practical-duplicates/ack")
+    public AjaxResult acknowledgePracticalDuplicate(@RequestBody DuplicateAckRequest request)
+    {
+        if (request == null)
+        {
+            throw new ServiceException("请求不能为空");
+        }
+        return AjaxResult.success(practicalDuplicateService.acknowledge(
+                request.lessonId, request.questionId, request.entryYear,
+                request.classCode, request.sha256));
     }
 
     /**
@@ -164,12 +222,17 @@ public class TeacherGradingController extends BaseController {
         if (StringUtils.isBlank(request.getClassCode()) || StringUtils.isBlank(request.getEntryYear())) {
             return AjaxResult.error("班级和入学年份不能为空");
         }
-        String classCode = request.getClassCode().trim();
+        String classCode = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(request.getClassCode());
         String entryYear = request.getEntryYear().trim();
         Long deptId = SecurityUtils.getDeptId();
         guideSheetAccessService.assertCanViewLessonClass(request.getLessonId(), entryYear, classCode);
+        if (lessonClassQuestionBindingService != null)
+        {
+            lessonClassQuestionBindingService.ensureBinding(
+                    request.getLessonId(), deptId, entryYear, classCode);
+        }
         BizLessonQuestionDetailVo lessonQuestion = findPracticalQuestion(
-                request.getLessonId(), request.getQuestionId());
+                request.getLessonId(), request.getQuestionId(), deptId, entryYear, classCode);
         if (lessonQuestion == null) {
             return AjaxResult.error("操作题不存在或不属于当前课程");
         }
@@ -361,13 +424,20 @@ public class TeacherGradingController extends BaseController {
         }
 
         Long deptId = SecurityUtils.getDeptId();
+        String normalizedYear = request.getEntryYear().trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(request.getClassCode());
         guideSheetAccessService.assertCanViewLessonClass(
-                request.getLessonId(), request.getEntryYear().trim(), request.getClassCode().trim());
+                request.getLessonId(), normalizedYear, normalizedClass);
+        if (lessonClassQuestionBindingService != null)
+        {
+            lessonClassQuestionBindingService.ensureBinding(
+                    request.getLessonId(), deptId, normalizedYear, normalizedClass);
+        }
         Map<String, Object> legacyResult = practicalPreviewRetryService.retryFailedPreviewsByQuestionAndClass(
-                request.getLessonId(), request.getQuestionId(), request.getClassCode(), request.getEntryYear(), deptId);
+                request.getLessonId(), request.getQuestionId(), normalizedClass, normalizedYear, deptId);
         List<PracticalSubmissionVo> submissions = studentAnswerMapper.selectPracticalSubmissions(
-                request.getLessonId(), request.getQuestionId(), request.getClassCode().trim(),
-                request.getEntryYear().trim(), deptId);
+                request.getLessonId(), request.getQuestionId(), normalizedClass,
+                normalizedYear, deptId);
         practicalArtifactService.enrichSubmissions(submissions, false);
         Map<String, Object> attachmentResult = practicalArtifactService.retryFailedAttachmentsSummary(submissions);
         int matched = asInt(legacyResult.get("matchedCount")) + asInt(attachmentResult.get("matchedCount"));
@@ -414,7 +484,8 @@ public class TeacherGradingController extends BaseController {
             if (best == null || !Objects.equals(best.getSubmissionId(), systemSubmission.getSubmissionId())) {
                 return AjaxResult.error("系统判题结果已更新，请刷新后重新批改");
             }
-            BizLessonQuestionDetailVo systemQuestion = findPracticalQuestion(
+            BizLessonQuestionDetailVo systemQuestion = findPracticalQuestionForStudent(
+                    systemSubmission.getStudentId(),
                     systemSubmission.getLessonId(), systemSubmission.getQuestionId());
             if (systemQuestion == null || !"PYTHON".equalsIgnoreCase(systemQuestion.getPracticalMode())) {
                 return AjaxResult.error("系统判题记录不属于当前 Python 操作题");
@@ -450,7 +521,8 @@ public class TeacherGradingController extends BaseController {
         if (scopeError != null) {
             return AjaxResult.error(scopeError);
         }
-        BizLessonQuestionDetailVo answerQuestion = findPracticalQuestion(answer.getLessonId(), answer.getQuestionId());
+        BizLessonQuestionDetailVo answerQuestion = findPracticalQuestionForStudent(
+                answer.getStudentId(), answer.getLessonId(), answer.getQuestionId());
         boolean python = answerQuestion != null && "PYTHON".equalsIgnoreCase(answerQuestion.getPracticalMode());
         if (python) {
             com.ruoyi.business.domain.ProgrammingSubmission best = programmingJudgeMapper.selectBestFinalSubmission(
@@ -489,10 +561,19 @@ public class TeacherGradingController extends BaseController {
             return AjaxResult.error("答卷或成绩已发生变化，请刷新后重新批改");
         }
 
-        BizLessonQuestionDetailVo lessonQuestion = findPracticalQuestion(
-                answer.getLessonId(), answer.getQuestionId());
-        if (lessonQuestion == null || lessonQuestion.getQuestionScore() == null
-                || lessonQuestion.getQuestionScore() < 0
+        BizLessonQuestionDetailVo lessonQuestion = findPracticalQuestionForStudent(
+                answer.getStudentId(), answer.getLessonId(), answer.getQuestionId());
+        if (lessonQuestion == null || !"practical".equalsIgnoreCase(lessonQuestion.getQuestionType())) {
+            return AjaxResult.error("题目不属于当前课程的操作题");
+        }
+        if (lessonQuestion.getQuestionScore() == null) {
+            PracticalRubricSnapshot existingSnapshot = rubricSnapshotService.resolve(
+                    answer.getPracticalVersionId(), answer.getLessonId(), null, SecurityUtils.getUserId());
+            if (existingSnapshot == null || existingSnapshot.getQuestionScore() == null || existingSnapshot.getQuestionScore() < 0) {
+                return AjaxResult.error("当前课程的操作题分值配置无效");
+            }
+            lessonQuestion.setQuestionScore(Long.valueOf(existingSnapshot.getQuestionScore()));
+        } else if (lessonQuestion.getQuestionScore() < 0
                 || lessonQuestion.getQuestionScore() > Integer.MAX_VALUE) {
             return AjaxResult.error("当前课程的操作题分值配置无效");
         }
@@ -563,10 +644,17 @@ public class TeacherGradingController extends BaseController {
         if (StringUtils.isBlank(entryYear) || StringUtils.isBlank(classCode)) {
             throw new ServiceException("入学年份和班级编号不能为空");
         }
+        String normalizedYear = entryYear.trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
         guideSheetAccessService.assertCanViewLessonClass(
-                lessonId, entryYear.trim(), classCode.trim());
+                lessonId, normalizedYear, normalizedClass);
+        if (lessonClassQuestionBindingService != null)
+        {
+            lessonClassQuestionBindingService.ensureBinding(
+                    lessonId, SecurityUtils.getDeptId(), normalizedYear, normalizedClass);
+        }
         return AjaxResult.success(practicalGradingDeadlineService.getStatus(
-                lessonId, SecurityUtils.getDeptId(), entryYear.trim(), classCode.trim(), true));
+                lessonId, SecurityUtils.getDeptId(), normalizedYear, normalizedClass, true));
     }
 
     /**
@@ -591,9 +679,23 @@ public class TeacherGradingController extends BaseController {
     @GetMapping("/scoring-items")
     public AjaxResult getScoringItems(@RequestParam Long lessonId,
                                       @RequestParam Long questionId,
-                                      @RequestParam(required = false) Long practicalVersionId) {
+                                      @RequestParam(required = false) Long practicalVersionId,
+                                      @RequestParam(required = false) String entryYear,
+                                      @RequestParam(required = false) String classCode) {
         assertLessonVisibleToCurrentTeacher(lessonId);
-        BizLessonQuestionDetailVo lessonQuestion = findPracticalQuestion(lessonId, questionId);
+        boolean hasEntryYear = StringUtils.isNotBlank(entryYear);
+        boolean hasClassCode = StringUtils.isNotBlank(classCode);
+        if (hasEntryYear != hasClassCode) {
+            throw new ServiceException("入学年份和班级编号必须同时提供");
+        }
+        String normalizedYear = hasEntryYear ? entryYear.trim() : null;
+        String normalizedClass = hasClassCode ? com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode) : null;
+        if (hasEntryYear) {
+            guideSheetAccessService.assertCanViewLessonClass(
+                    lessonId, normalizedYear, normalizedClass);
+        }
+        BizLessonQuestionDetailVo lessonQuestion = findPracticalQuestion(
+                lessonId, questionId, SecurityUtils.getDeptId(), normalizedYear, normalizedClass);
         if (lessonQuestion == null) {
             throw new ServiceException("题目不属于当前课程");
         }
@@ -607,14 +709,38 @@ public class TeacherGradingController extends BaseController {
     }
 
     private BizLessonQuestionDetailVo findPracticalQuestion(Long lessonId, Long questionId) {
+        return findPracticalQuestion(lessonId, questionId, null, null, null);
+    }
+
+    private BizLessonQuestionDetailVo findPracticalQuestion(Long lessonId, Long questionId,
+                                                            Long deptId, String entryYear,
+                                                            String classCode) {
         if (lessonId == null || questionId == null) {
             return null;
+        }
+        if (lessonClassQuestionBindingService != null && deptId != null
+                && StringUtils.isNotBlank(entryYear) && StringUtils.isNotBlank(classCode)) {
+            return lessonClassQuestionBindingService.findQuestion(
+                    lessonId, questionId, deptId, entryYear.trim(), classCode.trim());
         }
         return lessonQuestionMapper.selectDetailsByLessonId(lessonId).stream()
                 .filter(question -> questionId.equals(question.getQuestionId()))
                 .filter(question -> "practical".equals(question.getQuestionType()))
                 .findFirst()
                 .orElse(null);
+    }
+
+    private BizLessonQuestionDetailVo findPracticalQuestionForStudent(Long studentId,
+                                                                      Long lessonId,
+                                                                      Long questionId) {
+        if (lessonClassQuestionBindingService != null && studentId != null) {
+            BizLessonQuestionDetailVo bound = lessonClassQuestionBindingService
+                    .findQuestionForStudent(studentId, lessonId, questionId);
+            if (bound != null) {
+                return bound;
+            }
+        }
+        return findPracticalQuestion(lessonId, questionId);
     }
 
     private boolean sameAnswerSnapshot(BizStudentAnswer answer, PracticalSubmissionVo row) {
@@ -826,5 +952,13 @@ public class TeacherGradingController extends BaseController {
 
         public String getEntryYear() { return entryYear; }
         public void setEntryYear(String entryYear) { this.entryYear = entryYear; }
+    }
+
+    public static class DuplicateAckRequest {
+        public Long lessonId;
+        public Long questionId;
+        public String entryYear;
+        public String classCode;
+        public String sha256;
     }
 }

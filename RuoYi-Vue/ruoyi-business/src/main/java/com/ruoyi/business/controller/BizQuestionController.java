@@ -78,15 +78,7 @@ public class BizQuestionController extends BaseController
                 exportList.add(q);
             }
         }
-        if (exportList.stream().anyMatch(q -> com.ruoyi.business.utils.QuestionMediaCodec.hasImages(q.getMediaJson()))) {
-            questionWorkbookWriter.export(response,exportList);
-            return;
-        }
-        ExcelUtil<BizQuestion> util = new ExcelUtil<BizQuestion>(BizQuestion.class);
-        String sheetName = practicalCount > 0 
-            ? "题库数据（已过滤" + practicalCount + "道操作题）" 
-            : "题库管理数据";
-        util.exportExcel(response, exportList, sheetName);
+        questionWorkbookWriter.export(response, exportList);
     }
 
     /**
@@ -109,16 +101,31 @@ public class BizQuestionController extends BaseController
         }
         Long viewerUserId = SecurityUtils.getUserId();
         boolean admin = SecurityUtils.isAdmin(viewerUserId);
+        boolean canReadAllPythonAnswers = canReadAllPythonAnswers(viewerUserId, admin);
         for (BizQuestion question : questions)
         {
-            QuestionReferenceAnswerPolicy.apply(question, viewerUserId, admin);
+            QuestionReferenceAnswerPolicy.apply(question, viewerUserId, admin, canReadAllPythonAnswers);
         }
     }
 
     private void trimReferenceAnswer(BizQuestion question)
     {
         Long viewerUserId = SecurityUtils.getUserId();
-        QuestionReferenceAnswerPolicy.apply(question, viewerUserId, SecurityUtils.isAdmin(viewerUserId));
+        boolean admin = SecurityUtils.isAdmin(viewerUserId);
+        QuestionReferenceAnswerPolicy.apply(question, viewerUserId, admin,
+                canReadAllPythonAnswers(viewerUserId, admin));
+    }
+
+    private boolean canReadAllPythonAnswers(Long viewerUserId, boolean admin)
+    {
+        if (admin) return true;
+        com.ruoyi.common.core.domain.model.LoginUser loginUser = SecurityUtils.getLoginUser();
+        List<com.ruoyi.common.core.domain.entity.SysRole> roles = loginUser == null || loginUser.getUser() == null
+                ? null : loginUser.getUser().getRoles();
+        return roles != null && roles.stream().anyMatch(role -> role != null
+                && ("teacher".equals(role.getRoleKey())
+                || "researcher".equals(role.getRoleKey())
+                || "admin".equals(role.getRoleKey())));
     }
 
     /**

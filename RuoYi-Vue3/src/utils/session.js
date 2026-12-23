@@ -7,6 +7,8 @@ export const isRelogin = { show: false }
 
 export const SESSION_EXPIRED_MESSAGE = '登录状态已过期，请重新登录后重试。'
 
+export const SESSION_EXPIRED_WRITE_MESSAGE = '登录状态已过期，当前提交未生效。未提交的打字内容已尽力保存在本机，请点击「重新登录」（切勿直接刷新），重新登录后可继续提交。'
+
 const HEARTBEAT_INTERVAL = 60 * 1000
 const EXPIRE_REMIND_WINDOW = 10 * 60 * 1000
 const REMIND_COOLDOWN = 5 * 60 * 1000
@@ -27,14 +29,16 @@ let verificationPending = null
 let lastVerificationAt = 0
 let lastUnavailableAt = 0
 let remindedToken = null
+let confirmedExpiredToken = null
 
-function normalizeExpiredMessage(message) {
+function normalizeExpiredMessage(message, forcePrompt = false) {
+  const fallback = forcePrompt ? SESSION_EXPIRED_WRITE_MESSAGE : SESSION_EXPIRED_MESSAGE
   if (!message) {
-    return SESSION_EXPIRED_MESSAGE
+    return fallback
   }
   const text = String(message)
   if (text.includes('无法访问系统资源') || text.includes('认证失败')) {
-    return SESSION_EXPIRED_MESSAGE
+    return fallback
   }
   return text
 }
@@ -75,9 +79,10 @@ export function isSessionExpiredError(error) {
   return isSessionExpiredCode(error?.code) || isSessionExpiredCode(error?.response?.data?.code)
 }
 
-function showSessionExpired(message, token) {
-  const finalMessage = normalizeExpiredMessage(message)
-  if (isRelogin.show || remindedToken === token || getToken() !== token) {
+function showSessionExpired(message, token, options = {}) {
+  const { forcePrompt = false } = options
+  const finalMessage = normalizeExpiredMessage(message, forcePrompt)
+  if (isRelogin.show || (!forcePrompt && remindedToken === token) || getToken() !== token) {
     return
   }
   remindedToken = token
@@ -103,24 +108,50 @@ function notifyUnavailable() {
   ElNotification.warning({ title: '连接暂时异常', message: '暂时无法确认登录状态，请保留当前作答，连接恢复后再保存。', duration: 6000 })
 }
 
-// 只复核会话，不重放保存、交卷等写请求；同一失效会话取消提示后不再反复打断答题。
-export function handleSessionExpired(message) {
+// 只复核会话，不重放保存、交卷等写请求；被动请求取消提示后不反复打断，写操作通过 forcePrompt 强制再次提醒。
+export function handleSessionExpired(message, options = {}) {
+  const { forcePrompt = false } = options
   const token = getToken()
-  if (!token || remindedToken === token) return Promise.resolve()
-  if (verificationPending) return verificationPending
-  if (Date.now() - lastVerificationAt < 5000) return Promise.resolve()
+  if (!token) return Promise.resolve()
+  if (confirmedExpiredToken && confirmedExpiredToken !== token) {
+    confirmedExpiredToken = null
+  }
+  if (!forcePrompt && remindedToken === token) return Promise.resolve()
+  if (forcePrompt && confirmedExpiredToken === token) {
+    showSessionExpired(message, token, { forcePrompt: true })
+    return Promise.resolve()
+  }
+  if (verificationPending) {
+    if (!forcePrompt) return verificationPending
+    return verificationPending.then(() => {
+      if (getToken() === token && confirmedExpiredToken === token) {
+        showSessionExpired(message, token, { forcePrompt: true })
+      }
+    })
+  }
+  if (!forcePrompt && Date.now() - lastVerificationAt < 5000) return Promise.resolve()
   lastVerificationAt = Date.now()
   verificationPending = heartbeatClient.get('/auth/session-status', {
     headers: { Authorization: `Bearer ${token}` }
   }).then(res => {
     if (getToken() !== token) return
-    if (isSessionExpiredCode(res?.data?.code)) showSessionExpired(SESSION_EXPIRED_MESSAGE, token)
-    else if (Number(res?.data?.code) === 200) remindedToken = null
-    else notifyUnavailable()
+    if (isSessionExpiredCode(res?.data?.code)) {
+      confirmedExpiredToken = token
+      showSessionExpired(message, token, { forcePrompt })
+    } else if (Number(res?.data?.code) === 200) {
+      remindedToken = null
+      confirmedExpiredToken = null
+    } else {
+      notifyUnavailable()
+    }
   }).catch(error => {
     if (getToken() !== token) return
-    if (isSessionExpiredError(error)) showSessionExpired(SESSION_EXPIRED_MESSAGE, token)
-    else notifyUnavailable()
+    if (isSessionExpiredError(error)) {
+      confirmedExpiredToken = token
+      showSessionExpired(message, token, { forcePrompt })
+    } else {
+      notifyUnavailable()
+    }
   }).finally(() => { verificationPending = null })
   return verificationPending
 }
@@ -177,7 +208,10 @@ export async function runSessionHeartbeat() {
       notifyUnavailable()
       return
     }
-    if (getToken() === token) remindedToken = null
+    if (getToken() === token) {
+      remindedToken = null
+      confirmedExpiredToken = null
+    }
     notifyExpiring(res?.data?.data?.expireTime)
   } catch (error) {
     if (isSessionExpiredError(error)) {

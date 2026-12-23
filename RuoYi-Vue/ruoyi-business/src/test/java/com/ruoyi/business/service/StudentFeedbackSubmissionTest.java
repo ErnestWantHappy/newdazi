@@ -20,6 +20,7 @@ class StudentFeedbackSubmissionTest {
         ReflectionTestUtils.setField(service, "answers", answers);
         ReflectionTestUtils.setField(service, "questions", questions);
         ReflectionTestUtils.setField(service, "states", states);
+        ReflectionTestUtils.setField(service, "classroomGuardService", mock(ClassroomGuardService.class));
         StudentFeedbackMapper feedback = mock(StudentFeedbackMapper.class);
         when(feedback.latest(7L, 3L, 9L, 10L)).thenReturn(null);
         ReflectionTestUtils.setField(service, "feedback", feedback);

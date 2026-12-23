@@ -18,6 +18,7 @@ import com.ruoyi.business.service.FlowchartService;
 import com.ruoyi.business.service.PracticalRubricSnapshotService;
 import com.ruoyi.business.service.StudentToolService;
 import com.ruoyi.business.service.LessonGuideSheetBindingService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.business.service.StudentAnswerArchiveService;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
@@ -80,6 +81,8 @@ class P0P1GovernanceTest
     private FlowchartService flowchartService;
     @Mock
     private StudentAnswerArchiveService studentAnswerArchiveService;
+    @Mock
+    private LessonClassQuestionBindingService lessonClassQuestionBindingService;
     @Mock
     private StudentToolService studentToolService;
     @Mock

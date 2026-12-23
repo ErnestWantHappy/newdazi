@@ -12,6 +12,7 @@
         <result property="shuffleMode"         column="shuffle_mode"         />
         <result property="randomChoiceCount"   column="random_choice_count"  />
         <result property="randomJudgmentCount" column="random_judgment_count"/>
+        <result property="randomContextCount"  column="random_context_count" />
         <result property="totalScore"          column="total_score"          />
         <result property="durationMinutes"     column="duration_minutes"     />
         <result property="creatorId"           column="creator_id"           />
@@ -27,7 +28,7 @@
 
     <sql id="selectCountyExamVo">
         select exam_id, exam_name, school_type, exam_grade, status, grading_enabled, shuffle_mode,
-               random_choice_count, random_judgment_count, total_score, duration_minutes, creator_id,
+               random_choice_count, random_judgment_count, random_context_count, total_score, duration_minutes, creator_id,
                create_by, create_time, update_by, update_time, open_time, close_time,
                publish_time, del_flag
         from biz_county_exam
@@ -75,6 +76,7 @@
             <if test="shuffleMode != null">shuffle_mode,</if>
             <if test="randomChoiceCount != null">random_choice_count,</if>
             <if test="randomJudgmentCount != null">random_judgment_count,</if>
+            <if test="randomContextCount != null">random_context_count,</if>
             <if test="totalScore != null">total_score,</if>
             <if test="durationMinutes != null">duration_minutes,</if>
             <if test="creatorId != null">creator_id,</if>
@@ -90,6 +92,7 @@
             <if test="shuffleMode != null">#{shuffleMode},</if>
             <if test="randomChoiceCount != null">#{randomChoiceCount},</if>
             <if test="randomJudgmentCount != null">#{randomJudgmentCount},</if>
+            <if test="randomContextCount != null">#{randomContextCount},</if>
             <if test="totalScore != null">#{totalScore},</if>
             <if test="durationMinutes != null">#{durationMinutes},</if>
             <if test="creatorId != null">#{creatorId},</if>
@@ -107,6 +110,7 @@
             <if test="shuffleMode != null">shuffle_mode = #{shuffleMode},</if>
             <if test="randomChoiceCount != null">random_choice_count = #{randomChoiceCount},</if>
             <if test="randomJudgmentCount != null">random_judgment_count = #{randomJudgmentCount},</if>
+            <if test="randomContextCount != null">random_context_count = #{randomContextCount},</if>
             <if test="totalScore != null">total_score = #{totalScore},</if>
             <if test="durationMinutes != null">duration_minutes = #{durationMinutes},</if>
             <if test="updateBy != null">update_by = #{updateBy},</if>
@@ -124,6 +128,7 @@
             shuffle_mode = #{shuffleMode},
             random_choice_count = #{randomChoiceCount},
             random_judgment_count = #{randomJudgmentCount},
+            random_context_count = #{randomContextCount},
             duration_minutes = #{durationMinutes},
             update_by = #{updateBy},
             update_time = sysdate()

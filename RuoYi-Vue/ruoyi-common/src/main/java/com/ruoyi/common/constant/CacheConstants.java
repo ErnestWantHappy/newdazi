@@ -13,6 +13,16 @@ public class CacheConstants
     public static final String LOGIN_TOKEN_KEY = "login_tokens:";
 
     /**
+     * 用户活跃会话令牌索引 redis key（Set 存放 token uuid）
+     */
+    public static final String LOGIN_USER_TOKENS_KEY = "login_user_tokens:";
+
+    /**
+     * 令牌滑动续期并发抑制短租约 redis key
+     */
+    public static final String LOGIN_TOKEN_REFRESH_LOCK_KEY = "login_token_refresh_lock:";
+
+    /**
      * 验证码 redis key
      */
     public static final String CAPTCHA_CODE_KEY = "captcha_codes:";

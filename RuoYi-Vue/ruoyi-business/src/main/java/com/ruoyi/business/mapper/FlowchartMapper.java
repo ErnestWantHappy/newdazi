@@ -14,6 +14,8 @@ public interface FlowchartMapper {
                              @Param("expectedRevision") Integer expectedRevision);
     int deleteQuestionConfig(@Param("questionId") Long questionId);
 
+    int countQuestionDependencies(@Param("questionId") Long questionId);
+
     FlowchartLessonSnapshot selectLessonSnapshot(@Param("lessonId") Long lessonId,
                                                  @Param("questionId") Long questionId);
     int insertLessonSnapshot(FlowchartLessonSnapshot snapshot);

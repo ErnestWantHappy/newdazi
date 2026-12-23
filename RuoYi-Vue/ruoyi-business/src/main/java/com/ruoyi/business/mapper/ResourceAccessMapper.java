@@ -20,6 +20,9 @@ public interface ResourceAccessMapper
 
     Long selectStudentAnswerIdByResourceJson(@Param("resource") String resource);
 
+    Long selectStudentAnswerIdByAttachmentAndResourceJson(@Param("attachmentId") Long attachmentId,
+                                                          @Param("resource") String resource);
+
     Long selectCountyAnswerIdByResource(@Param("resource") String resource);
 
     Long selectQuestionIdByResource(@Param("resource") String resource);

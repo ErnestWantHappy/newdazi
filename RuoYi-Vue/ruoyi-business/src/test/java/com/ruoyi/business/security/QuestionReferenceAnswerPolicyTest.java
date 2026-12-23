@@ -23,11 +23,22 @@ class QuestionReferenceAnswerPolicyTest
     }
 
     @Test
-    void nonOwnerTeacherCannotReadPythonReferenceAnswer()
+    void nonOwnerTeacherCanReadPythonReferenceAnswer()
     {
         BizQuestion question = pythonQuestion();
 
-        QuestionReferenceAnswerPolicy.apply(question, OTHER_TEACHER_ID, false);
+        QuestionReferenceAnswerPolicy.apply(question, OTHER_TEACHER_ID, false, true);
+
+        assertEquals("reference", question.getAnswer());
+        assertEquals("analysis", question.getAnalysis());
+    }
+
+    @Test
+    void nonTeacherCannotReadPythonReferenceAnswer()
+    {
+        BizQuestion question = pythonQuestion();
+
+        QuestionReferenceAnswerPolicy.apply(question, OTHER_TEACHER_ID, false, false);
 
         assertNull(question.getAnswer());
         assertNull(question.getAnalysis());

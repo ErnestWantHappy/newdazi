@@ -114,18 +114,26 @@
               </template>
             </el-table-column>
 
-            <el-table-column label="自助改密锁" align="center" width="130">
+            <el-table-column align="center" width="140">
+              <template #header>
+                <el-tooltip content="教师可限制学生修改密码" placement="top">
+                  <span class="password-lock-title">
+                    密码锁定
+                    <el-icon class="password-lock-help"><InfoFilled /></el-icon>
+                  </span>
+                </el-tooltip>
+              </template>
               <template #default="scope">
                 <el-switch
                   :model-value="isClassPasswordLocked(scope.row)"
                   :loading="passwordLockSavingKey === passwordPolicyKey(scope.row)"
                   inline-prompt
-                  active-text="锁"
-                  inactive-text="开"
+                  active-text="开"
+                  inactive-text="关"
                   @change="value => changeClassPasswordLock(scope.row, value)"
                 />
                 <div class="password-lock-hint">
-                  {{ isClassPasswordLocked(scope.row) ? '学生不能自助改密' : '学生可自助改密' }}
+                  {{ isClassPasswordLocked(scope.row) ? '学生不能修改密码' : '学生可修改密码' }}
                 </div>
               </template>
             </el-table-column>
@@ -471,8 +479,8 @@ async function changeClassPasswordLock(row, locked) {
   const label = `${formatEntryYear(row.entryYear)} ${row.classCode}班`
   if (locked) {
     const confirmed = await ElMessageBox.confirm(
-      `开启后，${label} 的所有学生都将不能自助修改密码，只能由任课教师或拓展班负责人重置。确定开启吗？`,
-      '锁住学生自助改密',
+      `开启后，${label} 的所有学生都将不能自行修改密码，只能由任课教师或拓展班负责人重置。确定开启吗？`,
+      '开启密码锁定',
       { confirmButtonText: '确认开启', cancelButtonText: '取消', type: 'warning' }
     ).catch(() => false)
     if (!confirmed) return
@@ -488,7 +496,7 @@ async function changeClassPasswordLock(row, locked) {
       ...passwordPolicies.value,
       [key]: Number(response?.data?.locked || 0) === 1
     }
-    ElMessage.success(locked ? '已关闭本班学生自助改密' : '已开放本班学生自助改密')
+    ElMessage.success(locked ? '已开启本班密码锁定' : '已关闭本班密码锁定')
   } catch (error) {
     ElMessage.error(error?.message || '设置失败')
   } finally {
@@ -848,6 +856,25 @@ onMounted(() => {
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
+}
+
+.password-lock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: help;
+}
+
+.password-lock-help {
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.password-lock-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.4;
 }
 
 .student-count-text {

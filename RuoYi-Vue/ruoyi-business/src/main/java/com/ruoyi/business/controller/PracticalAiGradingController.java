@@ -34,6 +34,7 @@ import com.ruoyi.business.service.PracticalAiSuggestionApplyService;
 import com.ruoyi.business.service.PracticalArtifactService;
 import com.ruoyi.business.service.TeacherAiConfigService;
 import com.ruoyi.business.service.AiModelPricingService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.exception.ServiceException;
@@ -55,6 +56,7 @@ public class PracticalAiGradingController extends BaseController
     @Autowired private PracticalAiReferenceAnswerService referenceAnswerService;
     @Autowired private PracticalAiSuggestionApplyService suggestionApplyService;
     @Autowired private AiModelPricingService pricingService;
+    @Autowired private LessonClassQuestionBindingService lessonClassQuestionBindingService;
 
     @GetMapping("/config")
     public AjaxResult config()
@@ -144,7 +146,9 @@ public class PracticalAiGradingController extends BaseController
     {
         validateRequest(request);
         accessService.assertCanViewLessonClass(request.getLessonId(), request.getEntryYear(), request.getClassCode());
-        assertPracticalQuestion(request.getLessonId(), request.getQuestionId());
+        prepareClassBinding(request.getLessonId(), request.getEntryYear(), request.getClassCode());
+        assertPracticalQuestion(request.getLessonId(), request.getQuestionId(),
+                request.getEntryYear(), request.getClassCode());
         List<PracticalSubmissionVo> submissions = answerMapper.selectPracticalSubmissions(
                 request.getLessonId(), request.getQuestionId(), request.getClassCode(),
                 request.getEntryYear(), SecurityUtils.getDeptId());
@@ -161,10 +165,13 @@ public class PracticalAiGradingController extends BaseController
     {
         if (StringUtils.isBlank(entryYear) || StringUtils.isBlank(classCode))
             throw new ServiceException("班级和入学年份不能为空");
-        accessService.assertCanViewLessonClass(lessonId, entryYear.trim(), classCode.trim());
-        assertPracticalQuestion(lessonId, questionId);
+        String normalizedYear = entryYear.trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        accessService.assertCanViewLessonClass(lessonId, normalizedYear, normalizedClass);
+        prepareClassBinding(lessonId, normalizedYear, normalizedClass);
+        assertPracticalQuestion(lessonId, questionId, normalizedYear, normalizedClass);
         List<PracticalSubmissionVo> submissions = answerMapper.selectPracticalSubmissions(
-                lessonId, questionId, classCode.trim(), entryYear.trim(), SecurityUtils.getDeptId());
+                lessonId, questionId, normalizedClass, normalizedYear, SecurityUtils.getDeptId());
         artifactService.enrichSubmissions(submissions);
         return AjaxResult.success(jobService.preflight(SecurityUtils.getUserId(), SecurityUtils.getDeptId(),
                 lessonId, questionId, submissions));
@@ -177,8 +184,11 @@ public class PracticalAiGradingController extends BaseController
     {
         if (StringUtils.isBlank(entryYear) || StringUtils.isBlank(classCode))
             throw new ServiceException("班级和入学年份不能为空");
-        accessService.assertCanViewLessonClass(lessonId, entryYear.trim(), classCode.trim());
-        assertPracticalQuestion(lessonId, questionId);
+        String normalizedYear = entryYear.trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        accessService.assertCanViewLessonClass(lessonId, normalizedYear, normalizedClass);
+        prepareClassBinding(lessonId, normalizedYear, normalizedClass);
+        assertPracticalQuestion(lessonId, questionId, normalizedYear, normalizedClass);
         return AjaxResult.success("教师参考答案已保存", referenceAnswerService.upload(
                 SecurityUtils.getUserId(), SecurityUtils.getDeptId(), lessonId, questionId, file));
     }
@@ -189,10 +199,13 @@ public class PracticalAiGradingController extends BaseController
     {
         if (StringUtils.isBlank(entryYear) || StringUtils.isBlank(classCode))
             throw new ServiceException("班级和入学年份不能为空");
-        accessService.assertCanViewLessonClass(lessonId, entryYear.trim(), classCode.trim());
-        assertPracticalQuestion(lessonId, questionId);
+        String normalizedYear = entryYear.trim();
+        String normalizedClass = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(classCode);
+        accessService.assertCanViewLessonClass(lessonId, normalizedYear, normalizedClass);
+        prepareClassBinding(lessonId, normalizedYear, normalizedClass);
+        assertPracticalQuestion(lessonId, questionId, normalizedYear, normalizedClass);
         return AjaxResult.success(jobService.latest(SecurityUtils.getUserId(), lessonId, questionId,
-                entryYear.trim(), classCode.trim()));
+                normalizedYear, normalizedClass));
     }
 
     @GetMapping("/jobs/{jobId}")
@@ -241,12 +254,27 @@ public class PracticalAiGradingController extends BaseController
                 || StringUtils.isBlank(request.getEntryYear()) || StringUtils.isBlank(request.getClassCode()))
             throw new ServiceException("课程、班级和操作题不能为空");
         request.setEntryYear(request.getEntryYear().trim());
-        request.setClassCode(request.getClassCode().trim());
+        request.setClassCode(com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(request.getClassCode()));
     }
 
-    private void assertPracticalQuestion(Long lessonId, Long questionId)
+    private void prepareClassBinding(Long lessonId, String entryYear, String classCode)
     {
-        for (BizLessonQuestionDetailVo question : lessonQuestionMapper.selectDetailsByLessonId(lessonId))
+        if (lessonClassQuestionBindingService != null)
+        {
+            lessonClassQuestionBindingService.ensureBinding(
+                    lessonId, SecurityUtils.getDeptId(), entryYear, classCode);
+        }
+    }
+
+    private void assertPracticalQuestion(Long lessonId, Long questionId,
+                                         String entryYear, String classCode)
+    {
+        List<BizLessonQuestionDetailVo> questions =
+                lessonClassQuestionBindingService == null
+                        ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                        : lessonClassQuestionBindingService.selectPracticalQuestions(
+                                lessonId, SecurityUtils.getDeptId(), entryYear, classCode);
+        for (BizLessonQuestionDetailVo question : questions)
             if (questionId.equals(question.getQuestionId()) && "practical".equals(question.getQuestionType())) return;
         throw new ServiceException("题目不属于当前课程或不是操作题");
     }

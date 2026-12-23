@@ -42,9 +42,35 @@ public class BizLessonQuestionDetailVo extends BizLessonQuestion {
     /** 图片作品最多张数 */
     private Integer practicalImageMaxCount;
 
+    /** 是否来自换题前的班级历史绑定 */
+    private Boolean historical;
+
+    /** 班级题目快照是否已经锁定 */
+    private Boolean bindingLocked;
+
     // 错题本相关
     private String studentAnswer;
     private String analysis;
+
+    /** 所属情境 */
+    private Long contextId;
+    private Integer contextOrder;
+    private String contextTitle;
+    private String contextContent;
+    private String contextMediaJson;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getContextMediaJson() { return contextMediaJson; }
+    public void setContextMediaJson(String value) { contextMediaJson = value; }
+    public com.ruoyi.business.domain.QuestionMedia getContextMedia() { return com.ruoyi.business.utils.QuestionMediaCodec.parse(contextMediaJson); }
+
+    public Long getContextId() { return contextId; }
+    public void setContextId(Long contextId) { this.contextId = contextId; }
+    public Integer getContextOrder() { return contextOrder; }
+    public void setContextOrder(Integer contextOrder) { this.contextOrder = contextOrder; }
+    public String getContextTitle() { return contextTitle; }
+    public void setContextTitle(String contextTitle) { this.contextTitle = contextTitle; }
+    public String getContextContent() { return contextContent; }
+    public void setContextContent(String contextContent) { this.contextContent = contextContent; }
 
     public String getQuestionContent() {
         return questionContent;
@@ -142,6 +168,12 @@ public class BizLessonQuestionDetailVo extends BizLessonQuestion {
 
     public Integer getPracticalImageMaxCount() { return practicalImageMaxCount; }
     public void setPracticalImageMaxCount(Integer practicalImageMaxCount) { this.practicalImageMaxCount = practicalImageMaxCount; }
+
+    public Boolean getHistorical() { return historical; }
+    public void setHistorical(Boolean historical) { this.historical = historical; }
+
+    public Boolean getBindingLocked() { return bindingLocked; }
+    public void setBindingLocked(Boolean bindingLocked) { this.bindingLocked = bindingLocked; }
 
     public String getStudentAnswer() {
         return studentAnswer;

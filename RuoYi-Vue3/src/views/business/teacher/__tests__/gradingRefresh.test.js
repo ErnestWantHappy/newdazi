@@ -26,6 +26,7 @@ function setup() {
         gradingInputMode: ref('NUMERIC'), overallStarCount: ref(0), itemStarCounts: ref({}),
         getPracticalSubmissions: () => new Promise(resolve => requests.push(resolve)),
         gradeSubmission: data => new Promise((resolve, reject) => grades.push({ data, resolve, reject })),
+        loadDuplicates() {},
         restoreLatestAiJob() {}, syncClassroomSocket() {}, loadDeadlineStatus() {},
         refreshSelectedAttachmentPreview() { ctx.previewUrl.value = String(ctx.currentStudent.value.studentId); },
         selectStudent(student, index) {

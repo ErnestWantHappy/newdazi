@@ -1,6 +1,7 @@
 package com.ruoyi.business.mapper;
 
 import java.util.List;
+import org.apache.ibatis.annotations.Param;
 import com.ruoyi.business.domain.BizLessonQuestion;
 import com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo;
 
@@ -96,6 +97,17 @@ public interface BizLessonQuestionMapper
      * @return 课程题目关联列表
      */
     List<BizLessonQuestionDetailVo> selectDetailsByLessonId(Long lessonId);
+
+    /** 按班级锁定快照读取题目，供历史班级查看和批改。 */
+    List<BizLessonQuestionDetailVo> selectDetailsByLessonAndClass(@Param("lessonId") Long lessonId,
+                                                                   @Param("deptId") Long deptId,
+                                                                   @Param("entryYear") String entryYear,
+                                                                   @Param("classCode") String classCode);
+
+    /** 按学生当前班级读取一道操作题，兼容历史锁定题目。 */
+    BizLessonQuestionDetailVo selectPracticalQuestionForStudent(@Param("studentId") Long studentId,
+                                                                 @Param("lessonId") Long lessonId,
+                                                                 @Param("questionId") Long questionId);
 
     /**
      * 查询课程当前关联的题目ID，用于保存前识别被移除的题目。

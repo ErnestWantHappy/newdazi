@@ -1,0 +1,9 @@
+{
+  "name": "xueyeceping-cinema-v2",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "three": "0.170.0"
+  }
+}

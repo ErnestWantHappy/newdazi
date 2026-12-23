@@ -244,6 +244,8 @@ class FileConversionUtilsHealthTest {
         assertTrue(FileConversionUtils.isUnconvertibleMessage(FileConversionUtils.UNCONVERTIBLE_MESSAGE));
         assertTrue(FileConversionUtils.isUnconvertibleMessage(
                 "转换执行异常：" + FileConversionUtils.UNCONVERTIBLE_MESSAGE));
+        assertTrue(FileConversionUtils.isUnconvertibleMessage("作品页数必须在1至50页之间"));
+        assertTrue(FileConversionUtils.isUnconvertibleMessage("加密 PDF 无法生成页图"));
     }
 
     @Test

@@ -44,6 +44,7 @@ public class FlowchartService {
     @Autowired private BizScoringDetailMapper scoringDetailMapper;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PermissionService permissionService;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     public FlowchartService(FlowchartMapper flowchartMapper,
                             BizQuestionMapper questionMapper,
@@ -239,7 +240,7 @@ public class FlowchartService {
         }
 
         FlowchartLessonSnapshot snapshot = resolveSnapshot(lessonId, questionId);
-        int maxScore = lessonQuestionScore(lessonId, questionId);
+        int maxScore = lessonQuestionScore(student, lessonId, questionId);
         FlowchartStructureCheckService.CheckOutcome outcome = checkService.check(
                 snapshot.getAnswerJson(), draft.getDocumentJson(), snapshot.getRulesJson(), maxScore);
         FlowchartSubmission submission = new FlowchartSubmission();
@@ -368,6 +369,11 @@ public class FlowchartService {
         BizStudent student = studentMapper.selectBizStudentByUserId(userId);
         if (student == null) throw new ServiceException("未找到当前学生信息");
         Long studentDeptId = student.getDeptId() == null ? deptId : student.getDeptId();
+        if (questionBindingService != null)
+        {
+            questionBindingService.lockClassForWrite(
+                    lessonId, studentDeptId, student.getEntryYear(), student.getClassCode());
+        }
         // 工作区首次进入也可能创建草稿，四个学生入口统一锁住当前指派直到事务结束。
         BizLessonAssignment locked = assignmentMapper.selectCurrentAssignmentForUpdate(
                 student.getEntryYear(), student.getClassCode(), studentDeptId);
@@ -376,8 +382,18 @@ public class FlowchartService {
             throw new ServiceException("只能进入本人班级当前课程的画程题目");
         }
         boolean returned = taskStateService.isReturned(student.getStudentId(), lessonId, questionId);
-        List<Long> questionIds = lessonQuestionMapper.selectQuestionIdsByLessonId(lessonId);
-        if (questionIds == null || !questionIds.contains(questionId)) throw new ServiceException("题目不属于当前课程");
+        boolean belongsToClass;
+        if (questionBindingService == null) {
+            List<Long> questionIds = lessonQuestionMapper.selectQuestionIdsByLessonId(lessonId);
+            belongsToClass = questionIds != null && questionIds.contains(questionId);
+        } else {
+            List<BizLessonQuestionDetailVo> boundQuestions =
+                    questionBindingService.selectQuestionsForClass(
+                            lessonId, studentDeptId, student.getEntryYear(), student.getClassCode());
+            belongsToClass = boundQuestions != null
+                    && boundQuestions.stream().anyMatch(item -> questionId.equals(item.getQuestionId()));
+        }
+        if (!belongsToClass) throw new ServiceException("题目不属于当前班级课程");
         if (!isFlowchartQuestion(questionMapper.selectBizQuestionByQuestionId(questionId))) {
             throw new ServiceException("当前题目不是画程流程图操作题");
         }
@@ -432,8 +448,12 @@ public class FlowchartService {
         }
     }
 
-    private int lessonQuestionScore(Long lessonId, Long questionId) {
-        for (BizLessonQuestionDetailVo item : lessonQuestionMapper.selectDetailsByLessonId(lessonId)) {
+    private int lessonQuestionScore(BizStudent student, Long lessonId, Long questionId) {
+        List<BizLessonQuestionDetailVo> questions = questionBindingService == null
+                ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        lessonId, student.getDeptId(), student.getEntryYear(), student.getClassCode());
+        for (BizLessonQuestionDetailVo item : questions) {
             if (questionId.equals(item.getQuestionId()) && item.getQuestionScore() != null) {
                 long value = item.getQuestionScore();
                 if (value < 0 || value > Integer.MAX_VALUE) break;

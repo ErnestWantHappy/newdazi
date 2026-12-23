@@ -72,6 +72,18 @@ class TheoryRedoServiceTest
         verify(mapper,never()).archive(anyLong(),anyLong(),anyLong(),anyString(),anyString(),anyLong(),anyLong(),anyString());
     }
 
+    @Test void typingResetClearsTypingRankEntriesForResetStudents()
+    {
+        TypingRankService rankService = mock(TypingRankService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "typingRankService", rankService);
+        when(mapper.archiveTyping(anyLong(),anyLong(),anyLong(),anyString(),anyString(),anyLong(),anyLong(),anyString())).thenReturn(1);
+
+        assertEquals(1, service.resetTyping(request));
+
+        verify(rankService).clearForRedo(9L, "2025", "2", 5L,
+                Collections.singletonList(8L), Collections.singletonList(student));
+    }
+
     @Test void typingRoundRejectsOldTeacherAndStudentRequests()
     {
         when(mapper.typingRevision(30L,5L)).thenReturn(4L);

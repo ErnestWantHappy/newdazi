@@ -3,7 +3,12 @@ import { ref, computed, watch } from 'vue'
 import { getQuestion } from '@/api/business/question'
 import { getProgrammingQuestion, previewProgrammingQuestion } from '@/api/business/programming'
 
-const props = defineProps({ modelValue: Boolean, question: Object, canReadAnswer: Boolean })
+const props = defineProps({
+  modelValue: Boolean,
+  question: Object,
+  canReadAnswer: Boolean,
+  canViewHiddenCases: { type: Boolean, default: false }
+})
 const emit = defineEmits(['update:modelValue'])
 const visible = computed({ get: () => props.modelValue, set: value => emit('update:modelValue', value) })
 const loading = ref(false)
@@ -22,7 +27,7 @@ async function load() {
   try {
     const [question, programming] = await Promise.all([
       getQuestion(props.question.questionId),
-      (props.canReadAnswer ? getProgrammingQuestion : previewProgrammingQuestion)(props.question.questionId),
+      (props.canViewHiddenCases ? getProgrammingQuestion : previewProgrammingQuestion)(props.question.questionId),
     ])
     if (id !== requestId) return
     detail.value = question.data
@@ -34,7 +39,7 @@ async function load() {
     if (id === requestId) loading.value = false
   }
 }
-watch(() => [props.modelValue, props.question?.questionId, props.canReadAnswer], ([opened, id]) => {
+watch(() => [props.modelValue, props.question?.questionId, props.canReadAnswer, props.canViewHiddenCases], ([opened, id]) => {
   if (opened && id) load()
   else ++requestId
 })
@@ -53,9 +58,9 @@ watch(() => [props.modelValue, props.question?.questionId, props.canReadAnswer],
         <template v-if="config.constraintsText"><h4>限制条件</h4><pre>{{ config.constraintsText }}</pre></template>
         <el-tabs>
           <el-tab-pane label="学生起始代码"><pre>{{ config.starterCode || '未设置起始代码，学生从空白开始编写。' }}</pre></el-tab-pane>
-          <el-tab-pane label="参考答案"><pre>{{ canReadAnswer ? (detail.answer || '尚未设置参考答案') : '仅题目创建者或管理员可查看参考答案。' }}</pre></el-tab-pane>
+          <el-tab-pane label="正确答案 / 参考代码"><pre>{{ canReadAnswer ? (detail.answer || '尚未设置正确答案') : '当前账号无权查看正确答案。' }}</pre></el-tab-pane>
           <el-tab-pane label="测试输入与输出">
-            <p v-if="!canReadAnswer">当前仅展示公开样例。</p>
+            <p v-if="!canViewHiddenCases">当前仅展示公开样例；隐藏测试点仅题目创建者或管理员可见。</p>
             <el-empty v-if="!cases.length" description="暂无测试数据" />
             <article v-for="(item, index) in cases" :key="item.caseId || index" class="test-case">
               <h4>{{ item.caseName || `测试 ${index + 1}` }} · {{ String(item.isPublic) === '1' ? '公开样例' : '隐藏测试' }}</h4>

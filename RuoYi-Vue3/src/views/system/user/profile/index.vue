@@ -41,6 +41,11 @@
                  </div>
                </template>
                <el-tabs v-model="selectedTab">
+                  <el-tab-pane v-if="userStore.smsEnabled && userStore.roles.includes('teacher')" label="安全手机号" name="securityMobile">
+                     <p>安全手机号专用于找回登录密码。更换时需要验证新旧号码，原号码已停用请联系管理员。</p>
+                     <el-button type="primary" @click="mobileDialog.open()">绑定或更换安全手机号</el-button>
+                     <TeacherMobile ref="mobileDialog" />
+                  </el-tab-pane>
                   <el-tab-pane label="基本资料" name="userinfo">
                      <userInfo :user="state.user" />
                   </el-tab-pane>
@@ -56,6 +61,8 @@
 
 <script setup name="Profile">
 import userAvatar from "./userAvatar"
+import TeacherMobile from '@/components/TeacherMobile.vue'
+const mobileDialog = ref()
 import userInfo from "./userInfo"
 import resetPwd from "./resetPwd"
 import { getUserProfile } from "@/api/system/user"

@@ -21,7 +21,8 @@ class PythonPracticeEditTest {
         ReflectionTestUtils.setField(service, "dataLabMapper", mock(DataLabMapper.class));
         BizQuestion question = new BizQuestion();
         question.setQuestionType("practical"); question.setPracticalMode("PYTHON");
-        when(questions.selectBizQuestionByQuestionId(9L)).thenReturn(question);
+        question.setIsPublic("Y");
+        when(questions.selectQuestionForUpdate(9L)).thenReturn(question);
         ProgrammingQuestionConfig config = new ProgrammingQuestionConfig();
         config.setValidationStatus("VALID");
         when(judge.selectConfig(9L)).thenReturn(config);

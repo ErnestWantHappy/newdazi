@@ -20,10 +20,15 @@ class PracticalPaperVersionGuardTest
         RedisCache cache = mock(RedisCache.class);
         PracticalArtifactMapper artifacts = mock(PracticalArtifactMapper.class);
         BizStudentAnswerMapper answers = mock(BizStudentAnswerMapper.class);
+        BizStudentMapper students = mock(BizStudentMapper.class);
         ReflectionTestUtils.setField(service,"redisCache",cache);
         ReflectionTestUtils.setField(service,"artifactMapper",artifacts);
         ReflectionTestUtils.setField(service,"studentAnswerMapper",answers);
+        ReflectionTestUtils.setField(service,"studentMapper",students);
         ReflectionTestUtils.setField(service,"filePolicyService",new PracticalFilePolicyService());
+        BizStudent student = new BizStudent(); student.setStudentId(1L); student.setDeptId(139L);
+        student.setEntryYear("2026"); student.setClassCode("1");
+        when(students.selectBizStudentByStudentId(1L)).thenReturn(student);
         PracticalUploadTicket ticket = new PracticalUploadTicket(); ticket.setStudentId(1L); ticket.setLessonId(2L); ticket.setQuestionId(3L); ticket.setFileExtension("pdf");
         when(cache.getCacheObject("student:practical-artifact-ticket:token")).thenReturn(ticket);
         PracticalArtifact artifact = new PracticalArtifact(); artifact.setArtifactId(4L); artifact.setCurrentVersionId(5L);

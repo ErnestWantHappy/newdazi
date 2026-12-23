@@ -7,6 +7,18 @@ public class CountyExamPaperQuestion {
     private String mediaJson;
     public String getMediaJson() { return mediaJson; }
     public void setMediaJson(String value) { mediaJson = value; }
+    private Long contextId;
+    private Integer contextOrder;
+    private String contextContent;
+    private String contextMediaJson;
+    public Long getContextId() { return contextId; }
+    public void setContextId(Long contextId) { this.contextId = contextId; }
+    public Integer getContextOrder() { return contextOrder; }
+    public void setContextOrder(Integer contextOrder) { this.contextOrder = contextOrder; }
+    public String getContextContent() { return contextContent; }
+    public void setContextContent(String contextContent) { this.contextContent = contextContent; }
+    public String getContextMediaJson() { return contextMediaJson; }
+    public void setContextMediaJson(String contextMediaJson) { this.contextMediaJson = contextMediaJson; }
     private Long paperQuestionId;
     private Long examId;
     private Long studentId;

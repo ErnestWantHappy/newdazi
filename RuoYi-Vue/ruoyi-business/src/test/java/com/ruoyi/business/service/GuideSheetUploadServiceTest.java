@@ -46,6 +46,8 @@ class GuideSheetUploadServiceTest
     private GuideSheetStudentViewService studentViewService;
     @Mock
     private IGuideSheetAnswerService answerService;
+    @Mock
+    private ClassroomGuardService classroomGuardService;
     @InjectMocks
     private GuideSheetUploadService service;
 
@@ -100,12 +102,16 @@ class GuideSheetUploadServiceTest
         assertEquals("upload_12345678", result.getClientUploadId());
         assertNull(result.getTeacherMachineIp());
         verify(progressMapper).insertStartedIfAbsent(any());
+        verify(classroomGuardService).assertAllowed(any(), org.mockito.ArgumentMatchers.eq(3L),
+                org.mockito.ArgumentMatchers.eq("UPLOAD"), org.mockito.ArgumentMatchers.anyString());
 
         when(uploadMapper.selectByClientUploadId(7L, 9L, "upload_12345678")).thenReturn(result);
         GuideSheetUploadService.DownloadResource resource = service.requireStudentDownload(
                 7L, "upload_12345678");
         assertTrue(Files.isRegularFile(resource.getPath()));
         assertEquals("作品.pdf", resource.getFileName());
+        verify(classroomGuardService).assertAllowed(any(), org.mockito.ArgumentMatchers.eq(3L),
+                org.mockito.ArgumentMatchers.eq("READ"), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test

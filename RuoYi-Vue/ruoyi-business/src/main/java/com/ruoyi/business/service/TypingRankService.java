@@ -52,6 +52,7 @@ public class TypingRankService
     @Autowired private BizLessonMapper lessonMapper;
     @Autowired private BizTeacherClassMapper teacherClassMapper;
     @Autowired private SysDeptMapper deptMapper;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     /** 学生点击开始打字时重置本轮的计时基准。 */
     public Map<String, Object> start(BizStudent student, Long lessonId, Long questionId)
@@ -105,7 +106,12 @@ public class TypingRankService
         entry.setCompletionRate(stats.getCompletionRate());
         entry.setFinalResult(false);
         entry.setUpdatedAt(System.currentTimeMillis());
-        putEntry(context, entry);
+        TypingRankEntry existing = readStudentEntry(context, student.getStudentId());
+        // 自主重打期间以已确认的最高正式成绩保底，仅当新进度超越旧纪录时才更新榜单。
+        if (existing == null || !Boolean.TRUE.equals(existing.getFinalResult())
+                || comparePerformance(entry, existing) > 0) {
+            putEntry(context, entry);
+        }
 
         Map<String, Object> result = snapshot(context, student.getStudentId());
         result.put("started", true);
@@ -113,7 +119,7 @@ public class TypingRankService
         return result;
     }
 
-    /** 正式交卷后覆盖实时预估值，避免最终榜单继续显示低分进度。 */
+    /** 正式交卷后覆盖实时预估值，并清除本轮计时基准防止迟到的 5 秒上报倒灌。 */
     public void markFinal(BizStudent student, Long lessonId, Long questionId, Integer score,
                           Integer typingSpeed, Double accuracyRate, Double completionRate)
     {
@@ -132,10 +138,52 @@ public class TypingRankService
             entry.setFinalResult(true);
             entry.setUpdatedAt(System.currentTimeMillis());
             putEntry(context, entry);
+            redisCache.deleteObject(startKey(context, student.getStudentId()));
         } catch (Exception e) {
             // 实时榜不能反向影响正式交卷结果。
             log.warn("课堂打字榜正式成绩同步失败，studentId={}, lessonId={}, questionId={}",
                     student.getStudentId(), lessonId, questionId, e);
+        }
+    }
+
+    /** 教师安排打字重做后清理指定学生在实时榜中的旧记录与计时基准，不影响重做主事务。 */
+    public void clearForRedo(Long deptId, String entryYear, String normalizedClassCode,
+                             Long lessonId, List<Long> questionIds, List<BizStudent> resetStudents)
+    {
+        if (deptId == null || entryYear == null || lessonId == null
+                || questionIds == null || questionIds.isEmpty()
+                || resetStudents == null || resetStudents.isEmpty()) {
+            return;
+        }
+        try {
+            String year = entryYear.trim();
+            java.util.Set<String> classCodes = new java.util.LinkedHashSet<>();
+            if (normalizedClassCode != null && !normalizedClassCode.trim().isEmpty()) {
+                classCodes.add(normalizedClassCode.trim());
+            }
+            List<String> studentIdStrings = new ArrayList<>();
+            for (BizStudent student : resetStudents) {
+                if (student == null || student.getStudentId() == null) continue;
+                studentIdStrings.add(String.valueOf(student.getStudentId()));
+                if (student.getClassCode() != null && !student.getClassCode().trim().isEmpty()) {
+                    classCodes.add(student.getClassCode().trim());
+                }
+            }
+            if (studentIdStrings.isEmpty() || classCodes.isEmpty()) return;
+            Object[] hashFields = studentIdStrings.toArray(new Object[0]);
+            for (String code : classCodes) {
+                for (Long questionId : questionIds) {
+                    if (questionId == null) continue;
+                    String list = LIST_PREFIX + deptId + ':' + year + ':' + code + ':' + lessonId + ':' + questionId;
+                    redisCache.redisTemplate.opsForHash().delete(list, hashFields);
+                    for (String studentId : studentIdStrings) {
+                        String start = START_PREFIX + deptId + ':' + year + ':' + code + ':' + lessonId + ':' + questionId + ':' + studentId;
+                        redisCache.deleteObject(start);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("教师安排打字重做后清理旧排行榜失败，lessonId={}", lessonId, e);
         }
     }
 
@@ -222,7 +270,10 @@ public class TypingRankService
         context.lessonId = lessonId;
         context.assignment = assignment;
         context.rankEnabled = !Integer.valueOf(0).equals(assignment.getTypingRankEnabled());
-        List<BizLessonQuestionDetailVo> questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+        List<BizLessonQuestionDetailVo> questions = questionBindingService == null
+                ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        lessonId, deptId, entryYear, classCode);
         context.hasTyping = false;
         if (questions != null) {
             for (BizLessonQuestionDetailVo q : questions) {
@@ -262,6 +313,34 @@ public class TypingRankService
                 entryYear, dept == null ? "1" : dept.getSchoolType(), LocalDate.now());
         if (gradeName == null) return 40;
         return gradeName.matches(".*[一二三四五六]年级.*") || gradeName.matches(".*[1-6]年级.*") ? 20 : 40;
+    }
+
+    private TypingRankEntry readStudentEntry(Context context, Long studentId)
+    {
+        if (studentId == null || context.question == null) return null;
+        try {
+            Object raw = redisCache.redisTemplate.opsForHash().get(
+                    listKey(context, context.question.getQuestionId()), String.valueOf(studentId));
+            if (raw == null) return null;
+            return JSON.readValue(String.valueOf(raw), TypingRankEntry.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int comparePerformance(TypingRankEntry candidate, TypingRankEntry existing)
+    {
+        int scoreCmp = Integer.compare(
+                candidate.getScore() == null ? 0 : candidate.getScore(),
+                existing.getScore() == null ? 0 : existing.getScore());
+        if (scoreCmp != 0) return scoreCmp;
+        int speedCmp = Integer.compare(
+                candidate.getTypingSpeed() == null ? 0 : candidate.getTypingSpeed(),
+                existing.getTypingSpeed() == null ? 0 : existing.getTypingSpeed());
+        if (speedCmp != 0) return speedCmp;
+        return Double.compare(
+                candidate.getAccuracyRate() == null ? 0.0 : candidate.getAccuracyRate(),
+                existing.getAccuracyRate() == null ? 0.0 : existing.getAccuracyRate());
     }
 
     private void putEntry(Context context, TypingRankEntry entry)

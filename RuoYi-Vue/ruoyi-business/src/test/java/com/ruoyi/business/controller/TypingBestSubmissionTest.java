@@ -35,6 +35,9 @@ class TypingBestSubmissionTest {
     @Mock ICountyExamService countyExamService;
     @Mock StudentAnswerSubmissionService studentAnswerSubmissionService;
     @Mock PracticalGradingDeadlineService practicalGradingDeadlineService;
+    @Mock ClassroomGuardService classroomGuardService;
+    @Mock TypingHistoryService typingHistoryService;
+    @Mock TypingRankService typingRankService;
     @InjectMocks StudentHomeController controller;
 
     @BeforeEach void setup() {
@@ -50,6 +53,9 @@ class TypingBestSubmissionTest {
         BizStudent student = new BizStudent(); student.setStudentId(30L); student.setDeptId(9L); student.setEntryYear("2022"); student.setClassCode("5");
         when(bizStudentMapper.selectBizStudentByUserId(20L)).thenReturn(student);
         when(countyExamService.checkCurrentStudentExam()).thenReturn(Collections.emptyMap());
+        lenient().when(typingHistoryService.contentHash(anyString())).thenReturn("test-content-hash");
+        lenient().when(typingHistoryService.summary(eq(30L), anyLong(), any()))
+                .thenReturn(Collections.emptyMap());
         BizLesson lesson = new BizLesson(); lesson.setLessonId(10L); lesson.setDeptId(9L);
         when(lessonMapper.selectBizLessonByLessonId(10L)).thenReturn(lesson);
         when(lessonAssignmentMapper.selectCurrentLessonByClass("2022", "5", 9L)).thenReturn(10L);

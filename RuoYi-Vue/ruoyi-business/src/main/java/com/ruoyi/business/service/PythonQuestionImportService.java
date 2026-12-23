@@ -21,13 +21,15 @@ import com.ruoyi.business.domain.dto.PythonQuestionImportRequest;
 import com.ruoyi.business.domain.dto.PythonQuestionImportRequest.QuestionRow;
 import com.ruoyi.business.domain.dto.PythonQuestionImportRequest.TestCaseRow;
 import com.ruoyi.business.mapper.ProgrammingJudgeMapper;
+import com.ruoyi.business.security.PythonQuestionVisibility;
 import com.ruoyi.common.core.redis.RedisCache;
 import com.ruoyi.common.exception.ServiceException;
 
 /** Python 双 Sheet Excel 的预检、短期确认令牌和事务导入。 */
 @Service
 public class PythonQuestionImportService {
-    private static final String TOKEN_PREFIX = "python:question-import:";
+    // 旧预检已把部分私有标记转成公开，不能沿用其确认凭证。
+    private static final String TOKEN_PREFIX = "python:question-import:v2:";
     @Autowired private ProgrammingSubmissionService programmingService;
     @Autowired private ProgrammingJudgeMapper programmingMapper;
     @Autowired private IBizQuestionService questionService;
@@ -45,6 +47,11 @@ public class PythonQuestionImportService {
             rowNo++;
             normalize(row);
             String prefix = "题目 Sheet 第 " + rowNo + " 行";
+            try {
+                row.setIsPublic(PythonQuestionVisibility.normalize(row.getIsPublic()));
+            } catch (ServiceException ex) {
+                errors.add(prefix + "：" + ex.getMessage());
+            }
             if (empty(row.getExternalId())) errors.add(prefix + "：外部题号不能为空");
             else if (!externalIds.add(row.getExternalId())) errors.add(prefix + "：外部题号重复 " + row.getExternalId());
             if (empty(row.getTitle())) errors.add(prefix + "：标题不能为空");
@@ -67,6 +74,7 @@ public class PythonQuestionImportService {
                 List<ProgrammingTestCase> cases = toCases(casesById.get(row.getExternalId()), row);
                 Map<String, Object> result = programmingService.validateImportCandidate(row.getReferenceCode(), config, cases);
                 result.put("externalId", row.getExternalId()); result.put("title", row.getTitle()); validation.add(result);
+                result.put("isPublic", row.getIsPublic());
                 if (!Boolean.TRUE.equals(result.get("valid"))) errors.add("题目 " + row.getExternalId() + "“" + row.getTitle() + "”：参考代码仅通过 " + result.get("passedCount") + "/" + result.get("totalCount") + " 个测试点");
             }
         }
@@ -127,12 +135,19 @@ public class PythonQuestionImportService {
     }
     private static ProgrammingQuestionConfig toConfig(QuestionRow row) { ProgrammingQuestionConfig c=new ProgrammingQuestionConfig(); c.setTitle(row.getTitle()); c.setKnowledgePoints(row.getKnowledgePoints()); c.setNoInput(row.getNoInput()); c.setStarterCode(row.getStarterCode()); c.setInputDescription("1".equals(row.getNoInput()) ? "本题没有输入。" : row.getInputDescription()); c.setOutputDescription(row.getOutputDescription()); c.setConstraintsText(row.getConstraintsText()); c.setSampleExplanation(row.getSampleExplanation()); c.setNotesText(row.getNotesText()); c.setTimeLimitSeconds(row.getTimeLimitSeconds()); c.setMemoryLimitKb(row.getMemoryLimitKb()); c.setMaxProcesses(8); c.setMaxFileSizeKb(1024); c.setMaxOutputKb(64); c.setEnabled("1"); c.setContentVersion(1); return c; }
     private static List<ProgrammingTestCase> toCases(List<TestCaseRow> rows, QuestionRow question) { List<ProgrammingTestCase> result=new ArrayList<ProgrammingTestCase>(); for(TestCaseRow row:rows){ ProgrammingTestCase c=new ProgrammingTestCase(); c.setCaseName(row.getCaseName()); c.setInputText("1".equals(question.getNoInput()) ? "" : row.getInputText()); c.setExpectedOutput(row.getExpectedOutput()); c.setIsPublic(row.getIsPublic()); c.setScoreWeight(row.getScoreWeight()); c.setOrderNum(row.getOrderNum()); result.add(c);} return result; }
-    private static void normalize(QuestionRow row) { row.setExternalId(trim(row.getExternalId())); row.setTitle(trim(row.getTitle())); row.setDifficulty(normalizeDifficulty(row.getDifficulty())); row.setKnowledgePoints(trim(row.getKnowledgePoints())); row.setNoInput(yes(row.getNoInput()) ? "1" : "0"); row.setIsPublic(no(row.getIsPublic()) ? "N" : "Y"); if(row.getTimeLimitSeconds()==null)row.setTimeLimitSeconds(2D); if(row.getMemoryLimitKb()==null)row.setMemoryLimitKb(131072); }
+    private static void normalize(QuestionRow row) {
+        row.setExternalId(trim(row.getExternalId()));
+        row.setTitle(trim(row.getTitle()));
+        row.setDifficulty(normalizeDifficulty(row.getDifficulty()));
+        row.setKnowledgePoints(trim(row.getKnowledgePoints()));
+        row.setNoInput(yes(row.getNoInput()) ? "1" : "0");
+        if (row.getTimeLimitSeconds() == null) row.setTimeLimitSeconds(2D);
+        if (row.getMemoryLimitKb() == null) row.setMemoryLimitKb(131072);
+    }
     private static void normalize(TestCaseRow row,int index){row.setCaseName(empty(row.getCaseName())?"测试点 "+index:trim(row.getCaseName()));row.setIsPublic(yes(row.getIsPublic())?"1":"0");if(row.getScoreWeight()==null||row.getScoreWeight()<=0)row.setScoreWeight(1D);if(row.getOrderNum()==null||row.getOrderNum()<=0)row.setOrderNum(index);}
     private static String normalizeDifficulty(String value){String v=trim(value).toUpperCase();if("简单".equals(value)||"EASY".equals(v))return "SIMPLE";if("困难".equals(value)||"HARD".equals(v))return "HARD";return "MEDIUM";}
     private static boolean containsBrokenText(String value){return value!=null&&(value.indexOf('\uFFFD')>=0||value.contains("??"));}
     private static boolean yes(String value){String v=trim(value);return "1".equals(v)||"Y".equalsIgnoreCase(v)||"是".equals(v)||"公开".equals(v)||"TRUE".equalsIgnoreCase(v);}
-    private static boolean no(String value){String v=trim(value);return "0".equals(v)||"N".equalsIgnoreCase(v)||"否".equals(v)||"FALSE".equalsIgnoreCase(v);}
     private static boolean empty(String value){return value==null||value.trim().isEmpty();}
     private static String trim(String value){return value==null?"":value.trim();}
     private static String tokenKey(Long userId,String token){return TOKEN_PREFIX+userId+":"+token;}

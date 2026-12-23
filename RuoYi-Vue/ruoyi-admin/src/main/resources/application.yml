@@ -167,6 +167,8 @@ token:
   secret: abcdefghijklmnopqrstuvwxyz
   # 令牌有效期（分钟）
   expireTime: 120
+  # 令牌滑动续期阈值（分钟），剩余有效期低于该值时触发续期，须满足 1 <= refreshThreshold < expireTime
+  refreshThreshold: 60
 
 # MyBatis配置
 mybatis:

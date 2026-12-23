@@ -63,6 +63,12 @@ public class SysPasswordService
         {
             retryCount = retryCount + 1;
             redisCache.setCacheObject(getCacheKey(username), retryCount, lockTime, TimeUnit.MINUTES);
+            // 仅真实密码匹配失败时标记，避免把前置长度校验或图形验证码错误当作找回入口。
+            org.springframework.web.context.request.ServletRequestAttributes attrs =
+                com.ruoyi.common.utils.ServletUtils.getRequestAttributes();
+            if (attrs != null && user.getRoles() != null && user.getRoles().stream()
+                    .anyMatch(role -> "teacher".equals(role.getRoleKey())))
+                attrs.getRequest().setAttribute("teacherPasswordMismatch", user.getUserId());
             throw new UserPasswordNotMatchException();
         }
         else

@@ -52,6 +52,33 @@ class DiagnosisGovernanceTest
     }
 
     @Test
+    void productionDuplicateAccountAndUsedQuestionProtectionsAreInformational()
+    {
+        DiagnosisAdvice duplicateAccount = DiagnosisAdvisor.adviseForApiEvent(
+                "/business/student",
+                "生成登录账号 2026070501 已存在，请检查入学年份、班级和学号",
+                8,
+                true);
+        DiagnosisAdvice pythonUsedDelete = DiagnosisAdvisor.adviseForApiEvent(
+                "/business/question/100",
+                "Python 题已被课程、题单、快照或提交记录使用，不能直接删除",
+                5,
+                true);
+        DiagnosisAdvice answeredQuestionDelete = DiagnosisAdvisor.adviseForApiEvent(
+                "/business/question/101",
+                "题目已有学生答题记录，为保留成绩历史不可删除",
+                4,
+                true);
+
+        assertEquals("business", duplicateAccount.getCategory());
+        assertEquals("info", duplicateAccount.getSeverity());
+        assertEquals("business", pythonUsedDelete.getCategory());
+        assertEquals("info", pythonUsedDelete.getSeverity());
+        assertEquals("business", answeredQuestionDelete.getCategory());
+        assertEquals("info", answeredQuestionDelete.getSeverity());
+    }
+
+    @Test
     void studentImportUsesDedicatedDurationThresholds()
     {
         assertEquals("info", studentImportAdvice(4435).getSeverity());

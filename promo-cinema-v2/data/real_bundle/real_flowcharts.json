@@ -1,0 +1,382 @@
+[
+  {
+    "score": 80.0,
+    "nodes": [
+      {
+        "id": "node_1789964004322_0",
+        "type": "terminal",
+        "x": 366.72,
+        "y": 55.09,
+        "text": "开始"
+      },
+      {
+        "id": "node_1794381745700_1",
+        "type": "inputOutput",
+        "x": 367.0,
+        "y": 190.0,
+        "text": "输入年龄"
+      },
+      {
+        "id": "node_1794381751844_2",
+        "type": "decision",
+        "x": 367.0,
+        "y": 339.0,
+        "text": "年龄＜6周岁？"
+      },
+      {
+        "id": "node_1794381758740_3",
+        "type": "terminal",
+        "x": 367.0,
+        "y": 578.0,
+        "text": "结束"
+      },
+      {
+        "id": "node_1794381769988_4",
+        "type": "inputOutput",
+        "x": 141.0,
+        "y": 446.0,
+        "text": "输出“免票”"
+      },
+      {
+        "id": "node_1794381797020_5",
+        "type": "process",
+        "x": 199.0,
+        "y": 293.0,
+        "text": "是"
+      },
+      {
+        "id": "node_1794381800900_6",
+        "type": "process",
+        "x": 461.0,
+        "y": 458.0,
+        "text": "否"
+      }
+    ],
+    "edges": [
+      {
+        "sourceNodeId": "node_1794381751844_2",
+        "targetNodeId": "node_1794381769988_4"
+      },
+      {
+        "sourceNodeId": "node_1794381751844_2",
+        "targetNodeId": "node_1794381758740_3"
+      },
+      {
+        "sourceNodeId": "node_1794381769988_4",
+        "targetNodeId": "node_1794381758740_3"
+      },
+      {
+        "sourceNodeId": "node_1789964004322_0",
+        "targetNodeId": "node_1794381745700_1"
+      },
+      {
+        "sourceNodeId": "node_1794381745700_1",
+        "targetNodeId": "node_1794381751844_2"
+      }
+    ]
+  },
+  {
+    "score": 80.0,
+    "nodes": [
+      {
+        "id": "node_1789964004322_0",
+        "type": "terminal",
+        "x": 359.72,
+        "y": 54.09,
+        "text": "开始"
+      },
+      {
+        "id": "node_1794378095798_1",
+        "type": "inputOutput",
+        "x": 360.0,
+        "y": 177.0,
+        "text": "输入年龄"
+      },
+      {
+        "id": "node_1794378170485_2",
+        "type": "decision",
+        "x": 360.0,
+        "y": 308.0,
+        "text": "年龄＜6周岁？"
+      },
+      {
+        "id": "node_1794378474183_3",
+        "type": "inputOutput",
+        "x": 122.79,
+        "y": 414.42,
+        "text": "输出“免票”"
+      },
+      {
+        "id": "node_1794378557998_4",
+        "type": "process",
+        "x": 175.67,
+        "y": 250.97,
+        "text": "是"
+      },
+      {
+        "id": "node_1794378570278_5",
+        "type": "process",
+        "x": 448.07,
+        "y": 431.13,
+        "text": "否"
+      },
+      {
+        "id": "node_1794378594480_6",
+        "type": "terminal",
+        "x": 360.0,
+        "y": 569.95,
+        "text": "结束"
+      }
+    ],
+    "edges": [
+      {
+        "sourceNodeId": "node_1789964004322_0",
+        "targetNodeId": "node_1794378095798_1"
+      },
+      {
+        "sourceNodeId": "node_1794378095798_1",
+        "targetNodeId": "node_1794378170485_2"
+      },
+      {
+        "sourceNodeId": "node_1794378170485_2",
+        "targetNodeId": "node_1794378474183_3"
+      },
+      {
+        "sourceNodeId": "node_1794378170485_2",
+        "targetNodeId": "node_1794378594480_6"
+      },
+      {
+        "sourceNodeId": "node_1794378474183_3",
+        "targetNodeId": "node_1794378594480_6"
+      }
+    ]
+  },
+  {
+    "score": 80.0,
+    "nodes": [
+      {
+        "id": "node_1789964004322_0",
+        "type": "terminal",
+        "x": 317.72,
+        "y": -250.91,
+        "text": "开始"
+      },
+      {
+        "id": "node_1794378025737_1",
+        "type": "inputOutput",
+        "x": 317.72,
+        "y": -100.5,
+        "text": "输入年龄"
+      },
+      {
+        "id": "node_1794378032041_2",
+        "type": "decision",
+        "x": 318.72,
+        "y": 129.5,
+        "text": "年龄<6周岁？"
+      },
+      {
+        "id": "node_1794378041393_4",
+        "type": "terminal",
+        "x": 318.72,
+        "y": 351.5,
+        "text": "结束"
+      },
+      {
+        "id": "node_1794378215240_7",
+        "type": "process",
+        "x": 147.72,
+        "y": 83.5,
+        "text": "是"
+      },
+      {
+        "id": "node_1794380447044_5",
+        "type": "inputOutput",
+        "x": 98.0,
+        "y": 219.0,
+        "text": "输出“免票”"
+      },
+      {
+        "id": "node_1794380471420_6",
+        "type": "process",
+        "x": 417.0,
+        "y": 239.0,
+        "text": "否"
+      }
+    ],
+    "edges": [
+      {
+        "sourceNodeId": "node_1789964004322_0",
+        "targetNodeId": "node_1794378025737_1"
+      },
+      {
+        "sourceNodeId": "node_1794378025737_1",
+        "targetNodeId": "node_1794378032041_2"
+      },
+      {
+        "sourceNodeId": "node_1794378032041_2",
+        "targetNodeId": "node_1794378041393_4"
+      },
+      {
+        "sourceNodeId": "node_1794378032041_2",
+        "targetNodeId": "node_1794380447044_5"
+      },
+      {
+        "sourceNodeId": "node_1794380447044_5",
+        "targetNodeId": "node_1794378041393_4"
+      }
+    ]
+  },
+  {
+    "score": 80.0,
+    "nodes": [
+      {
+        "id": "node_1789964004322_0",
+        "type": "terminal",
+        "x": 371.72,
+        "y": 3.09,
+        "text": "开始"
+      },
+      {
+        "id": "node_1794377984084_1",
+        "type": "inputOutput",
+        "x": 372.0,
+        "y": 142.0,
+        "text": "输入年龄"
+      },
+      {
+        "id": "node_1794378036316_2",
+        "type": "decision",
+        "x": 372.0,
+        "y": 281.0,
+        "text": "年龄＜6周岁？"
+      },
+      {
+        "id": "node_1794378232091_3",
+        "type": "inputOutput",
+        "x": 153.0,
+        "y": 367.0,
+        "text": "输出“免票”"
+      },
+      {
+        "id": "node_1794378286858_4",
+        "type": "process",
+        "x": 191.0,
+        "y": 233.0,
+        "text": "是"
+      },
+      {
+        "id": "node_1794378300858_5",
+        "type": "process",
+        "x": 475.0,
+        "y": 378.0,
+        "text": "否"
+      },
+      {
+        "id": "node_1794378335403_6",
+        "type": "terminal",
+        "x": 372.0,
+        "y": 560.0,
+        "text": "结束"
+      }
+    ],
+    "edges": [
+      {
+        "sourceNodeId": "node_1789964004322_0",
+        "targetNodeId": "node_1794377984084_1"
+      },
+      {
+        "sourceNodeId": "node_1794377984084_1",
+        "targetNodeId": "node_1794378036316_2"
+      },
+      {
+        "sourceNodeId": "node_1794378036316_2",
+        "targetNodeId": "node_1794378232091_3"
+      },
+      {
+        "sourceNodeId": "node_1794378036316_2",
+        "targetNodeId": "node_1794378335403_6"
+      },
+      {
+        "sourceNodeId": "node_1794378232091_3",
+        "targetNodeId": "node_1794378335403_6"
+      }
+    ]
+  },
+  {
+    "score": 80.0,
+    "nodes": [
+      {
+        "id": "node_1789964004322_0",
+        "type": "terminal",
+        "x": 359.72,
+        "y": 54.09,
+        "text": "开始"
+      },
+      {
+        "id": "node_1794378376023_1",
+        "type": "inputOutput",
+        "x": 362.0,
+        "y": 167.0,
+        "text": "输入年龄"
+      },
+      {
+        "id": "node_1794378627000_2",
+        "type": "decision",
+        "x": 379.0,
+        "y": 348.0,
+        "text": "年龄＜6周岁？"
+      },
+      {
+        "id": "node_1794378888265_4",
+        "type": "process",
+        "x": 46.0,
+        "y": 305.0,
+        "text": "是"
+      },
+      {
+        "id": "node_1794378951057_4",
+        "type": "inputOutput",
+        "x": -45.0,
+        "y": 440.0,
+        "text": "输出“免票”"
+      },
+      {
+        "id": "node_1794379205210_5",
+        "type": "process",
+        "x": 547.0,
+        "y": 478.0,
+        "text": "否"
+      },
+      {
+        "id": "node_1794379238578_6",
+        "type": "terminal",
+        "x": 392.0,
+        "y": 673.0,
+        "text": "结束"
+      }
+    ],
+    "edges": [
+      {
+        "sourceNodeId": "node_1789964004322_0",
+        "targetNodeId": "node_1794378376023_1"
+      },
+      {
+        "sourceNodeId": "node_1794378376023_1",
+        "targetNodeId": "node_1794378627000_2"
+      },
+      {
+        "sourceNodeId": "node_1794378627000_2",
+        "targetNodeId": "node_1794378951057_4"
+      },
+      {
+        "sourceNodeId": "node_1794378951057_4",
+        "targetNodeId": "node_1794379238578_6"
+      },
+      {
+        "sourceNodeId": "node_1794378627000_2",
+        "targetNodeId": "node_1794379238578_6"
+      }
+    ]
+  }
+]

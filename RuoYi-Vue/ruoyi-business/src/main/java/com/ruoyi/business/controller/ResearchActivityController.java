@@ -76,8 +76,15 @@ public class ResearchActivityController extends BaseController
     public TableDataInfo topics(ResearchTopicQuery query)
     {
         safeStartPage();
-        List<ResearchTopicVo> list = service.listTopics(query);
-        return getDataTable(list);
+        try
+        {
+            List<ResearchTopicVo> list = service.listTopics(query);
+            return getDataTable(list);
+        }
+        finally
+        {
+            clearPage();
+        }
     }
 
     @GetMapping("/search/topics")
@@ -132,7 +139,14 @@ public class ResearchActivityController extends BaseController
     public TableDataInfo hiddenTopics()
     {
         safeStartPage();
-        return getDataTable(service.listHiddenTopics());
+        try
+        {
+            return getDataTable(service.listHiddenTopics());
+        }
+        finally
+        {
+            clearPage();
+        }
     }
 
     @PutMapping("/topics/{topicId}/pin")
@@ -147,8 +161,9 @@ public class ResearchActivityController extends BaseController
     @PreAuthorize("@ss.hasPermi('business:researchActivity:list') and " + ROLE_GUARD)
     public TableDataInfo posts(@PathVariable Long topicId, @RequestParam(required=false) String postType)
     {
-        safeStartPage();
-        return getDataTable(service.listPosts(topicId, postType));
+        // 服务层会先校验主题可读，再在真正查询留言前开启分页，避免分页被前置查询消耗。
+        int[] page = safePageParams();
+        return getDataTable(service.listPosts(topicId, postType, page[0], page[1]));
     }
 
     @PostMapping("/topics/{topicId}/posts")
@@ -208,7 +223,14 @@ public class ResearchActivityController extends BaseController
     public TableDataInfo hiddenPosts()
     {
         safeStartPage();
-        return getDataTable(service.listHiddenPosts());
+        try
+        {
+            return getDataTable(service.listHiddenPosts());
+        }
+        finally
+        {
+            clearPage();
+        }
     }
 
     @PutMapping("/posts/{postId}/pin")
@@ -224,8 +246,15 @@ public class ResearchActivityController extends BaseController
     public TableDataInfo searchResources(ResearchResourceQuery query)
     {
         safeStartPage();
-        List<ResearchPostVo> list = service.searchResources(query);
-        return getDataTable(list);
+        try
+        {
+            List<ResearchPostVo> list = service.searchResources(query);
+            return getDataTable(list);
+        }
+        finally
+        {
+            clearPage();
+        }
     }
 
     @GetMapping("/notification-targets/teachers")
@@ -234,8 +263,15 @@ public class ResearchActivityController extends BaseController
                                         @RequestParam(required=false) String schoolType)
     {
         safeStartPage();
-        List<ResearchTeacherOptionVo> list = service.listTeacherOptions(keyword, schoolType);
-        return getDataTable(list);
+        try
+        {
+            List<ResearchTeacherOptionVo> list = service.listTeacherOptions(keyword, schoolType);
+            return getDataTable(list);
+        }
+        finally
+        {
+            clearPage();
+        }
     }
 
     @PostMapping("/topics/{topicId}/notify")
@@ -324,7 +360,14 @@ public class ResearchActivityController extends BaseController
     public TableDataInfo notifications()
     {
         safeStartPage();
-        return getDataTable(service.listNotifications());
+        try
+        {
+            return getDataTable(service.listNotifications());
+        }
+        finally
+        {
+            clearPage();
+        }
     }
 
     @PutMapping("/notifications/{recipientId}/read")
@@ -344,10 +387,16 @@ public class ResearchActivityController extends BaseController
 
     private void safeStartPage()
     {
+        int[] page = safePageParams();
+        PageHelper.startPage(page[0], page[1]);
+    }
+
+    private int[] safePageParams()
+    {
         PageDomain page = TableSupport.buildPageRequest();
         int pageNum = page.getPageNum() == null ? 1 : Math.max(1, page.getPageNum());
         int requested = page.getPageSize() == null ? ResearchActivityConstants.DEFAULT_PAGE_SIZE : page.getPageSize();
         int pageSize = Math.max(1, Math.min(requested, ResearchActivityConstants.MAX_PAGE_SIZE));
-        PageHelper.startPage(pageNum, pageSize);
+        return new int[] { pageNum, pageSize };
     }
 }

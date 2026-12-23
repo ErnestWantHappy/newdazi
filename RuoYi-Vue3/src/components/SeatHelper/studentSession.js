@@ -7,18 +7,24 @@ import { takeSeatHelperToken, probeLocalSeatHelper } from '@/utils/seatHelper'
 // 连续失败若干轮后改成可操作的提示并降频，避免学生一直看到“正在重试”。
 const UNIDENTIFIED_ALERT_AFTER = 5
 
-export function provideStudentSeatSession() {
+export function provideStudentSeatSession(options = {}) {
   const user = useUserStore()
   const status = ref({ enabled: false }), message = ref(''), probing = ref(false), localRunning = ref(false)
   let generation = 0, timer, disposed = false, unidentifiedStreak = 0
   provide('student-seat-helper', { status, message, probing, localRunning })
-  async function start([id, token]) {
+  const pausedRef = options?.paused || null
+  const isPaused = () => Boolean(pausedRef?.value)
+  async function start([id, token, paused = false]) {
     const ticket = ++generation
     clearTimeout(timer)
     unidentifiedStreak = 0
+    if (paused) {
+      probing.value = false
+      return
+    }
     status.value = { enabled: false }; message.value = ''; localRunning.value = false; probing.value = !!id && !!token
     if (!id || !token) return
-    const active = () => !disposed && generation === ticket && user.id === id && user.token === token
+    const active = () => !disposed && !isPaused() && generation === ticket && user.id === id && user.token === token
     const seatRequest = config => request({ ...config, silentError: true, timeout: 5000, headers: { isToken: false, Authorization: `Bearer ${token}` } })
     const association = takeSeatHelperToken()
     if (association) {
@@ -72,8 +78,8 @@ export function provideStudentSeatSession() {
     }
     await poll()
   }
-  watch(() => [user.id, user.token], start, { immediate: true })
-  const link = () => { if (user.id && user.token) start([user.id, user.token]) }
+  watch(() => [user.id, user.token, isPaused()], start, { immediate: true })
+  const link = () => { if (user.id && user.token && !isPaused()) start([user.id, user.token, false]) }
   window.addEventListener('seat-helper-pending', link)
   onBeforeUnmount(() => { disposed = true; generation++; clearTimeout(timer); window.removeEventListener('seat-helper-pending', link) })
 }

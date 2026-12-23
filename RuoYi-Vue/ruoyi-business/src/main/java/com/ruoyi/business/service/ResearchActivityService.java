@@ -199,12 +199,24 @@ public class ResearchActivityService
                 SecurityUtils.getUsername());
     }
 
-    public List<ResearchPostVo> listPosts(Long topicId, String postType)
+    public List<ResearchPostVo> listPosts(Long topicId, String postType, int pageNum, int pageSize)
     {
         accessService.requireReadableRole();
         accessService.requireActiveTopic(topicId);
         if (StringUtils.isNotBlank(postType) && !isPostType(postType)) throw new ServiceException("留言类型不正确");
-        List<ResearchPostVo> posts = mapper.selectPostList(topicId, postType);
+        // 必须在主题存在性等前置查询之后开启分页，否则 PageHelper 会把分页消耗在主题查询上。
+        int safePage = Math.max(pageNum, 1);
+        int safeSize = Math.min(Math.max(pageSize, 1), ResearchActivityConstants.MAX_PAGE_SIZE);
+        com.github.pagehelper.PageHelper.startPage(safePage, safeSize);
+        List<ResearchPostVo> posts;
+        try
+        {
+            posts = mapper.selectPostList(topicId, postType);
+        }
+        finally
+        {
+            com.github.pagehelper.PageHelper.clearPage();
+        }
         attachResources(posts);
         markPostOwners(posts);
         return posts;
@@ -623,7 +635,15 @@ public class ResearchActivityService
         int safeSize = Math.min(Math.max(pageSize, 1), 20);
         com.github.pagehelper.PageHelper.startPage(safePage, safeSize);
         // 三类留言只公开正文展示字段，附件和云盘地址仍须登录读取。
-        List<ResearchPublicPostVo> rows = mapper.selectPublicPostsByTokenHash(tokenHash);
+        List<ResearchPublicPostVo> rows;
+        try
+        {
+            rows = mapper.selectPublicPostsByTokenHash(tokenHash);
+        }
+        finally
+        {
+            com.github.pagehelper.PageHelper.clearPage();
+        }
         com.github.pagehelper.PageInfo<ResearchPublicPostVo> page =
                 new com.github.pagehelper.PageInfo<ResearchPublicPostVo>(rows);
         Map<String, Object> result = new HashMap<String, Object>();

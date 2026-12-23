@@ -2,11 +2,14 @@ package com.ruoyi.business.service;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import com.ruoyi.business.domain.BizStudent;
 import com.ruoyi.business.domain.BizStudentAnswer;
 import com.ruoyi.business.mapper.BizStudentAnswerMapper;
 import com.ruoyi.common.exception.ServiceException;
@@ -22,6 +25,7 @@ public class StudentAnswerSubmissionService
 
     @Autowired private TheoryRedoService theoryRedoService;
     @Autowired private ClassroomTaskStateWriter stateWriter;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     /**
      * 事务只包围答案写入，避免前置查询延长锁持有时间；READ_COMMITTED 用于减少无关键的间隙锁竞争。
@@ -45,6 +49,25 @@ public class StudentAnswerSubmissionService
             if (Boolean.TRUE.equals(answer.getTerminalSubmission())) {
                 theoryStudent = theoryRedoService.guardSubmission(studentId, lessonId, answer.getTheoryRevision());
                 break;
+            }
+        }
+        BizStudent lockedStudent = theoryStudent != null ? theoryStudent : typingStudent;
+        if (questionBindingService != null && lockedStudent != null)
+        {
+            Set<Long> allowedIds = new HashSet<Long>();
+            for (com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo question
+                    : questionBindingService.selectQuestionsForClass(
+                            lessonId, lockedStudent.getDeptId(),
+                            lockedStudent.getEntryYear(), lockedStudent.getClassCode()))
+            {
+                allowedIds.add(question.getQuestionId());
+            }
+            for (BizStudentAnswer answer : answers)
+            {
+                if (!allowedIds.contains(answer.getQuestionId()))
+                {
+                    throw new ServiceException("课程题目已更换，请刷新页面后重新作答");
+                }
             }
         }
         List<Long> pendingConversionAnswerIds = new ArrayList<>();

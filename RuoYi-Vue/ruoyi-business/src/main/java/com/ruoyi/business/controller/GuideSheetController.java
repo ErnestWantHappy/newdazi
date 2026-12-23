@@ -21,6 +21,7 @@ import com.ruoyi.business.mapper.GuideSheetProgressMapper;
 import com.ruoyi.business.mapper.GuideSheetUploadMapper;
 import com.ruoyi.business.service.AiGradingService;
 import com.ruoyi.business.service.GuideSheetAccessService;
+import com.ruoyi.business.service.ClassroomGuardService;
 import com.ruoyi.business.service.GuideSheetGradingService;
 import com.ruoyi.business.service.GuideSheetStudentViewService;
 import com.ruoyi.business.service.GuideSheetUploadService;
@@ -64,6 +65,9 @@ public class GuideSheetController extends BaseController
 
     @Autowired
     private GuideSheetAccessService accessService;
+
+    @Autowired
+    private ClassroomGuardService classroomGuardService;
 
     @Autowired
     private GuideSheetGradingService gradingService;
@@ -234,6 +238,7 @@ public class GuideSheetController extends BaseController
         {
             return success().put("hasSheet", false).put("message", "当前课程未开启电子导学单");
         }
+        classroomGuardService.assertAllowed(student, binding.getLessonId(), "READ", "电子导学单");
         BizGuideSheetAnswer existing = answerService.getByStudentAndBinding(
                 student.getStudentId(), binding.getBindingId());
         return success()
@@ -253,6 +258,9 @@ public class GuideSheetController extends BaseController
         BizStudent student = accessService.requireCurrentStudent();
         Long bindingId = longValue(request.get("bindingId"));
         BizLessonGuideSheetBinding binding = accessService.requireStudentBinding(student, bindingId);
+        boolean submit = "submit".equals(stringValue(request.get("action")));
+        classroomGuardService.assertAllowed(student, binding.getLessonId(),
+                submit ? "SUBMIT" : "UPLOAD", "电子导学单");
         BizGuideSheetAnswer answer = new BizGuideSheetAnswer();
         answer.setBindingId(binding.getBindingId());
         answer.setLessonId(binding.getLessonId());
@@ -262,7 +270,7 @@ public class GuideSheetController extends BaseController
         answer.setCurrentPage(integerValue(request.get("currentPage"), 0));
         answer.setDraftRevision(nullableLongValue(request.get("clientRevision")));
         Integer tabIndex = request.get("tabIndex") == null ? null : integerValue(request.get("tabIndex"), 0);
-        if ("submit".equals(stringValue(request.get("action"))))
+        if (submit)
         {
             answerService.submitAnswer(answer, tabIndex);
             return success("提交成功");
@@ -339,7 +347,8 @@ public class GuideSheetController extends BaseController
     {
         BizStudent student = accessService.requireCurrentStudent();
         Long bindingId = longValue(request.get("bindingId"));
-        accessService.requireStudentBinding(student, bindingId);
+        BizLessonGuideSheetBinding binding = accessService.requireStudentBinding(student, bindingId);
+        classroomGuardService.assertAllowed(student, binding.getLessonId(), "UPLOAD", "电子导学单进度");
         BizGuideSheetProgress progress = new BizGuideSheetProgress();
         progress.setBindingId(bindingId);
         progress.setStudentId(student.getStudentId());
@@ -402,6 +411,7 @@ public class GuideSheetController extends BaseController
     {
         BizStudent student = accessService.requireCurrentStudent();
         BizLessonGuideSheetBinding binding = accessService.requireStudentBinding(student, bindingId);
+        classroomGuardService.assertAllowed(student, binding.getLessonId(), "READ", "电子学情批改");
         BizGuideSheetAnswer answer = answerService.getByStudentAndBinding(student.getStudentId(), bindingId);
         if (answer == null)
         {

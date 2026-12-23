@@ -16,6 +16,7 @@ import com.ruoyi.business.domain.FlowchartQuestionConfig;
 import com.ruoyi.business.service.FlowchartAiAnswerService;
 import com.ruoyi.business.service.FlowchartService;
 import com.ruoyi.business.service.ClassroomTaskStateService;
+import com.ruoyi.business.service.ClassroomGuardService;
 import com.ruoyi.business.mapper.BizStudentMapper;
 import com.ruoyi.business.domain.BizStudent;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +34,7 @@ public class FlowchartController extends BaseController {
     @Autowired private ClassroomTaskStateService taskStateService;
     @Autowired private BizStudentMapper studentMapper;
     @Autowired private FlowchartAiAnswerService flowchartAiAnswerService;
+    @Autowired private ClassroomGuardService classroomGuardService;
 
     public FlowchartController(FlowchartService service) { this.service = service; }
 
@@ -88,6 +90,7 @@ public class FlowchartController extends BaseController {
     @PreAuthorize("@studentSs.isStudent()")
     @GetMapping("/student/workspace")
     public AjaxResult workspace(@RequestParam Long lessonId, @RequestParam Long questionId) {
+        classroomGuardService.assertAllowed(currentStudent(), lessonId, "READ", "画程作品");
         return success(service.studentWorkspace(SecurityUtils.getUserId(), SecurityUtils.getDeptId(),
                 lessonId, questionId));
     }
@@ -97,6 +100,7 @@ public class FlowchartController extends BaseController {
     public AjaxResult draft(@RequestBody Map<String, Object> request) {
         Long lessonId = requiredLong(request, "lessonId");
         Long questionId = requiredLong(request, "questionId");
+        classroomGuardService.assertAllowed(currentStudent(), lessonId, "UPLOAD", "画程草稿");
         Object result = service.saveDraft(SecurityUtils.getUserId(), SecurityUtils.getDeptId(),
                 lessonId, questionId, requiredInt(request, "expectedRevision"), requiredString(request, "documentJson"));
         BizStudent student = currentStudent();
@@ -113,6 +117,7 @@ public class FlowchartController extends BaseController {
     public AjaxResult submit(@RequestBody Map<String, Object> request) {
         Long lessonId = requiredLong(request, "lessonId");
         Long questionId = requiredLong(request, "questionId");
+        classroomGuardService.assertAllowed(currentStudent(), lessonId, "SUBMIT", "画程提交");
         Object result = service.submit(SecurityUtils.getUserId(), SecurityUtils.getDeptId(),
                 lessonId, questionId, requiredInt(request, "expectedRevision"));
         return success(result);
@@ -121,8 +126,11 @@ public class FlowchartController extends BaseController {
     @PreAuthorize("@studentSs.isStudent()")
     @PostMapping("/student/reopen")
     public AjaxResult reopen(@RequestBody Map<String, Object> request) {
+        Long lessonId = requiredLong(request, "lessonId");
+        Long questionId = requiredLong(request, "questionId");
+        classroomGuardService.assertAllowed(currentStudent(), lessonId, "UPLOAD", "画程重新作答");
         return success(service.reopen(SecurityUtils.getUserId(), SecurityUtils.getDeptId(),
-                requiredLong(request, "lessonId"), requiredLong(request, "questionId")));
+                lessonId, questionId));
     }
 
     @PreAuthorize("@ss.hasRole('teacher') or @ss.hasRole('admin')")

@@ -13,6 +13,7 @@ import com.ruoyi.business.mapper.GuideSheetBindingMapper;
 import com.ruoyi.business.mapper.LessonClassScopeMapper;
 import com.ruoyi.business.service.FlowchartService;
 import com.ruoyi.business.service.LessonGuideSheetBindingService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.business.service.PracticalRubricSnapshotService;
 import com.ruoyi.business.service.StudentAnswerArchiveService;
 import com.ruoyi.business.service.StudentToolService;
@@ -59,6 +60,7 @@ class LessonTypingDurationOverrideServiceTest
     @Mock private PracticalRubricSnapshotService practicalRubricSnapshotService;
     @Mock private StudentToolService studentToolService;
     @Mock private StudentAnswerArchiveService studentAnswerArchiveService;
+    @Mock private LessonClassQuestionBindingService lessonClassQuestionBindingService;
     @Mock private LessonGuideSheetBindingService lessonGuideSheetBindingService;
 
     @InjectMocks

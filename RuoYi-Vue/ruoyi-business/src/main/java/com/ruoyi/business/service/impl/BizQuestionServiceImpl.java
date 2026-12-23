@@ -1,6 +1,7 @@
 package com.ruoyi.business.service.impl;
 
 import com.ruoyi.business.domain.BizQuestion;
+import com.ruoyi.business.security.PythonQuestionVisibility;
 import com.ruoyi.business.domain.BizScoringItem; // P6 import
 import com.ruoyi.business.mapper.BizQuestionMapper;
 import com.ruoyi.business.mapper.BizScoringItemMapper; // P6 import
@@ -115,6 +116,9 @@ public class BizQuestionServiceImpl implements IBizQuestionService
 
         processQuestionByType(bizQuestion);
 
+        if (isPythonPractical(bizQuestion)) {
+            bizQuestion.setIsPublic(PythonQuestionVisibility.normalize(bizQuestion.getIsPublic()));
+        }
         int rows = bizQuestionMapper.insertBizQuestion(bizQuestion);
         
         // P6: 保存评分项
@@ -153,6 +157,12 @@ public class BizQuestionServiceImpl implements IBizQuestionService
 
         processQuestionByType(bizQuestion);
 
+        if (isPythonPractical(bizQuestion)) {
+            String visibility = bizQuestion.getIsPublic();
+            // 缺省更新不能把旧私有题意外改为公开，空字段由动态 SQL 保留原值。
+            bizQuestion.setIsPublic(visibility == null || visibility.trim().isEmpty()
+                    ? null : PythonQuestionVisibility.normalize(visibility));
+        }
         int rows = bizQuestionMapper.updateBizQuestion(bizQuestion);
         
         // P6: 更新评分项 (先删后增)
@@ -221,6 +231,12 @@ public class BizQuestionServiceImpl implements IBizQuestionService
         }
         for (Long questionId : questionIds) {
             BizQuestion question = bizQuestionMapper.selectBizQuestionByQuestionId(questionId);
+            if (isFlowchartPractical(question) || flowchartMapper.selectQuestionConfig(questionId) != null) {
+                assertFlowchartQuestionDeletable(questionId);
+            }
+        }
+        for (Long questionId : questionIds) {
+            BizQuestion question = bizQuestionMapper.selectBizQuestionByQuestionId(questionId);
             if (isPythonPractical(question) || programmingJudgeMapper.selectConfig(questionId) != null) {
                 deletePythonQuestionChildren(questionId);
             }
@@ -252,6 +268,7 @@ public class BizQuestionServiceImpl implements IBizQuestionService
             deletePythonQuestionChildren(questionId);
         }
         if (isFlowchartPractical(question) || flowchartMapper.selectQuestionConfig(questionId) != null) {
+            assertFlowchartQuestionDeletable(questionId);
             flowchartMapper.deleteQuestionConfig(questionId);
         }
         return bizQuestionMapper.deleteBizQuestionByQuestionId(questionId);
@@ -273,6 +290,12 @@ public class BizQuestionServiceImpl implements IBizQuestionService
     private void deletePythonQuestionChildren(Long questionId) {
         programmingJudgeMapper.deleteTestCases(questionId);
         programmingJudgeMapper.deleteConfig(questionId);
+    }
+
+    private void assertFlowchartQuestionDeletable(Long questionId) {
+        if (flowchartMapper.countQuestionDependencies(questionId) > 0) {
+            throw new ServiceException("画程题已被课程、快照、草稿或提交记录使用，不能直接删除");
+        }
     }
 
     private static final Set<String> VALID_QUESTION_TYPES = new HashSet<>(

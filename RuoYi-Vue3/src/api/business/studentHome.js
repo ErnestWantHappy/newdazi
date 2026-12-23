@@ -8,6 +8,25 @@ export function getCurrentLesson() {
   })
 }
 
+/** 查询当前课本节机位保护状态；子路由防绕过使用静默请求。 */
+export function getClassroomSeatGuardStatus(lessonId) {
+  return request({
+    url: '/business/classroom-guard/student/status',
+    method: 'get',
+    params: lessonId ? { lessonId } : {},
+    silentError: true
+  })
+}
+
+/** 在本节机位保护拦截时申请临时换机；由服务端读取当前会话机位。 */
+export function requestClassroomSeatSwitch(lessonId, reason) {
+  return request({
+    url: '/business/classroom-guard/student/request',
+    method: 'post',
+    data: { lessonId, reason }
+  })
+}
+
 /** 学生课堂签到（不计作业分） */
 export function studentCheckin(lessonId) {
   return request({

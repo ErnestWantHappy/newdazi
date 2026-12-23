@@ -32,7 +32,7 @@ onMounted(load)
     <div class="alert-main">
       <el-icon class="alert-icon"><WarningFilled /></el-icon>
       <div>
-        <strong>疑似有学生在连续改动他人密码</strong>
+        <strong>同一机位有多个账号改密，请核实座位</strong>
         <span>系统检测到 {{ unreadCount }} 条未读风险提示，请及时核查并提醒班主任。</span>
       </div>
     </div>

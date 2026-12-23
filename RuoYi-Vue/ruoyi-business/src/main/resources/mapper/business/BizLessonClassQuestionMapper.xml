@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.business.mapper.BizLessonClassQuestionMapper">
+
+    <resultMap id="LessonClassQuestionResult" type="com.ruoyi.business.domain.BizLessonClassQuestion">
+        <id property="id" column="id"/>
+        <result property="lessonId" column="lesson_id"/>
+        <result property="deptId" column="dept_id"/>
+        <result property="entryYear" column="entry_year"/>
+        <result property="classCode" column="class_code"/>
+        <result property="questionId" column="question_id"/>
+        <result property="questionScore" column="question_score"/>
+        <result property="orderNum" column="order_num"/>
+        <result property="typingDurationOverride" column="typing_duration_override"/>
+        <result property="lockedAt" column="locked_at"/>
+        <result property="source" column="source"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="lockLesson" resultType="long">
+        SELECT lesson_id FROM biz_lesson WHERE lesson_id = #{lessonId} FOR UPDATE
+    </select>
+
+    <select id="lockCurrentAssignment" resultType="long">
+        SELECT assignment_id
+        FROM biz_lesson_assignment
+        WHERE lesson_id = #{lessonId}
+          AND dept_id = #{deptId}
+          AND entry_year = #{entryYear}
+          AND class_code = #{classCode}
+        ORDER BY assign_time DESC, assignment_id DESC
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectByClass" resultMap="LessonClassQuestionResult">
+        SELECT id, lesson_id, dept_id, entry_year, class_code, question_id,
+               question_score, order_num, typing_duration_override,
+               locked_at, source, create_by, create_time, update_time
+        FROM biz_lesson_class_question
+        WHERE lesson_id = #{lessonId}
+          AND dept_id = #{deptId}
+          AND entry_year = #{entryYear}
+          AND class_code = #{classCode}
+        ORDER BY order_num ASC, question_id ASC
+    </select>
+
+    <select id="selectClassScopes" resultType="java.util.LinkedHashMap">
+        SELECT class_code AS classCode,
+               entry_year AS entryYear,
+               dept_id AS deptId,
+               current_assigned AS currentAssigned,
+               first_assigned_time AS firstAssignedTime
+        FROM biz_lesson_class_scope
+        WHERE lesson_id = #{lessonId}
+          AND dept_id = #{deptId}
+          AND entry_year = #{entryYear}
+        UNION ALL
+        SELECT assignment.class_code AS classCode,
+               assignment.entry_year AS entryYear,
+               assignment.dept_id AS deptId,
+               1 AS currentAssigned,
+               assignment.assign_time AS firstAssignedTime
+        FROM biz_lesson_assignment assignment
+        WHERE assignment.lesson_id = #{lessonId}
+          AND assignment.dept_id = #{deptId}
+          AND assignment.entry_year = #{entryYear}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM biz_lesson_class_scope scope_row
+              WHERE scope_row.lesson_id = assignment.lesson_id
+                AND scope_row.dept_id = assignment.dept_id
+                AND scope_row.entry_year = assignment.entry_year
+                AND scope_row.class_code = assignment.class_code
+          )
+    </select>
+
+    <select id="countClassEvidence" resultType="int">
+        SELECT (
+            SELECT COUNT(*)
+            FROM biz_student_answer answer
+            INNER JOIN biz_student student ON student.student_id = answer.student_id
+            INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+            WHERE answer.lesson_id = #{lessonId}
+              AND user_row.dept_id = #{deptId}
+              AND student.entry_year = #{entryYear}
+              AND CASE
+                    WHEN REPLACE(TRIM(student.class_code), '班', '') REGEXP '^[0-9]{1,2}$'
+                    THEN CAST(CAST(REPLACE(TRIM(student.class_code), '班', '') AS UNSIGNED) AS CHAR)
+                    ELSE REPLACE(TRIM(student.class_code), '班', '')
+                  END COLLATE utf8mb4_general_ci = #{classCode} COLLATE utf8mb4_general_ci
+        )
+        + (
+            SELECT COUNT(*)
+            FROM biz_student_task_state task_state
+            INNER JOIN biz_student student ON student.student_id = task_state.student_id
+            INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+            WHERE task_state.lesson_id = #{lessonId}
+              AND user_row.dept_id = #{deptId}
+              AND student.entry_year = #{entryYear}
+              AND CASE
+                    WHEN REPLACE(TRIM(student.class_code), '班', '') REGEXP '^[0-9]{1,2}$'
+                    THEN CAST(CAST(REPLACE(TRIM(student.class_code), '班', '') AS UNSIGNED) AS CHAR)
+                    ELSE REPLACE(TRIM(student.class_code), '班', '')
+                  END COLLATE utf8mb4_general_ci = #{classCode} COLLATE utf8mb4_general_ci
+              AND task_state.task_state &lt;&gt; 'NOT_ENTERED'
+        )
+        + (
+            SELECT COUNT(*)
+            FROM biz_practical_artifact artifact
+            INNER JOIN biz_student student ON student.student_id = artifact.student_id
+            INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+            WHERE artifact.context_type = 'LESSON'
+              AND artifact.context_id = #{lessonId}
+              AND user_row.dept_id = #{deptId}
+              AND student.entry_year = #{entryYear}
+              AND CASE
+                    WHEN REPLACE(TRIM(student.class_code), '班', '') REGEXP '^[0-9]{1,2}$'
+                    THEN CAST(CAST(REPLACE(TRIM(student.class_code), '班', '') AS UNSIGNED) AS CHAR)
+                    ELSE REPLACE(TRIM(student.class_code), '班', '')
+                  END COLLATE utf8mb4_general_ci = #{classCode} COLLATE utf8mb4_general_ci
+        )
+        + (
+            SELECT COUNT(*)
+            FROM biz_programming_submission submission
+            INNER JOIN biz_student student ON student.student_id = submission.student_id
+            INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+            WHERE submission.lesson_id = #{lessonId}
+              AND user_row.dept_id = #{deptId}
+              AND student.entry_year = #{entryYear}
+              AND CASE
+                    WHEN REPLACE(TRIM(student.class_code), '班', '') REGEXP '^[0-9]{1,2}$'
+                    THEN CAST(CAST(REPLACE(TRIM(student.class_code), '班', '') AS UNSIGNED) AS CHAR)
+                    ELSE REPLACE(TRIM(student.class_code), '班', '')
+                  END COLLATE utf8mb4_general_ci = #{classCode} COLLATE utf8mb4_general_ci
+        )
+        + (
+            SELECT COUNT(*)
+            FROM biz_flowchart_draft draft
+            INNER JOIN biz_student student ON student.student_id = draft.student_id
+            INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+            WHERE draft.lesson_id = #{lessonId}
+              AND user_row.dept_id = #{deptId}
+              AND student.entry_year = #{entryYear}
+              AND CASE
+                    WHEN REPLACE(TRIM(student.class_code), '班', '') REGEXP '^[0-9]{1,2}$'
+                    THEN CAST(CAST(REPLACE(TRIM(student.class_code), '班', '') AS UNSIGNED) AS CHAR)
+                    ELSE REPLACE(TRIM(student.class_code), '班', '')
+                  END COLLATE utf8mb4_general_ci = #{classCode} COLLATE utf8mb4_general_ci
+        )
+        + (
+            SELECT COUNT(*)
+            FROM biz_programming_draft draft
+            INNER JOIN biz_student student ON student.student_id = draft.student_id
+            INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+            WHERE draft.lesson_id = #{lessonId}
+              AND user_row.dept_id = #{deptId}
+              AND student.entry_year = #{entryYear}
+              AND CASE
+                    WHEN REPLACE(TRIM(student.class_code), '班', '') REGEXP '^[0-9]{1,2}$'
+                    THEN CAST(CAST(REPLACE(TRIM(student.class_code), '班', '') AS UNSIGNED) AS CHAR)
+                    ELSE REPLACE(TRIM(student.class_code), '班', '')
+                  END COLLATE utf8mb4_general_ci = #{classCode} COLLATE utf8mb4_general_ci
+        )
+    </select>
+
+    <select id="countLockedByClass" resultType="int">
+        SELECT COUNT(*)
+        FROM biz_lesson_class_question
+        WHERE lesson_id = #{lessonId}
+          AND dept_id = #{deptId}
+          AND entry_year = #{entryYear}
+          AND class_code = #{classCode}
+          AND locked_at IS NOT NULL
+    </select>
+
+    <select id="countBindingsByQuestionIds" resultType="int">
+        SELECT COUNT(*)
+        FROM biz_lesson_class_question
+        WHERE question_id IN
+        <foreach collection="questionIds" item="questionId" open="(" separator="," close=")">
+            #{questionId}
+        </foreach>
+    </select>
+
+    <insert id="batchInsertIgnore">
+        INSERT IGNORE INTO biz_lesson_class_question
+        (lesson_id, dept_id, entry_year, class_code, question_id,
+         question_score, order_num, typing_duration_override,
+         locked_at, source, create_by, create_time, update_time)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.lessonId}, #{row.deptId}, #{row.entryYear}, #{row.classCode}, #{row.questionId},
+             #{row.questionScore}, #{row.orderNum}, #{row.typingDurationOverride},
+             #{row.lockedAt}, #{row.source}, #{row.createBy}, #{row.createTime}, #{row.updateTime})
+        </foreach>
+    </insert>
+
+    <delete id="deleteByClass">
+        DELETE FROM biz_lesson_class_question
+        WHERE lesson_id = #{lessonId}
+          AND dept_id = #{deptId}
+          AND entry_year = #{entryYear}
+          AND class_code = #{classCode}
+          AND locked_at IS NULL
+    </delete>
+
+    <update id="lockByClass">
+        UPDATE biz_lesson_class_question
+        SET locked_at = COALESCE(locked_at, NOW()),
+            update_time = NOW()
+        WHERE lesson_id = #{lessonId}
+          AND dept_id = #{deptId}
+          AND entry_year = #{entryYear}
+          AND class_code = #{classCode}
+    </update>
+
+    <update id="updateQuestionMeta">
+        UPDATE biz_lesson_class_question
+        SET question_score = #{questionScore},
+            order_num = #{orderNum},
+            typing_duration_override = #{typingDurationOverride},
+            update_time = NOW()
+        WHERE lesson_id = #{lessonId}
+          AND dept_id = #{deptId}
+          AND entry_year = #{entryYear}
+          AND class_code = #{classCode}
+          AND question_id = #{questionId}
+          AND locked_at IS NOT NULL
+    </update>
+
+    <delete id="deleteByLessonId">
+        DELETE FROM biz_lesson_class_question WHERE lesson_id = #{lessonId}
+    </delete>
+
+    <delete id="deleteMigrationByLessonId">
+        DELETE FROM biz_lesson_class_question_migration WHERE lesson_id = #{lessonId}
+    </delete>
+</mapper>

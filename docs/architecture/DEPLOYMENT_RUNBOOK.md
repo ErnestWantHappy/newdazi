@@ -1,5 +1,47 @@
 # 部署与回滚约定
 
+## 2026-12-23 班级题集绑定（本机完成，未正式发布）
+
+本专题包含 DDL、历史班号规范、历史答案恢复与前后端配套接口，正式环境尚未备份、迁移、构建发布或验收。发布前须整库备份并前检 `biz_lesson_class_scope`、`biz_lesson_assignment`、`biz_lesson_question`、孤儿归档和迁移标记现状，以及班号规范化后是否出现重复教师班级/指派/范围；脚本遇重复会回滚。再执行 `sql/lesson_class_question_binding_v1.sql`；后检绑定行、覆盖课程、锁定/可跟随行、完成标记、四张源表非规范班号和归档恢复数量，并将本机结果与目标库分别记录，不能用本机 5,483 行替代目标库核对。
+
+迁移完成后再切新后端与匹配前端，探活学生当前取题、交卷和历史成绩、教师批改名单与成绩开关，并用一个隔离历史班验证“换题后旧题仍可见”、一个未开始班验证“跟随新题”、一个已作答当前班验证“禁止直接换题”。回滚应用时恢复上一 release；新增表可保留兼容，但迁移已恢复的在线答案和不被旧应用读取的绑定不会自动撤销。若必须整体数据回退，恢复发布前整库备份并同步切回旧应用；不能只删绑定表，否则历史班再次丢失旧题。迁移与验证边界见[专题任务](../../contexts/lesson-class-question-binding-20261223/tasks.md)。
+
+## 2026-12-18 正式 1.30.133（机位保护只锁有内网 IP 的电脑与打字输入防覆盖修复，前后端，无 DDL）
+
+130 前后端切至 `releases/20261218_seat_guard_typing_v1`。JAR 108,512,911 B、SHA-256 `4b02a412f317a53603bd1bac66c2de4c2833c59a107a15b7d94fac7e1b3ebbda`；前端归档 43,520,963 B、842 文件、SHA-256 `922f2ce6ea16152fca2086cb19aa273c75421c09b92b00d23da55a3c3312695a`，首页 `a3a920cb6195f86484c92bfcd240965ec4df306ee87268a52ee7076fc619f31d`。后端 MainPID 22406、NRestarts 0、active/running；产品更新 **211 / 1.30.133 / PUBLISHED**，真实教师接口可见。
+
+发布入口 `scripts/deploy/deploy_seat_guard_typing_20261218_130.py`，制品目录 `output/release-20261218-seat-guard-typing-130/`，验收入口 `scripts/deploy/verify_seat_guard_typing_20261218_130.py`。发布前只读核对线上基线为 1.30.132；因用户明确要求“现在发布”且当时有真实课堂，按 `--allow-activity` 带活动发布（`county_open=0` 仍校验）。整库备份 `/data/backups/xueyeceping/20261218_113844_20261218_seat_guard_typing_v1`（`database.sql.gz` 76,381,454 B、SHA-256 `8c8650dbb51886ab618f65d3d605702dfa95bb84ada89b9a6d16cbff5291d7a5`）；无 DDL，仅执行 `sql/platform_update_1_30_133_20261218.sql`。验收：首页/验证码 200、首页/JAR 哈希与制品一致、线上前端含两处打字修复结构特征、真实教师平台更新接口可见、`journalctl` 近 5 分钟 ERROR 0。回退：`python -X utf8 scripts/deploy/deploy_seat_guard_typing_20261218_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261218_113844_20261218_seat_guard_typing_v1`，恢复 1.30.132 前后端配置并将 211 转 DRAFT，不整库回灌。
+
+## 2026-12-16 正式 1.30.130（教师短信找回密码与安全手机号绑定，前后端 + DDL + 开关）
+
+130 前后端切至 `releases/20261216_teacher_sms_v1`。JAR 108,501,280 B、SHA-256 `18900915800298b8b93e0794b20f147c6a7fa9c81e6f76e68fc3ccf3ef1fbbd1`；前端归档 43,513,886 B、844 文件、SHA-256 `618164c3ed514062b562f4d5c33ab1cf3432d9e16ff987254ea45a5f19f033df`，首页 `9dbf886576d833eb48dbe83be39fc2ff37dfdbd099aaeb366f1355bdcf9705b6`。后端 MainPID 4121050、NRestarts 0、active/running；产品更新 **208 / 1.30.130 / PUBLISHED**，真实教师接口可见。
+
+发布入口 `scripts/deploy/deploy_teacher_sms_20261216_130.py`，制品目录 `output/release-20261216-teacher-sms-130/`。发布前整库备份 `/data/backups/xueyeceping/20261216_115604_20261216_teacher_sms_v1`（`database.sql.gz` 74,495,430 B、SHA-256 `c55c2bff877df8ebc330cd72e615d3f046cf94a0017ce7674aca4a94328076b7`）；执行 `sql/teacher_security_mobile_v1.sql` 为 `sys_user` 增加 `security_mobile`、`security_mobile_verified_at` 与唯一索引 `uk_user_security_mobile` 并回读，再执行 `sql/platform_update_1_30_130_20261216.sql`；`shared/xueyeceping-130.env` 写入 `TEACHER_SMS_ENABLED=true`，重启后以 `/proc/4121050/environ` 核验。验收：首页/验证码 200、首页/JAR 哈希与制品一致、真实教师 `/getInfo`、`/teacher/security/status` enabled=true、平台更新可见、journal ERROR 0。回退：`python -X utf8 scripts/deploy/deploy_teacher_sms_20261216_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261216_115604_20261216_teacher_sms_v1`，恢复 1.30.129 前后端配置与 `env.before`（移除开关）并将 208 转 DRAFT，不整库回灌，新增两列与唯一索引保留。
+
+## 2026-12-15 正式 1.30.129（课堂本节机位保护、相同文件提醒与 Python 题库共享，前后端 + DDL）
+
+130 前后端切至 `releases/20261215_classroom_security_v1`。JAR 108,486,250 B、SHA-256 `9237a67d87ae4e037daa62688914140edd5778525784d057f3e2fe677ccec01b`；前端归档 43,506,149 B、844 文件、SHA-256 `3193fbe1e8b74366354c811aec339531f757b5207193449539f94f10284397b7`，首页 `066fb49492cf50078ec75295b5411e263bab91bbc327187e1d684ea93d3af6c6`。后端 MainPID 4100019、NRestarts 0、active/running；产品更新 **207 / 1.30.129 / PUBLISHED**，真实教师接口可见。
+
+发布入口 `scripts/deploy/deploy_classroom_security_20261215_130.py`，制品目录 `output/release-20261215-classroom-security-130/`。发布前整库备份 `/data/backups/xueyeceping/20261215_195602_20261215_classroom_security_v1`（`database.sql.gz` 74,225,673 B、SHA-256 `75b953dc301c131f353a1a0950a53ce2b9f648daf46831731c69699cd9cc24d8`）；执行 `sql/classroom_seat_guard_duplicates_v1.sql` 新增 5 张表并回读结构，再执行 `sql/platform_update_1_30_129_20261215.sql`。验收：全量后端 1296 项通过（4 跳过）、前端生产构建通过、130 首页/验证码 200、真实教师接口可见 1.30.129、无头 Edge 冒烟无 5xx/脚本错误。回退：`python -X utf8 scripts/deploy/deploy_classroom_security_20261215_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261215_195602_20261215_classroom_security_v1`，恢复 1.30.128 前后端并将 207 转 DRAFT，不整库回灌，新增 5 张表保留。
+
+## 2026-12-09 正式 1.30.126（打字实时排行榜遮挡与布局优化，仅前端，无 DDL）
+
+130 前端切至 `releases/20261209_typing_rank_board_layout_v1/frontend`。前端归档 43,491,086 B、841 文件、SHA-256 `0146f53d3833c72aaa023ab8e62e0b5ada59662712ca9aea72414c2f0ef97e00`，首页 `d79076fe7140741963131d04210b647dc17bd1ef8005607a0d9eaabd76d5d501`。后端继续使用 `releases/20261208_password_lock_label_v1/ruoyi-admin.jar`（JAR 108,448,655 B、SHA-256 `e38cb0e418b61aaec774f06de0612b61ddf4aead6fe84e5e6059ac2484f92a79`），MainPID 3927356、NRestarts 0、active/running；产品更新 **204 / 1.30.126 / PUBLISHED**，真实教师接口可见。
+
+本次把打字实时排行榜从右上角悬浮层改为嵌入打字题左侧统计栏、提交打字成绩按钮下方，普通文档流不遮挡按钮和页面；整体宽高和字号缩小，打字开始自动展开、交卷或时间到后自动折叠，也可手动收起。发布入口 `scripts/deploy/deploy_typing_rank_board_layout_130.py`，制品在 `output/release-20261209-typing-rank-board-layout-130/`；仅执行 `sql/platform_update_1_30_126_20261209.sql`，无数据库结构变更、未重启后端。
+
+验证：`npm run build:prod` 通过；本机真实学生页满榜测 1920×1080 / 1366×768 / 1024×600 / 390×844 四档，无重叠、无横向溢出、脚本异常 0、5xx 0，展开/手动收起/交卷后折叠均通过。130 首页与验证码 HTTP 200、首页哈希一致、新版排行榜脚本可访问；真实教师浏览器首页无脚本异常和 5xx，平台更新 1.30.126 可见；journal ERROR 无条目。
+
+备份 `/data/backups/xueyeceping/20261209_121243_20261209_typing_rank_board_layout_v1`，整库 70,446,402 B、SHA-256 `c1b04683219a0f719fa9589c0430b52380aff9fab571f88f8535acdcd67e0662`。回退：`python -X utf8 scripts/deploy/deploy_typing_rank_board_layout_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261209_121243_20261209_typing_rank_board_layout_v1`，恢复 1.30.125 前端并将 204 转 DRAFT，不重启后端、不整库回灌。详见[发布日志](../../contexts/RELEASE_LOG.md)。
+
+## 2026-12-08 正式 1.30.125（密码锁定文案与开关显示优化，前后端，无 DDL）
+
+130 前后端切至 `releases/20261208_password_lock_label_v1`。JAR 108,448,655 B、SHA-256 `e38cb0e418b61aaec774f06de0612b61ddf4aead6fe84e5e6059ac2484f92a79`；前端归档 43,488,281 B、841 文件、SHA-256 `f1469f1e5b9bd1a220b657287f22e70eb781a09a3506b135ab45d7b76ffb0a43`，首页 `3ccaf6cddd1401ec723f86c78c00852c0497ee361b0de15085dd892d3bb10a2d`。后端 MainPID 3927356、NRestarts 0、active/running；产品更新 **203 / 1.30.125 / PUBLISHED**，平台更新页已增至 179 条。
+
+本次将“自助改密锁”统一更名为“密码锁定”，表头悬浮“教师可限制学生修改密码”，开关显示“开/关”且默认关闭；确认、成功和审计文案统一为“开启密码锁定/关闭密码锁定”。只执行 `sql/platform_update_1_30_125_20261208.sql`，无表结构变更。发布前课堂活动、签到、判题和 AI 后台任务均为 0；真实教师页面显示 11 个班级默认全部关闭，悬浮提示正确，未实际切换真实班级策略。重启切换窗口 `21:08:20—21:08:40` 的 42 个 502 全在后端启动期，之后无新增 5xx；21:13 首页与验证码 HTTP 200，journal ERROR 查询无条目。
+
+发布入口 `scripts/deploy/deploy_password_lock_label_130.py`，制品在 `output/release-20261208-password-lock-label-130/`。备份 `/data/backups/xueyeceping/20261208_210553_20261208_password_lock_label_v1`，整库 70,125,051 B、SHA-256 `a01a39169690ac7d8b2b52d5484f85a72249a7a5f7ccaf57c2935b305c305a91`。回退：`python -X utf8 scripts/deploy/deploy_password_lock_label_130.py --mode rollback --backup-dir /data/backups/xueyeceping/20261208_210553_20261208_password_lock_label_v1`，恢复 1.30.124 前后端并将 203 转 DRAFT，不整库回灌。详见[发布日志](../../contexts/RELEASE_LOG.md)。
+
 ## 2026-12-08 正式 1.30.124（教师端密码安全、自由分组、教研排序与打字榜，前后端 + 数据库/Nginx）
 
 130 前后端切至 `releases/20261208_password_typing_rank_v1`。JAR 108,448,650 B、SHA-256 `0b6103d883e7a83f327dfaaf199b2538d2040af83b17781210a3f63d3a5df912`；前端归档 43,491,527 B、841 文件、SHA-256 `1b454b2ac50ead066488608bbc833a1408aeeda866067e4eb444e2d4366e058b`，首页 `142bb12bf3342f290384ff770c75c54b78305e3cc85bb36a2d6cb9c30a5d7fd7`。后端 MainPID 3925343、NRestarts 0、active/running；产品更新 **202 / 1.30.124 / PUBLISHED**，真实教师接口可见。

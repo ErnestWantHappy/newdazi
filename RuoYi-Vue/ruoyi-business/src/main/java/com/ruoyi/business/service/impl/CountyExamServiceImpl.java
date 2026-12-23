@@ -163,6 +163,7 @@ public class CountyExamServiceImpl implements ICountyExamService {
         editable.setShuffleMode(countyExam.getShuffleMode());
         editable.setRandomChoiceCount(countyExam.getRandomChoiceCount());
         editable.setRandomJudgmentCount(countyExam.getRandomJudgmentCount());
+        editable.setRandomContextCount(countyExam.getRandomContextCount());
         editable.setDurationMinutes(countyExam.getDurationMinutes());
         normalizeEditableExam(editable, saved);
         editable.setUpdateBy(SecurityUtils.getUsername());
@@ -1442,6 +1443,10 @@ public class CountyExamServiceImpl implements ICountyExamService {
             snapshot.setWordCount(question.getWordCount());
             snapshot.setFilePath(question.getFilePath());
             snapshot.setPreviewPath(question.getPreviewPath());
+            snapshot.setContextId(question.getContextId());
+            snapshot.setContextOrder(question.getContextOrder());
+            snapshot.setContextContent(question.getContextContent());
+            snapshot.setContextMediaJson(question.getContextMediaJson());
             snapshots.add(snapshot);
         }
         if (!snapshots.isEmpty()) {
@@ -1466,12 +1471,13 @@ public class CountyExamServiceImpl implements ICountyExamService {
             }
         }
         long seed = studentId * 10000L + exam.getExamId();
-        if (exam.getShuffleMode() != null && exam.getShuffleMode() > 0) {
-            Collections.shuffle(choice, new java.util.Random(seed));
+        int shuffleMode = exam.getShuffleMode() == null ? 0 : exam.getShuffleMode();
+        choice = com.ruoyi.business.utils.QuestionGroupShuffleUtil.selectAndShuffleChoices(
+                choice, shuffleMode, exam.getRandomChoiceCount(), exam.getRandomContextCount(), seed);
+        if (shuffleMode > 0) {
             Collections.shuffle(judgment, new java.util.Random(seed + 1));
         }
-        if (exam.getShuffleMode() != null && exam.getShuffleMode() == 2) {
-            choice = takeFirst(choice, exam.getRandomChoiceCount());
+        if (shuffleMode == 2) {
             judgment = takeFirst(judgment, exam.getRandomJudgmentCount());
         }
         List<BizLessonQuestionDetailVo> result = new ArrayList<BizLessonQuestionDetailVo>();
@@ -1788,12 +1794,17 @@ public class CountyExamServiceImpl implements ICountyExamService {
             target.setRandomJudgmentCount(fallback == null || fallback.getRandomJudgmentCount() == null
                     ? 0 : fallback.getRandomJudgmentCount());
         }
-        if (target.getRandomChoiceCount() < 0 || target.getRandomJudgmentCount() < 0) {
+        if (target.getRandomContextCount() == null) {
+            target.setRandomContextCount(fallback == null || fallback.getRandomContextCount() == null
+                    ? 0 : fallback.getRandomContextCount());
+        }
+        if (target.getRandomChoiceCount() < 0 || target.getRandomJudgmentCount() < 0 || target.getRandomContextCount() < 0) {
             throw new ServiceException("随机抽题数量不能为负数");
         }
         if (target.getShuffleMode() != 2) {
             target.setRandomChoiceCount(0);
             target.setRandomJudgmentCount(0);
+            target.setRandomContextCount(0);
         }
 
         if (target.getDurationMinutes() == null) {
@@ -1824,7 +1835,7 @@ public class CountyExamServiceImpl implements ICountyExamService {
         if (exam == null || questions == null || questions.isEmpty()) {
             return 0;
         }
-        List<Integer> choiceScores = new ArrayList<Integer>();
+        List<BizLessonQuestionDetailVo> choiceQuestions = new ArrayList<BizLessonQuestionDetailVo>();
         List<Integer> judgmentScores = new ArrayList<Integer>();
         long fixedScore = 0L;
         for (BizLessonQuestionDetailVo question : questions) {
@@ -1837,7 +1848,7 @@ public class CountyExamServiceImpl implements ICountyExamService {
             }
             int score = question.getQuestionScore().intValue();
             if ("choice".equals(question.getQuestionType())) {
-                choiceScores.add(score);
+                choiceQuestions.add(question);
             } else if ("judgment".equals(question.getQuestionType())) {
                 judgmentScores.add(score);
             } else if ("typing".equals(question.getQuestionType())
@@ -1853,13 +1864,12 @@ public class CountyExamServiceImpl implements ICountyExamService {
             throw new ServiceException("出题模式无效");
         }
         long total = fixedScore;
+        total += com.ruoyi.business.utils.QuestionGroupShuffleUtil.calculateChoiceEffectiveScore(
+                choiceQuestions, shuffleMode, exam.getRandomChoiceCount(), exam.getRandomContextCount());
         if (shuffleMode == 2) {
-            total += calculateRandomTypeScore(
-                    choiceScores, exam.getRandomChoiceCount(), "选择题");
             total += calculateRandomTypeScore(
                     judgmentScores, exam.getRandomJudgmentCount(), "判断题");
         } else {
-            total += sumScores(choiceScores);
             total += sumScores(judgmentScores);
         }
         if (total > Integer.MAX_VALUE) {

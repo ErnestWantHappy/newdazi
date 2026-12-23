@@ -148,6 +148,12 @@
         :historical="historical"
         @updated="updateSeatObservations"
       />
+      <classroom-seat-guard-panel
+        :lesson-id="lessonId"
+        :entry-year="entryYear"
+        :class-code="classCode"
+        :historical="historical"
+      />
       <div v-if="students.length > 0" class="classroom-summary-bar">
         <div class="summary-item total">
           <span class="summary-label">全班</span>
@@ -796,6 +802,7 @@ import {
 import { savePerformance } from '@/api/business/classroomPerformance'
 import PerformanceScoreStepper from '@/components/PerformanceScoreStepper/index.vue'
 import ClassroomSeatPanel from '@/components/SeatHelper/ClassroomSeatPanel.vue'
+import ClassroomSeatGuardPanel from '@/components/SeatHelper/ClassroomSeatGuardPanel.vue'
 import CompanionClassEntry from '@/components/StudyCompanion/ClassEntry.vue'
 import { seatStateLabels, displaySeatName, classroomIp } from '@/utils/seatHelper'
 import {

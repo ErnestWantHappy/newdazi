@@ -148,6 +148,20 @@ class ConversionDiagnosisServiceTest
         assertEquals(1, errorBreakdown.size());
         assertEquals(Boolean.TRUE, errorBreakdown.get(0).get("unconvertible"));
         assertEquals(2L, errorBreakdown.get(0).get("total"));
+
+        ArgumentCaptor<String> listSqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate, org.mockito.Mockito.atLeastOnce()).queryForList(listSqlCaptor.capture());
+        assertTrue(listSqlCaptor.getAllValues().stream()
+                .anyMatch(s -> s.contains("activeWaitingCount")
+                        && s.contains("作品页数必须在1至50页之间")
+                        && s.contains("加密 PDF 无法生成页图")));
+
+        ArgumentCaptor<String> countSqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate, org.mockito.Mockito.atLeastOnce()).queryForObject(countSqlCaptor.capture(), eq(Long.class));
+        assertTrue(countSqlCaptor.getAllValues().stream()
+                .anyMatch(s -> s.contains("biz_county_exam_answer")
+                        && s.contains("作品页数必须在1至50页之间")
+                        && s.contains("加密 PDF 无法生成页图")));
     }
 
     @Test

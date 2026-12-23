@@ -60,11 +60,15 @@ public class GuideSheetUploadService
     @Autowired
     private IGuideSheetAnswerService answerService;
 
+    @Autowired
+    private ClassroomGuardService classroomGuardService;
+
     public BizGuideSheetUpload upload(Long bindingId, String questionName,
                                       String clientUploadId, MultipartFile file)
     {
         BizStudent student = accessService.requireCurrentStudent();
         BizLessonGuideSheetBinding binding = accessService.requireStudentBinding(student, bindingId);
+        classroomGuardService.assertAllowed(student, binding.getLessonId(), "UPLOAD", "电子导学单附件");
         validateIdentifiers(questionName, clientUploadId);
         if (!studentViewService.isUploadField(binding.getSnapshotFormJson(), questionName))
         {
@@ -148,7 +152,8 @@ public class GuideSheetUploadService
     public DownloadResource requireStudentDownload(Long bindingId, String clientUploadId)
     {
         BizStudent student = accessService.requireCurrentStudent();
-        accessService.requireStudentBinding(student, bindingId);
+        BizLessonGuideSheetBinding binding = accessService.requireStudentBinding(student, bindingId);
+        classroomGuardService.assertAllowed(student, binding.getLessonId(), "READ", "电子导学单附件");
         BizGuideSheetUpload upload = uploadMapper.selectByClientUploadId(
                 bindingId, student.getStudentId(), clientUploadId);
         if (upload == null)

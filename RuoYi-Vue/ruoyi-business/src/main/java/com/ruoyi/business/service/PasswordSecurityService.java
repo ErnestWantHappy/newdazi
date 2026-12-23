@@ -3,6 +3,7 @@ package com.ruoyi.business.service;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,12 +45,12 @@ public class PasswordSecurityService
     private static final long RISK_WINDOW_MILLIS = 10 * 60 * 1000L;
     private static final long RETENTION_DAYS = 180L;
     private static final String DEFAULT_STUDENT_PASSWORD = "123456";
-
     @Autowired private PasswordSecurityMapper mapper;
     @Autowired private BizStudentMapper studentMapper;
     @Autowired private SysUserMapper userMapper;
     @Autowired private ISysUserService userService;
     @Autowired private SeatHelperService seatHelperService;
+    @Autowired private ClassroomGuardService classroomGuardService;
     @Autowired private TokenService tokenService;
     @Autowired private RedisCache redisCache;
     @Autowired private ObjectMapper objectMapper;
@@ -67,6 +68,10 @@ public class PasswordSecurityService
 
     public void assertSelfChangeAllowed(BizStudent student)
     {
+        if (student != null)
+        {
+            classroomGuardService.assertCurrentLessonAllowed(student, "PASSWORD", "修改密码");
+        }
         if (isClassLocked(student))
         {
             throw new ServiceException("当前班级已关闭学生自助修改密码，请联系任课教师重置");
@@ -79,6 +84,32 @@ public class PasswordSecurityService
      */
     @Transactional(rollbackFor = Exception.class)
     public boolean resetStudentPassword(Long targetUserId, String action, String reason)
+    {
+        return resetStudentPassword(targetUserId, action, reason, null, true);
+    }
+
+    /**
+     * 为班级批量重置预生成默认密码哈希，避免 40 人班级重复计算 BCrypt。
+     */
+    public String encryptDefaultStudentPassword()
+    {
+        return SecurityUtils.encryptPassword(DEFAULT_STUDENT_PASSWORD);
+    }
+
+    /**
+     * 批量重置场景统一调用一次踢出旧会话，避免按学生逐个触发 Redis 会话清理。
+     */
+    public int kickStudentSessions(Collection<Long> userIds)
+    {
+        return tokenService.kickUsersSessions(userIds);
+    }
+
+    /**
+     * 重置学生密码为默认口令，支持复用批处理哈希并按需延迟统一踢出旧会话。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean resetStudentPassword(Long targetUserId, String action, String reason,
+                                        String precomputedPasswordHash, boolean kickImmediately)
     {
         SysUser existingUser = userMapper.selectUserById(targetUserId);
         if (existingUser == null)
@@ -101,7 +132,9 @@ public class PasswordSecurityService
         {
             throw new ServiceException("目标账号不是学生账号");
         }
-        String encrypted = SecurityUtils.encryptPassword(DEFAULT_STUDENT_PASSWORD);
+        String encrypted = StringUtils.isNotEmpty(precomputedPasswordHash)
+                ? precomputedPasswordHash
+                : SecurityUtils.encryptPassword(DEFAULT_STUDENT_PASSWORD);
         SysUser update = new SysUser();
         update.setUserId(targetUserId);
         update.setPassword(encrypted);
@@ -109,9 +142,14 @@ public class PasswordSecurityService
         if (success)
         {
             redisCache.deleteObject(CacheConstants.PWD_ERR_CNT_KEY + existingUser.getUserName());
-            tokenService.kickUserSessions(targetUserId, null);
+            if (kickImmediately)
+            {
+                tokenService.kickUserSessions(targetUserId, null);
+            }
         }
-        recordAudit(student, existingUser, action, success, reason, caller, null);
+        // 重置来源是教师的请求，绝不能把目标学生的在线电脑当成教师机位。
+        recordAudit(student, existingUser, action, success, reason, caller,
+                sourceSnapshot(ServletUtils.getRequest(), null));
         return success;
     }
 
@@ -123,12 +161,21 @@ public class PasswordSecurityService
     public Long recordSelfChange(BizStudent student, SysUser targetUser, boolean success, String reason)
     {
         LoginUser caller = SecurityUtils.getLoginUser();
-        Long auditId = recordAudit(student, targetUser, "SELF_CHANGE", success, reason, caller, null);
+        SourceSnapshot source = sourceSnapshot(ServletUtils.getRequest(), student);
+        if (source.deviceId != null) {
+            try {
+                String seatNote = seatHelperService.registeredSeatNote(student, source.roomName, source.deviceId);
+                if (seatNote != null) reason = StringUtils.isBlank(reason) ? seatNote : reason + "。" + seatNote;
+            } catch (RuntimeException ex) {
+                log.warn("常用机位登记暂不可用，仍记录本次设备信息");
+            }
+        }
+        Long auditId = recordAudit(student, targetUser, "SELF_CHANGE", success, reason, caller, source);
         if (!success)
         {
             return null;
         }
-        Long eventId = detectRisk(student, caller);
+        Long eventId = detectRisk(student, source);
         if (eventId != null && auditId != null)
         {
             mapper.attachAuditRisk(auditId, eventId);
@@ -169,10 +216,10 @@ public class PasswordSecurityService
             LoginUser caller = SecurityUtils.getLoginUser();
             Map<String, Object> audit = baseAudit(deptId, caller,
                     "CLASS_" + (locked ? "LOCK" : "UNLOCK"), "SUCCESS",
-                    locked ? "教师关闭本班学生自助改密" : "教师开放本班学生自助改密");
+                    locked ? "教师开启本班密码锁定" : "教师关闭本班密码锁定");
             audit.put("entryYear", entryYear);
             audit.put("classCode", classCode);
-            applyRequestSource(audit, ServletUtils.getRequest(), null);
+            applyRequestSource(audit, sourceSnapshot(ServletUtils.getRequest(), null));
             mapper.insertAudit(audit);
         }
         return classPolicy(entryYear, classCode);
@@ -195,9 +242,34 @@ public class PasswordSecurityService
         Long deptId = SecurityUtils.getDeptId();
         Long userId = SecurityUtils.getUserId();
         int safeLimit = Math.max(1, Math.min(limit, 100));
-        return SecurityUtils.isAdmin(userId)
-                ? mapper.selectRiskEventsForAdmin(deptId, safeLimit)
-                : mapper.selectRiskEventsForTeacher(deptId, userId, safeLimit);
+        if (SecurityUtils.isAdmin(userId)) return mapper.selectRiskEventsForAdmin(deptId, safeLimit);
+        List<Map<String, Object>> rows = mapper.selectRiskEventsForTeacher(deptId, userId, safeLimit);
+        if (rows.isEmpty()) return rows;
+        List<Map<String, Object>> classes = mapper.selectManagedClassPolicies(userId, deptId);
+        for (Map<String, Object> row : rows) {
+            // 机房跨班共用，只展示教师当前有权管理的班级姓名，解析失败也不能返回原文。
+            Object raw = row.put("targetStudentsJson", "[]");
+            try {
+                com.fasterxml.jackson.databind.JsonNode targets = objectMapper.readTree(String.valueOf(raw));
+                com.fasterxml.jackson.databind.node.ArrayNode visible = objectMapper.createArrayNode();
+                if (targets != null && targets.isArray()) {
+                    for (com.fasterxml.jackson.databind.JsonNode target : targets) {
+                        for (Map<String, Object> managed : classes) {
+                            if (target.path("entryYear").asText().equals(String.valueOf(managed.get("entryYear")))
+                                    && target.path("classCode").asText().equals(String.valueOf(managed.get("classCode")))) {
+                                visible.add(target);
+                                break;
+                            }
+                        }
+                    }
+                }
+                row.put("targetStudentsJson", visible.toString());
+                if (targets == null || !targets.isArray() || targets.size() != visible.size()) row.remove("handleNote");
+            } catch (Exception ignored) {
+                row.remove("handleNote");
+            }
+        }
+        return rows;
     }
 
     public List<Map<String, Object>> audits(int limit)
@@ -258,7 +330,7 @@ public class PasswordSecurityService
     }
 
     private Long recordAudit(BizStudent student, SysUser targetUser, String action, boolean success,
-                             String reason, LoginUser caller, Long riskEventId)
+                             String reason, LoginUser caller, SourceSnapshot source)
     {
         Map<String, Object> audit = baseAudit(student.getDeptId(), caller, action,
                 success ? "SUCCESS" : "FAILED", reason);
@@ -268,16 +340,14 @@ public class PasswordSecurityService
         audit.put("targetStudentName", student.getStudentName());
         audit.put("entryYear", student.getEntryYear());
         audit.put("classCode", student.getClassCode());
-        applyRequestSource(audit, ServletUtils.getRequest(), student);
-        audit.put("riskEventId", riskEventId);
+        applyRequestSource(audit, source);
         mapper.insertAudit(audit);
         return asLong(audit.get("auditId"));
     }
 
     /** 班级锁没有目标学生，仍必须记录是谁、从哪个可信来源发起了操作。 */
-    private void applyRequestSource(Map<String, Object> audit, HttpServletRequest request, BizStudent student)
+    private void applyRequestSource(Map<String, Object> audit, SourceSnapshot source)
     {
-        SourceSnapshot source = sourceSnapshot(request, student);
         audit.put("requestIp", source.requestIp);
         audit.put("directIp", source.directIp);
         audit.put("proxyTrusted", source.proxyTrusted ? 1 : 0);
@@ -310,29 +380,13 @@ public class PasswordSecurityService
         return audit;
     }
 
-    private Long detectRisk(BizStudent student, LoginUser caller)
+    private Long detectRisk(BizStudent student, SourceSnapshot source)
     {
-        SourceSnapshot source = sourceSnapshot(ServletUtils.getRequest(), student);
-        String sourceType;
-        String sourceKey;
-        String sourceLabel;
-        if (StringUtils.isNotBlank(source.deviceId))
-        {
-            sourceType = "DEVICE";
-            sourceKey = source.deviceId;
-            sourceLabel = joinLabel(source.roomName, source.seatName, source.seatLocalIp);
-        }
-        else if (source.proxyTrusted && StringUtils.isNotBlank(source.requestIp)
-                && !"unknown".equalsIgnoreCase(source.requestIp))
-        {
-            sourceType = "IP";
-            sourceKey = source.requestIp;
-            sourceLabel = "IP " + source.requestIp;
-        }
-        else
-        {
-            return null;
-        }
+        // 共享出口只保留在明细，不参与机位风险计算。
+        if (StringUtils.isBlank(source.deviceId)) return null;
+        String sourceType = "DEVICE";
+        String sourceKey = source.deviceId;
+        String sourceLabel = joinLabel(source.roomName, source.seatName, source.seatLocalIp);
         Date since = new Date(System.currentTimeMillis() - RISK_WINDOW_MILLIS);
         List<Map<String, Object>> targets = mapper.selectRecentSelfChangeTargets(
                 student.getDeptId(), sourceType, sourceKey, since);
@@ -413,6 +467,7 @@ public class PasswordSecurityService
         source.proxyTrusted = IpUtils.isTrustedProxy(request);
         source.requestIp = IpUtils.getIpAddr(request);
         source.userAgent = trim(request.getHeader("User-Agent"), 500);
+        if (student == null) return source;
         try
         {
             Map<String, Object> seat = seatHelperService.seatSnapshot(student);

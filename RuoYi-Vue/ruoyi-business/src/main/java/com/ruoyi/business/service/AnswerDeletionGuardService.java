@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.ruoyi.business.mapper.BizLessonClassQuestionMapper;
 import com.ruoyi.business.mapper.BizStudentAnswerMapper;
 import com.ruoyi.business.mapper.StudentBusinessRecordMapper;
 import com.ruoyi.common.exception.ServiceException;
@@ -22,6 +23,9 @@ public class AnswerDeletionGuardService
 
     @Autowired
     private StudentBusinessRecordMapper studentBusinessRecordMapper;
+
+    @Autowired
+    private BizLessonClassQuestionMapper lessonClassQuestionMapper;
 
     public void assertLessonsDeletable(Long[] lessonIds)
     {
@@ -47,6 +51,9 @@ public class AnswerDeletionGuardService
         List<Long> ids = normalizedIds(questionIds);
         if (!ids.isEmpty() && studentAnswerMapper.countByQuestionIds(ids) > 0) {
             throw new ServiceException("题目已有学生答题记录，为保留成绩历史不可删除");
+        }
+        if (!ids.isEmpty() && lessonClassQuestionMapper.countBindingsByQuestionIds(ids) > 0) {
+            throw new ServiceException("题目已被历史班级题集引用，为保留历史作业不可删除");
         }
     }
 

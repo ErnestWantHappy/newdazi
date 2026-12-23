@@ -56,11 +56,18 @@ public class QuestionWorkbookReader {
         for (String[] pair:new String[][]{{"题目类型","type"},{"题型","type"},{"题目内容","stem"},{"题干","stem"},
             {"选项A","A"},{"选项B","B"},{"选项C","C"},{"选项D","D"},{"A","A"},{"B","B"},{"C","C"},{"D","D"},
             {"标准答案","answer"},{"答案","answer"},{"题目解析","analysis"},{"解析","analysis"},{"年级","grade"},
-            {"学期","semester"},{"第几课","lesson"},{"是否公开","public"}}) HEADERS.put(headerKey(pair[0]),pair[1]);
+            {"学期","semester"},{"第几课","lesson"},{"是否公开","public"},
+            {"打字时长","typingDuration"},{"打字时长(分钟)","typingDuration"},{"打字时长(分钟,留空自动算)","typingDuration"},{"时长","typingDuration"},
+            {"情境组号","contextKey"},{"情境编号","contextKey"},{"情境组号(同表分组用)","contextKey"},
+            {"情境材料","contextContent"},{"情境内容","contextContent"},{"情境","contextContent"},{"情境标题","contextTitle"}}) HEADERS.put(headerKey(pair[0]),pair[1]);
         for (String[] pair:new String[][]{
+            {"情境图片","context"},{"情境图片1","context"},{"情境图片2","context"},{"情境图片3","context"},
+            {"情境图1","context"},{"情境图2","context"},{"情境图3","context"},
             {"题干图片","stem"},{"题干图片1","stem"},{"题干图片2","stem"},{"题干图片3","stem"},
             {"题干图1","stem"},{"题干图2","stem"},{"题干图3","stem"},
             {"题目图片","stem"},{"题目图片1","stem"},{"题目图片2","stem"},{"题目图片3","stem"},
+            {"图片","stem"},{"图片1","stem"},{"图片2","stem"},{"图片3","stem"},
+            {"图1","stem"},{"图2","stem"},{"图3","stem"},
             {"选项A图片","A"},{"选项B图片","B"},{"选项C图片","C"},{"选项D图片","D"},
             {"A图片","A"},{"B图片","B"},{"C图片","C"},{"D图片","D"}}) IMAGE_HEADERS.put(headerKey(pair[0]),pair[1]);
     }
@@ -95,10 +102,13 @@ public class QuestionWorkbookReader {
             for(int sheetNo=0;sheetNo<book.getNumberOfSheets();sheetNo++) {
                 if(book.isSheetHidden(sheetNo)||book.isSheetVeryHidden(sheetNo)) continue;
                 Sheet sheet=book.getSheetAt(sheetNo);
+                String sheetName=sheet.getSheetName()==null?"":sheet.getSheetName().trim();
+                if(sheetName.contains("填写说明")||"说明".equals(sheetName)) continue;
+                String sheetDefaultType=inferSheetType(sheetName);
                 Map<Integer,String> columns=null; int header=-1;
                 for(int row=0;row<=Math.min(sheet.getLastRowNum(),20);row++) {
                     Map<Integer,String> c=headers(sheet.getRow(row));
-                    if(c.containsValue("stem")&&c.containsValue("answer")){columns=c;header=row;break;}
+                    if(c.containsValue("stem")&&(c.containsValue("answer")||c.containsValue("type")||sheetDefaultType!=null)){columns=c;header=row;break;}
                 }
                 if(columns==null) continue;
                 Map<Integer,String> imageColumns=imageHeaders(sheet.getRow(header));
@@ -128,8 +138,16 @@ public class QuestionWorkbookReader {
                             draft.issues.add(new Issue(c.getValue(),"图片列只放图片，请不要填写文字"));
                         }
                     }
-                    draft.question=question(values,draft);
-                    if(values.values().stream().anyMatch(v->!v.trim().isEmpty())||hasImageCell||!draft.issues.isEmpty()) byRow.put(r,draft);
+                    draft.question=question(values,draft,sheetDefaultType);
+                    if("choice".equals(draft.question.getQuestionType())) {
+                        String rawCtxKey=values.getOrDefault("contextKey","").trim();
+                        if(!rawCtxKey.isEmpty()) draft.contextKey=rawCtxKey.toUpperCase(Locale.ROOT);
+                        String rawCtxTitle=values.getOrDefault("contextTitle","").trim();
+                        if(!rawCtxTitle.isEmpty()) draft.contextTitle=rawCtxTitle;
+                        String rawCtxContent=values.getOrDefault("contextContent","").trim();
+                        if(!rawCtxContent.isEmpty()) draft.contextContent=rawCtxContent;
+                    }
+                    if(values.values().stream().anyMatch(v2->!v2.trim().isEmpty())||hasImageCell||!draft.issues.isEmpty()) byRow.put(r,draft);
                 }
                 Set<String> extractedCells=new HashSet<>();
                 List<Picture> pictures=pictures(sheet,result,embeddedImages);
@@ -138,14 +156,14 @@ public class QuestionWorkbookReader {
                     int row=picture.row, col=picture.col;
                     String imageSlot=imageColumns.get(col);
                     String slot=imageSlot!=null?imageSlot:columns.get(col);
-                    if(row<=header || row>sheet.getLastRowNum() || !("stem".equals(slot)||Arrays.asList("A","B","C","D").contains(slot))) {
+                    if(row<=header || row>sheet.getLastRowNum() || !("stem".equals(slot)||"context".equals(slot)||Arrays.asList("A","B","C","D").contains(slot))) {
                         result.globalIssues.add("工作表“"+sheet.getSheetName()+"”有图片未落在题干、选项或对应图片列，请在预览中核对是否为装饰图或补到对应题目");
                         continue;
                     }
                     RowDraft draft=byRow.get(row);
                     if(draft==null) {
                         draft=new RowDraft();draft.sourceKey=sheetNo+":"+row;draft.sheetName=sheet.getSheetName();draft.sourceRow=row+1;
-                        draft.question=new BizQuestion();draft.question.setQuestionType("choice");byRow.put(row,draft);
+                        draft.question=new BizQuestion();draft.question.setQuestionType(sheetDefaultType!=null?sheetDefaultType:"choice");byRow.put(row,draft);
                     }
                     if(picture.embedded) extractedCells.add(row+":"+col);
                     picture.slot=slot;
@@ -190,19 +208,27 @@ public class QuestionWorkbookReader {
         for(Cell cell:row){
             String field=IMAGE_HEADERS.get(headerKey(text(cell)));
             if(field==null)continue;
-            // 题干图允许分成多列，选项图每项只能有一列，否则预览无法判断归属。
-            if(!"stem".equals(field)&&seen.containsKey(field))throw new ServiceException("同一选项图片存在重复表头，请保留一列");
+            // 题干图和情境图允许分成多列，选项图每项只能有一列，否则预览无法判断归属。
+            if(!"stem".equals(field)&&!"context".equals(field)&&seen.containsKey(field))throw new ServiceException("同一选项图片存在重复表头，请保留一列");
             seen.put(field,cell.getColumnIndex());
             result.put(cell.getColumnIndex(),field);
         }
         return result;
     }
+    private String inferSheetType(String sheetName) {
+        if(sheetName==null)return null;
+        if(sheetName.contains("选择"))return "choice";
+        if(sheetName.contains("判断"))return "judgment";
+        if(sheetName.contains("打字"))return "typing";
+        return null;
+    }
     private String text(Cell cell){return cell==null?"":new DataFormatter(Locale.CHINA).formatCellValue(cell).trim();}
-    private BizQuestion question(Map<String,String> v,RowDraft draft) {
-        BizQuestion q=new BizQuestion();String type=v.getOrDefault("type","choice");
+    private BizQuestion question(Map<String,String> v,RowDraft draft,String sheetDefaultType) {
+        BizQuestion q=new BizQuestion();String rawType=v.getOrDefault("type","").trim();
+        String type=rawType.isEmpty()?(sheetDefaultType!=null?sheetDefaultType:"choice"):rawType;
         if(type.isEmpty()||Arrays.asList("choice","选择题","单选","单选题").contains(type)) type="choice";
         else if(Arrays.asList("judgment","判断题","判断").contains(type))type="judgment";
-        else if(Arrays.asList("typing","打字题").contains(type))type="typing";
+        else if(Arrays.asList("typing","打字题","打字").contains(type))type="typing";
         q.setQuestionType(type);
         // Excel 课文同样可能带入弯单引号；打字题入库前与手工编辑保持同一归一化规则。
         q.setQuestionContent("typing".equals(type)?TypingContentNormalizer.normalize(v.get("stem")):v.get("stem"));q.setOptionA(v.get("A"));q.setOptionB(v.get("B"));q.setOptionC(v.get("C"));q.setOptionD(v.get("D"));
@@ -213,6 +239,14 @@ public class QuestionWorkbookReader {
         if(!grade.isEmpty())try{q.setGrade(Long.valueOf(grade));}catch(NumberFormatException ex){draft.issues.add(new Issue("grade","年级需核对"));}
         String semester=v.get("semester");q.setSemester("上册".equals(semester)?"0":"下册".equals(semester)?"1":semester);
         String lesson=v.getOrDefault("lesson","");if(!lesson.isEmpty())try{q.setLessonNum(Integer.valueOf(lesson));}catch(NumberFormatException ex){draft.issues.add(new Issue("lesson","第几课需核对"));}
+        String duration=v.getOrDefault("typingDuration","").trim();
+        if(!duration.isEmpty()&&"typing".equals(type)) {
+            try {
+                int minutes=Integer.parseInt(duration);
+                if(minutes<1||minutes>120)draft.issues.add(new Issue("typingDuration","打字时长请填写1到120的整数，或留空由系统自动计算"));
+                else q.setTypingDuration(minutes);
+            } catch(NumberFormatException ex){draft.issues.add(new Issue("typingDuration","打字时长请填写1到120的整数，或留空由系统自动计算"));}
+        }
         return q;
     }
     private List<Picture> pictures(Sheet sheet,Result result,Map<String,byte[]> embeddedImages) {
@@ -408,6 +442,8 @@ public class QuestionWorkbookReader {
     public static class Result { public List<RowDraft> rows=new ArrayList<>();public List<String> globalIssues=new ArrayList<>();public int imageCount;public boolean embeddedArtwork; }
     public static class RowDraft {
         public String sourceKey,sheetName;public int sourceRow;public BizQuestion question;
+        public String contextKey,contextTitle,contextContent;
+        public QuestionMedia contextMedia=new QuestionMedia();
         public List<Issue> issues=new ArrayList<>();public List<PendingImage> pendingImages=new ArrayList<>();
         @JsonIgnore public List<Picture> pictures=new ArrayList<>();
     }

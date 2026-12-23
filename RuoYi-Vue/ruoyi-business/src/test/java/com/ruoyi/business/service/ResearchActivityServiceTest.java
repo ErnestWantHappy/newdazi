@@ -118,7 +118,30 @@ class ResearchActivityServiceTest
     @AfterEach
     void clearSecurity()
     {
+        com.github.pagehelper.PageHelper.clearPage();
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void listPostsStartsPaginationOnlyAfterTopicValidation()
+    {
+        when(accessService.requireActiveTopic(9L)).thenAnswer(invocation -> {
+            assertNull(com.github.pagehelper.PageHelper.getLocalPage());
+            return new BizResearchTopic();
+        });
+        when(mapper.selectPostList(9L, "COMMENT")).thenAnswer(invocation -> {
+            com.github.pagehelper.Page<?> localPage = com.github.pagehelper.PageHelper.getLocalPage();
+            assertNotNull(localPage);
+            assertEquals(2, localPage.getPageNum());
+            assertEquals(20, localPage.getPageSize());
+            com.github.pagehelper.PageHelper.clearPage();
+            return Collections.emptyList();
+        });
+
+        assertTrue(service.listPosts(9L, "COMMENT", 2, 20).isEmpty());
+        verify(accessService).requireReadableRole();
+        verify(accessService).requireActiveTopic(9L);
+        verify(mapper).selectPostList(9L, "COMMENT");
     }
 
     @Test

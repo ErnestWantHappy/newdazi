@@ -53,6 +53,7 @@ function submit() {
       updateUserPwd(user.oldPassword, user.newPassword).then(response => {
         proxy.$modal.msgSuccess("修改成功")
         const store = useUserStore()
+        if (store.smsEnabled && store.roles.includes('teacher')) store.smsReady = true
         if (store.needChangePwd) {
           store.needChangePwd = false
         }

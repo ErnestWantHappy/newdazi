@@ -22,7 +22,23 @@
     </resultMap>
 
     <select id="selectClassMetrics" resultType="java.util.HashMap">
-        WITH active_student AS (
+        WITH class_binding AS (
+            SELECT question_id
+            FROM biz_lesson_class_question
+            WHERE lesson_id = #{lessonId}
+              AND dept_id = #{deptId}
+              AND entry_year = #{entryYear}
+              AND class_code = #{classCode}
+        ),
+        allowed_question AS (
+            SELECT question_id FROM class_binding
+            UNION
+            SELECT lesson_question.question_id
+            FROM biz_lesson_question lesson_question
+            WHERE lesson_question.lesson_id = #{lessonId}
+              AND NOT EXISTS (SELECT 1 FROM class_binding)
+        ),
+        active_student AS (
             SELECT student.student_id
             FROM biz_student student
             INNER JOIN sys_user user ON user.user_id = student.user_id
@@ -37,6 +53,7 @@
             FROM biz_student_answer answer
             INNER JOIN active_student active ON active.student_id = answer.student_id
             WHERE answer.lesson_id = #{lessonId}
+              AND answer.question_id IN (SELECT question_id FROM allowed_question)
             GROUP BY answer.student_id
         ),
         first_practical AS (
@@ -49,8 +66,7 @@
               AND answer.student_answer IS NOT NULL
               AND TRIM(answer.student_answer) &lt;&gt; ''
               AND answer.submit_time IS NOT NULL
-              AND EXISTS (SELECT 1 FROM biz_lesson_question lq
-                          WHERE lq.lesson_id = answer.lesson_id AND lq.question_id = answer.question_id)
+              AND answer.question_id IN (SELECT question_id FROM allowed_question)
             GROUP BY answer.student_id
         ),
         ranked_answer AS (
@@ -61,10 +77,9 @@
         SELECT
             EXISTS(
                 SELECT 1
-                FROM biz_lesson_question lesson_question
-                INNER JOIN biz_question question ON question.question_id = lesson_question.question_id
-                WHERE lesson_question.lesson_id = #{lessonId}
-                  AND question.question_type = 'practical'
+                FROM allowed_question allowed
+                INNER JOIN biz_question question ON question.question_id = allowed.question_id
+                WHERE question.question_type = 'practical'
             ) AS hasPractical,
             (SELECT COUNT(*) FROM active_student) AS totalStudentCount,
             (SELECT COUNT(*) FROM first_answer) AS answeredStudentCount,
@@ -80,6 +95,7 @@
                      ON question.question_id = answer.question_id
                     AND question.question_type = 'practical'
              WHERE answer.lesson_id = #{lessonId}
+               AND answer.question_id IN (SELECT question_id FROM allowed_question)
                AND answer.student_answer IS NOT NULL
                AND TRIM(answer.student_answer) &lt;&gt; '') AS dueCount,
             (SELECT COUNT(*)
@@ -89,6 +105,7 @@
                      ON question.question_id = answer.question_id
                     AND question.question_type = 'practical'
              WHERE answer.lesson_id = #{lessonId}
+               AND answer.question_id IN (SELECT question_id FROM allowed_question)
                AND answer.student_answer IS NOT NULL
                AND TRIM(answer.student_answer) &lt;&gt; ''
                AND answer.score IS NOT NULL) AS gradedCount
@@ -178,12 +195,34 @@
                scope.entry_year AS entryYear,
                scope.class_code AS classCode
         FROM biz_lesson_class_scope scope
-        WHERE EXISTS (
-            SELECT 1
-            FROM biz_lesson_question lesson_question
-            INNER JOIN biz_question question ON question.question_id = lesson_question.question_id
-            WHERE lesson_question.lesson_id = scope.lesson_id
-              AND question.question_type = 'practical'
+        WHERE (
+            EXISTS (
+                SELECT 1
+                FROM biz_lesson_class_question binding
+                INNER JOIN biz_question question ON question.question_id = binding.question_id
+                WHERE binding.lesson_id = scope.lesson_id
+                  AND binding.dept_id = scope.dept_id
+                  AND binding.entry_year = scope.entry_year
+                  AND binding.class_code = scope.class_code
+                  AND question.question_type = 'practical'
+            )
+            OR (
+                NOT EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_class_question class_binding
+                    WHERE class_binding.lesson_id = scope.lesson_id
+                      AND class_binding.dept_id = scope.dept_id
+                      AND class_binding.entry_year = scope.entry_year
+                      AND class_binding.class_code = scope.class_code
+                )
+                AND EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_question lesson_question
+                    INNER JOIN biz_question question ON question.question_id = lesson_question.question_id
+                    WHERE lesson_question.lesson_id = scope.lesson_id
+                      AND question.question_type = 'practical'
+                )
+            )
         )
           AND NOT EXISTS (
             SELECT 1

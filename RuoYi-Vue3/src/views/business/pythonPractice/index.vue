@@ -95,11 +95,31 @@
             </el-form>
             <el-table ref="bankTable" v-loading="questionLoading" :data="questionOptions" row-key="questionId" height="calc(100vh - 330px)" @selection-change="batchSelection=$event">
               <el-table-column type="selection" width="44" :selectable="canSelectQuestion" />
-              <el-table-column label="题目" min-width="240"><template #default="{ row }"><b>{{ row.programmingTitle || row.questionContent }}</b><div class="row-meta">ID {{ row.questionId }} · {{ row.knowledgePoints || '未分类' }}</div></template></el-table-column>
-              <el-table-column label="出题人" width="110" show-overflow-tooltip><template #default="{ row }">{{ row.nickName || row.createBy || '-' }}</template></el-table-column>
-              <el-table-column label="难度" width="76"><template #default="{ row }">{{ difficultyLabel(row.difficulty) }}</template></el-table-column>
-              <el-table-column label="验证" width="80"><template #default="{ row }"><el-tag size="small" :type="row.validationStatus==='VALID'?'success':'info'">{{ row.practicalMode==='DATA_LAB'?'教师评分':row.validationStatus==='VALID'?'已验证':'待验证' }}</el-tag></template></el-table-column>
-              <el-table-column label="操作" width="128"><template #default="{ row }"><el-button link type="primary" @click="previewQuestion(row)">预览</el-button><el-button v-if="row.practicalMode==='DATA_LAB'" v-hasPermi="['business:question:edit']" link @click="labEditor.open(row.questionId)">编辑</el-button></template></el-table-column>
+              <el-table-column label="题目" min-width="170"><template #default="{ row }"><b>{{ row.programmingTitle || row.questionContent }}</b><div class="row-meta">ID {{ row.questionId }} · {{ row.knowledgePoints || '未分类' }}</div></template></el-table-column>
+              <el-table-column label="正确答案 / 输入输出" min-width="230">
+                <template #default="{ row }">
+                  <div v-if="row.practicalMode==='PYTHON'" class="question-detail-cell">
+                    <div class="detail-line">
+                      <span class="detail-label">正确答案</span>
+                      <pre v-if="row.answer" class="answer-snippet" @click="previewQuestion(row)">{{ row.answer }}</pre>
+                      <span v-else class="detail-muted">尚未设置正确答案</span>
+                    </div>
+                    <div class="detail-line">
+                      <span class="detail-label">输入</span>
+                      <span class="detail-text">{{ row.inputDescription || '未填写输入说明' }}</span>
+                    </div>
+                    <div class="detail-line">
+                      <span class="detail-label">输出</span>
+                      <span class="detail-text">{{ row.outputDescription || '未填写输出说明' }}</span>
+                    </div>
+                  </div>
+                  <span v-else class="detail-muted">按预览查看实验题配置</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="出题人" width="80" show-overflow-tooltip><template #default="{ row }">{{ row.nickName || row.createBy || '-' }}</template></el-table-column>
+              <el-table-column label="难度" width="60"><template #default="{ row }">{{ difficultyLabel(row.difficulty) }}</template></el-table-column>
+              <el-table-column label="验证" width="72"><template #default="{ row }"><el-tag size="small" :type="row.validationStatus==='VALID'?'success':'info'">{{ row.practicalMode==='DATA_LAB'?'教师评分':row.validationStatus==='VALID'?'已验证':'待验证' }}</el-tag></template></el-table-column>
+              <el-table-column label="操作" width="120"><template #default="{ row }"><el-button link type="primary" @click="previewQuestion(row)">查看答案/样例</el-button><el-button v-if="row.practicalMode==='DATA_LAB'" v-hasPermi="['business:question:edit']" link @click="labEditor.open(row.questionId)">编辑</el-button></template></el-table-column>
             </el-table>
             <pagination v-show="questionTotal>0" :total="questionTotal" v-model:page="questionQuery.pageNum" v-model:limit="questionQuery.pageSize" @pagination="loadQuestionOptions" />
           </section>
@@ -107,10 +127,15 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="previewVisible" title="题目预览" width="780px" append-to-body>
+    <el-dialog v-model="previewVisible" title="实验题预览" width="780px" append-to-body>
       <template v-if="previewQuestionData?.practicalMode==='DATA_LAB'"><p>{{ previewConfig.description }}</p><p>{{ previewConfig.excelFileName }} · 满分 {{ previewConfig.maxScore }}</p><pre>{{ previewConfig.starterCode }}</pre></template>
-      <template v-else-if="previewQuestionData"><h3>{{ previewConfig.title || previewQuestionData.programmingTitle }}</h3><div class="preview-meta">{{ difficultyLabel(previewQuestionData.difficulty) }} · {{ previewConfig.knowledgePoints || '未分类' }}</div><div class="statement">{{ previewQuestionData.questionContent }}</div><el-descriptions :column="1" border><el-descriptions-item label="输入说明">{{ previewConfig.inputDescription || '无输入' }}</el-descriptions-item><el-descriptions-item label="输出说明">{{ previewConfig.outputDescription || '无' }}</el-descriptions-item><el-descriptions-item label="公开样例"><pre>{{ previewCases.map(item=>`${item.inputText || '(无输入)'}\n=> ${item.expectedOutput}`).join('\n\n') || '暂无' }}</pre></el-descriptions-item></el-descriptions></template>
     </el-dialog>
+    <PythonQuestionPreviewDialog
+      v-model="pythonPreviewVisible"
+      :question="previewQuestionData"
+      :can-read-answer="canPreviewPythonAnswer"
+      :can-view-hidden-cases="canViewPythonHiddenCases"
+    />
 
     <el-dialog v-model="classPickerVisible" title="选择班级查看学情" width="620px">
       <el-radio-group v-model="analyticsClassKey" class="class-picker"><el-radio-button v-for="item in analyticsClasses" :key="classKey(item)" :label="classKey(item)">{{ classLabel(item) }}</el-radio-button></el-radio-group>
@@ -205,9 +230,10 @@ import DataLabEditor from '@/components/DataLabExperiment/Editor.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listQuestion } from '@/api/business/question'
-import { previewProgrammingQuestion } from '@/api/business/programming'
 import { useRoute, useRouter } from 'vue-router'
 import PythonAnalyticsDrawer from './components/PythonAnalyticsDrawer.vue'
+import PythonQuestionPreviewDialog from '@/views/business/question/components/PythonQuestionPreviewDialog.vue'
+import { canManagePythonQuestion, canReadPythonReferenceAnswer } from '@/utils/pythonVisibility'
 const extensionRoute = useRoute()
 const router = useRouter()
 import { addTeacherQuestions, createTeacherPlan, deleteTeacherPlan, getTeacherAnalytics, getTeacherManagedClasses, getTeacherPlan, getTeacherPlans, publishTeacherPlan, recommendTeacherQuestions, removeTeacherQuestion, reorderTeacherQuestions, updateTeacherPlan } from '@/api/business/pythonPractice'
@@ -220,7 +246,7 @@ const currentPlan=ref(null),createForm=reactive({planName:'',classKeys:[]}),edit
 const questionOptions=ref([]),questionTotal=ref(0),questionLoading=ref(false),batchSelection=ref([]),bankTable=ref(null)
 const labEditor=ref(null)
 const questionQuery=reactive({pageNum:1,pageSize:20,questionType:'practical',practicalMode:'PYTHON',validationStatus:'VALID',difficulty:'',questionContent:'',knowledgePoints:'',createBy:''})
-const previewVisible=ref(false),previewQuestionData=ref(null),previewConfig=ref({}),previewCases=ref([])
+const previewVisible=ref(false),pythonPreviewVisible=ref(false),previewQuestionData=ref(null),previewConfig=ref({})
 const classPickerVisible=ref(false),analyticsVisible=ref(false),analyticsLoading=ref(false),analyticsPlan=ref(null),analyticsClasses=ref([]),analyticsClassKey=ref(''),analyticsData=ref({})
 const analyticsPlanChooserVisible=ref(false),analyticsPlanOptions=ref([]),analyticsSelectedClassLabel=ref(''),analyticsQueryContext=ref({})
 const analyticsClearOnce=ref(false)
@@ -229,6 +255,12 @@ const analyticsDrawerTitle=computed(()=>{
   return plan.extensionClassName ? `${plan.planName||analyticsPlan.value?.plan_name||'题单'} · ${plan.extensionClassName}` : (plan.planName||analyticsPlan.value?.plan_name||'题单')
 })
 const selectedQuestions=computed(()=>currentPlan.value?.questions||[]), selectedIds=computed(()=>new Set(selectedQuestions.value.map(i=>Number(i.question_id))))
+const canPreviewPythonAnswer=computed(()=>canReadPythonReferenceAnswer(
+  previewQuestionData.value, userStore.id, userStore.roles, userStore.permissions
+))
+const canViewPythonHiddenCases=computed(()=>canManagePythonQuestion(
+  previewQuestionData.value, userStore.id, userStore.roles, userStore.permissions
+))
 
 // 批改抽屉状态
 const gradingVisible=ref(false),gradingLoading=ref(false),gradingQuestion=ref(null),submissionsList=ref([]),selectedSub=ref(null),subDetailTab=ref('chart'),gradingScore=ref(100),gradingComment=ref(''),savingScore=ref(false)
@@ -277,13 +309,10 @@ async function previewQuestion(row){
   if(row.practicalMode==='DATA_LAB'){
     const cfgRes=await getDataLabConfig(row.questionId)
     previewConfig.value=cfgRes.data||{}
-    previewCases.value=[]
-  }else{
-    const res=await previewProgrammingQuestion(Number(row.questionId))
-    previewConfig.value=res.data||{}
-    previewCases.value=res.testCases||[]
+    previewVisible.value=true
+    return
   }
-  previewVisible.value=true
+  pythonPreviewVisible.value=true
 }
 
 let gradingRequest = 0
@@ -439,6 +468,7 @@ onMounted(async()=>{
 
 <style scoped>
 .page-heading{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px}.page-heading h2{margin:0 0 6px}.page-heading p{margin:0;color:#7d8590}.list-card{border-radius:8px}.field-tip{margin-top:6px;color:#909399;font-size:12px}.designer-shell{height:100vh;display:flex;flex-direction:column;background:#f5f7fa}.designer-header{height:62px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid #e5e7eb}.designer-header>div{display:flex;align-items:center;gap:12px}.settings-bar{display:grid;grid-template-columns:minmax(220px,1fr) minmax(360px,2fr) auto minmax(220px,1fr);gap:12px;align-items:center;padding:14px 20px;background:#fff}.draft-tip{color:#909399;font-size:12px}.designer-main{display:grid;grid-template-columns:minmax(400px,42%) minmax(520px,58%);gap:12px;padding:12px;min-height:0;flex:1}.selected-pane,.bank-pane{display:flex;flex-direction:column;min-height:0;background:#fff;border:1px solid #e4e7ed;border-radius:8px}.pane-title{height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid #ebeef5}.question-scroll{flex:1}.selected-item{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #eef0f2}.order{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:#ecf5ff;color:#337ecc}.selected-body{min-width:0;flex:1}.selected-body b,.selected-body small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.selected-body small,.row-meta,.preview-meta{margin-top:5px;color:#909399;font-size:12px}.selected-actions{white-space:nowrap}.bank-filter{padding:12px 14px 0}.statement{white-space:pre-wrap;line-height:1.8;margin:16px 0}.class-picker{display:flex;flex-wrap:wrap;gap:10px}.summary-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.summary-grid>div{padding:18px;border:1px solid #e4e7ed;border-radius:8px;background:#fafbfc}.summary-grid b,.summary-grid span{display:block}.summary-grid b{font-size:26px;color:#337ecc}.summary-grid span{margin-top:6px;color:#7d8590}
+.question-detail-cell{display:flex;flex-direction:column;gap:6px;min-width:0}.detail-line{display:flex;gap:6px;align-items:flex-start;min-width:0;line-height:1.5}.detail-label{flex:0 0 56px;color:#606266;font-weight:600}.detail-text{flex:1;min-width:0;color:#475569;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.detail-muted{color:#909399;font-size:12px}.answer-snippet{flex:1;min-width:0;max-height:64px;margin:0;padding:4px 6px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;border-radius:4px;color:#334155;font-family:Consolas,monospace;font-size:12px;line-height:1.45;cursor:pointer}
 
 /* 批改抽屉样式 */
 .grading-drawer-content{height:100%;display:flex;flex-direction:column}.grading-header-bar{padding:12px 20px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;background:#f8fafc}.grading-layout{flex:1;display:grid;grid-template-columns:300px 1fr;overflow:hidden}.submission-list-panel{border-right:1px solid #e2e8f0;overflow-y:auto}.submission-detail-panel{padding:16px 20px;display:flex;flex-direction:column;overflow:hidden}.detail-top{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid #e2e8f0;margin-bottom:12px}.sub-time{margin-left:12px;color:#94a3b8;font-size:12px}.score-input-group{display:flex;align-items:center;gap:8px}.sub-tabs{flex:1;overflow:hidden;display:flex;flex-direction:column}.sub-tabs :deep(.el-tabs__content){flex:1;overflow:auto}.sub-chart-display{display:flex;justify-content:center;align-items:center;padding:16px;background:#f8fafc;border-radius:6px;min-height:300px}.sub-code-box{background:#1e293b;color:#f8fafc;padding:14px;border-radius:6px;font-family:Consolas,monospace;white-space:pre-wrap;line-height:1.5;margin:0;max-height:500px;overflow:auto}.sub-output-box{background:#f1f5f9;color:#334155;padding:14px;border-radius:6px;font-family:Consolas,monospace;white-space:pre-wrap;line-height:1.5;margin:0;max-height:400px;overflow:auto}.submission-detail-empty{display:flex;align-items:center;justify-content:center;height:100%}

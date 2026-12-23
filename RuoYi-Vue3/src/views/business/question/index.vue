@@ -123,6 +123,7 @@
           @edit="handleUpdate"
           @remove="handleDelete"
           @primary="handleDetail"
+          @context="openContextDialog"
         />
         <workbench-section
           class="qw__half"
@@ -143,6 +144,7 @@
           @edit="handleUpdate"
           @remove="handleDelete"
           @primary="handleDetail"
+          @context="openContextDialog"
         />
       </div>
 
@@ -197,6 +199,8 @@
         <el-checkbox v-model="allChecked" :indeterminate="someChecked" @change="toggleAllChecked">全选本页</el-checkbox>
         <span>已选 {{ selectedIds.length }} 题<template v-if="selectedIds.length && !canManageSelected">，其中包含他人题目，不能批量处理</template></span>
         <el-button v-if="hasPermi('business:question:edit')" size="small" :disabled="selectedIds.length !== 1 || !canManageSelected" @click="editSelected">编辑选中题目</el-button>
+        <el-button v-if="hasPermi('business:question:edit') && activeScope.key === 'choice'" size="small" type="primary" plain :disabled="!selectedIds.length || !canManageSelected" @click="openBindContextDialog">绑定共用情境</el-button>
+        <el-button v-if="hasPermi('business:question:edit') && activeScope.key === 'choice'" size="small" type="warning" plain :disabled="!selectedIds.length || !canManageSelected" @click="handleUnbindContext">解除情境绑定</el-button>
         <el-button v-if="hasPermi('business:question:remove')" size="small" type="danger" plain :disabled="!selectedIds.length || !canManageSelected" @click="deleteSelected">删除选中题目</el-button>
         <el-button size="small" @click="exitSelection">退出批量管理</el-button>
       </div>
@@ -220,6 +224,7 @@
               @edit="handleUpdate(row)"
               @remove="handleDelete(row)"
               @primary="handlePrimary(row)"
+              @context="openContextDialog(row)"
             />
           </div>
         </div>
@@ -310,14 +315,14 @@
           </el-col>
         </el-row>
         <el-form-item v-if="!isPythonPracticalQuestion(form)" :label="questionContentLabel" prop="questionContent">
-          <div style="width:100%" @paste="form.questionType === 'choice' && stemMediaInput?.paste($event)" @dragover.prevent @drop="form.questionType === 'choice' && stemMediaInput?.drop($event)">
+          <div style="width:100%" @paste="['choice', 'judgment'].includes(form.questionType) && stemMediaInput?.paste($event)" @dragover.prevent @drop="['choice', 'judgment'].includes(form.questionType) && stemMediaInput?.drop($event)">
           <el-input
             v-model="form.questionContent"
             :rows="questionContentRows"
             type="textarea"
             placeholder="请输入内容"
           />
-          <QuestionMediaInput v-if="form.questionType === 'choice'" :key="form.saveRequestId" ref="stemMediaInput" v-model="form.media.stem" :limit="3" label="题干图片" :context="{ questionId: form.questionId }" :disabled="submitting" @blocked="questionImageBlocked.stem=$event" />
+          <QuestionMediaInput v-if="['choice', 'judgment'].includes(form.questionType)" :key="form.saveRequestId" ref="stemMediaInput" v-model="form.media.stem" :limit="3" label="题干图片" :context="{ questionId: form.questionId }" :disabled="submitting" @blocked="questionImageBlocked.stem=$event" />
           </div>
         </el-form-item>
 
@@ -409,6 +414,13 @@
           </el-steps>
 
           <div v-show="pythonStep === 0" class="python-step-panel">
+            <el-form-item label="题库可见范围" prop="isPublic">
+              <el-radio-group v-model="form.isPublic">
+                <el-radio label="Y">公开到题库</el-radio>
+                <el-radio label="N">仅自己可见</el-radio>
+              </el-radio-group>
+              <div class="visibility-hint">仅控制其他教师能否选用。已布置的课程和题单继续可用，参考代码和隐藏测试点仍受保护。</div>
+            </el-form-item>
             <el-row :gutter="14">
               <el-col :span="12"><el-form-item label="题目标题" required><el-input v-model="form.programming.title" maxlength="255" placeholder="例如：计算长方形的面积" /></el-form-item></el-col>
               <el-col :span="6"><el-form-item label="难度" prop="difficulty"><el-select v-model="form.difficulty" style="width:100%"><el-option label="简单" value="SIMPLE" /><el-option label="中等" value="MEDIUM" /><el-option label="困难" value="HARD" /></el-select></el-form-item></el-col>
@@ -625,19 +637,39 @@
     <el-dialog v-model="pythonImportOpen" title="导入 Python OJ 题目" width="760px" append-to-body>
       <el-alert title="Excel 必须包含“题目”和“测试点”两个 Sheet。每道题的测试点权重合计必须为 100（可写 20% 或 20，空权重按 1 计）。上传只做预检，不会立即写入题库。" type="info" :closable="false" />
       <div class="python-import-actions">
-        <el-upload :auto-upload="false" accept=".xlsx,.xls" :show-file-list="false" :on-change="handlePythonWorkbook">
+        <span>题库可见范围</span>
+        <el-radio-group v-model="pythonImportMode" :disabled="pythonImportLoading || pythonImportConfirming" @change="refreshPythonPreview">
+          <el-radio label="sheet">按表格（空白公开）</el-radio>
+          <el-radio label="N">整批仅自己</el-radio>
+          <el-radio label="Y">整批公开</el-radio>
+        </el-radio-group>
+      </div>
+      <div class="visibility-hint">“题目”表的“是否公开”可填是或否。“测试点”表只控制样例，整批选择不会修改测试点。</div>
+      <div class="python-import-actions">
+        <el-upload :disabled="pythonImportLoading || pythonImportConfirming" :auto-upload="false" accept=".xlsx,.xls" :show-file-list="false" :on-change="handlePythonWorkbook">
           <el-button type="primary" :loading="pythonImportLoading">选择 Excel 并预检</el-button>
         </el-upload>
         <el-button link type="primary" @click="downloadPythonTemplate">下载双 Sheet 模板</el-button>
-        <el-button v-if="pythonImportReport && !pythonImportReport.ready" link type="success" @click="averageImportWeights">平均分配权重并重新预检</el-button>
+        <el-button v-if="pythonImportReport && !pythonImportReport.ready" :disabled="pythonImportLoading" link type="success" @click="averageImportWeights">平均分配权重并重新预检</el-button>
       </div>
       <div v-if="pythonImportReport" class="import-report">
         <el-descriptions :column="3" border><el-descriptions-item label="题目数">{{ pythonImportReport.questionCount }}</el-descriptions-item><el-descriptions-item label="测试点数">{{ pythonImportReport.testCaseCount }}</el-descriptions-item><el-descriptions-item label="预检结果"><el-tag :type="pythonImportReport.ready ? 'success' : 'danger'">{{ pythonImportReport.ready ? '全部通过' : '需要修正' }}</el-tag></el-descriptions-item></el-descriptions>
         <el-alert v-if="pythonImportReport.ready" :title="`参考代码已通过全部测试点；确认令牌 ${pythonImportReport.expiresInMinutes} 分钟内有效。`" type="success" :closable="false" class="import-alert" />
         <div v-else class="import-errors"><h4>错误清单</h4><ol><li v-for="(error, index) in pythonImportReport.errors" :key="index">{{ error }}</li></ol></div>
-        <el-table v-if="pythonImportReport.validation?.length" :data="pythonImportReport.validation" size="small" max-height="240"><el-table-column prop="externalId" label="外部题号" width="110" /><el-table-column prop="title" label="标题" /><el-table-column prop="passedCount" label="通过" width="70" /><el-table-column prop="totalCount" label="总点数" width="80" /></el-table>
+        <template v-if="pythonImportReport.validation?.length">
+          <strong>{{ pythonVisibilitySummary(pythonImportReport.validation) }}</strong>
+          <el-table :data="pythonImportReport.validation" size="small" max-height="240">
+            <el-table-column prop="externalId" label="外部题号" width="110" />
+            <el-table-column prop="title" label="标题" />
+            <el-table-column label="题库范围" width="100">
+              <template #default="{ row }">{{ row.isPublic === 'Y' ? '公开' : '仅自己' }}</template>
+            </el-table-column>
+            <el-table-column prop="passedCount" label="通过" width="70" />
+            <el-table-column prop="totalCount" label="总点数" width="80" />
+          </el-table>
+        </template>
       </div>
-      <template #footer><el-button @click="pythonImportOpen = false">取消</el-button><el-button type="primary" :disabled="!pythonImportReport?.ready" :loading="pythonImportConfirming" @click="confirmPythonWorkbook">确认事务导入</el-button></template>
+      <template #footer><el-button @click="pythonImportOpen = false">取消</el-button><el-button type="primary" :disabled="pythonImportLoading || !pythonImportReport?.ready" :loading="pythonImportConfirming" @click="confirmPythonWorkbook">确认导入</el-button></template>
     </el-dialog>
 
     <!-- 题目导入对话框 -->
@@ -695,7 +727,12 @@
       </template>
     </el-dialog>
 
-    <python-question-preview-dialog v-model="pythonPreviewVisible" :question="pythonPreviewQuestion" :can-read-answer="!!pythonPreviewQuestion && canManageQuestion(pythonPreviewQuestion) && hasPermi('business:question:edit')" />
+    <python-question-preview-dialog
+      v-model="pythonPreviewVisible"
+      :question="pythonPreviewQuestion"
+      :can-read-answer="hasPermi('business:question:query') || hasPermi('business:question:list') || hasPermi('business:question:edit')"
+      :can-view-hidden-cases="!!pythonPreviewQuestion && canManageQuestion(pythonPreviewQuestion) && hasPermi('business:question:edit')"
+    />
     <flowchart-question-preview-dialog v-model="flowchartPreviewVisible" :question="flowchartPreviewQuestion" />
     <el-dialog v-model="detailVisible" title="题目详情" width="min(760px, 94vw)" append-to-body>
       <div v-loading="detailLoading" class="question-detail">
@@ -717,6 +754,33 @@
     <!-- 路由切页动画要求单一根节点，弹窗组件也须保留在页面根节点内。 -->
     <DataLabEditor ref="dataLabEditor" @saved="onSaved" />
     <QuestionImportPreview v-model="questionImportVisible" @completed="refreshAll" @view="id => { questionImportVisible=false;handleDetail({ questionId:id }) }" />
+    <el-dialog v-model="contextDialog.visible" :title="contextDialog.mode === 'bind' ? '绑定共用情境' : `共用情境 #${contextDialog.contextId}`" width="680px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="情境短标题（可选）">
+          <el-input v-model="contextDialog.title" :disabled="contextDialog.readonly" placeholder="例如：智能大棚温湿度监测" maxlength="200" />
+        </el-form-item>
+        <el-form-item label="情境材料正文">
+          <el-input v-model="contextDialog.content" :disabled="contextDialog.readonly" type="textarea" :rows="4" placeholder="请输入共用的背景材料" />
+        </el-form-item>
+        <el-form-item label="情境图片（最多3张）">
+          <QuestionMediaInput v-if="!contextDialog.readonly" v-model="contextDialog.media.stem" :limit="3" label="情境图片" :context="{}" @blocked="contextDialog.mediaBlocked = $event" />
+          <div v-else-if="contextDialog.media?.stem?.length" style="display:flex;gap:8px;flex-wrap:wrap">
+            <QuestionImage v-for="(img, idx) in contextDialog.media.stem" :key="idx" :image-id="img.imageId" :context="{ questionId: contextDialog.sampleQuestionId }" />
+          </div>
+          <span v-else style="color:#909399;font-size:12px">无情境图片</span>
+        </el-form-item>
+        <div v-if="contextDialog.questions?.length" style="margin-top:8px">
+          <div style="font-size:12px;color:#606266;margin-bottom:6px">同情境小题（共 {{ contextDialog.questions.length }} 题）：</div>
+          <div v-for="(q, idx) in contextDialog.questions" :key="q.questionId" style="font-size:13px;padding:4px 0;border-bottom:1px dashed #ebeef5">
+            {{ idx + 1 }}. {{ q.questionContent || '图片题' }}
+          </div>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="contextDialog.visible = false">关 闭</el-button>
+        <el-button v-if="!contextDialog.readonly" type="primary" :loading="contextDialog.saving" :disabled="contextDialog.mediaBlocked" @click="submitContextDialog">保 存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -754,6 +818,7 @@ import {
 } from "@/utils/questionWorkbench";
 import { computed, getCurrentInstance, nextTick, reactive, ref, toRefs, watch } from "vue";
 import { ElLoading, ElMessage, ElMessageBox } from "element-plus"; // P6 import
+import { existingPythonVisibility, pythonImportPayload, pythonVisibilitySummary } from '@/utils/pythonVisibility'
 import * as XLSX from "xlsx";
 import {
   handleSessionExpired,
@@ -768,6 +833,8 @@ import ChoiceOptionFields from '@/components/QuestionMedia/ChoiceOptionFields.vu
 import QuestionImportPreview from './components/QuestionImportPreview.vue';
 import { emptyQuestionMedia, normalizeQuestionMedia, hasChoiceOption, slotImages, newQuestionRequestId } from '@/utils/questionMedia';
 import { getQuestionSaveReceipt } from '@/api/business/questionImages';
+import { getQuestionContext, updateQuestionContext, bindQuestionContext, unbindQuestionContext } from '@/api/business/questionContext';
+import QuestionImage from '@/components/QuestionMedia/QuestionImage.vue';
 const stemMediaInput = ref(null);
 const questionImageBlocked = ref({ stem: false, options: false });
 const questionImportVisible = ref(false);
@@ -778,6 +845,104 @@ const userStore = useUserStore();
 try { lastChoiceSave.value = JSON.parse(localStorage.getItem(`choice-last-saved:${userStore.id}`) || 'null'); } catch { /* 本机提示不影响服务器题库。 */ }
 watch(lastChoiceSave, value => { try { if(value) localStorage.setItem(`choice-last-saved:${userStore.id}`,JSON.stringify(value)); else localStorage.removeItem(`choice-last-saved:${userStore.id}`); } catch {} });
 const dataLabEditor = ref(null);
+const contextDialog = ref({
+  visible: false,
+  mode: 'view',
+  readonly: false,
+  saving: false,
+  mediaBlocked: false,
+  contextId: null,
+  sampleQuestionId: null,
+  title: '',
+  content: '',
+  media: emptyQuestionMedia(),
+  questions: [],
+});
+
+async function openContextDialog(row) {
+  if (!row?.contextId) return;
+  try {
+    const res = await getQuestionContext(row.contextId);
+    const ctx = res.data || {};
+    contextDialog.value = {
+      visible: true,
+      mode: 'edit',
+      readonly: !canManageQuestion(row),
+      saving: false,
+      mediaBlocked: false,
+      contextId: ctx.contextId,
+      sampleQuestionId: row.questionId,
+      title: ctx.title || '',
+      content: ctx.content || '',
+      media: normalizeQuestionMedia(ctx.media),
+      questions: ctx.questions || [],
+    };
+  } catch (e) {
+    ElMessage.error(e.message || '读取情境失败');
+  }
+}
+
+function openBindContextDialog() {
+  if (!selectedIds.value.length || !canManageSelected.value) return;
+  contextDialog.value = {
+    visible: true,
+    mode: 'bind',
+    readonly: false,
+    saving: false,
+    mediaBlocked: false,
+    contextId: null,
+    sampleQuestionId: null,
+    title: '',
+    content: '',
+    media: emptyQuestionMedia(),
+    questions: [],
+  };
+}
+
+async function submitContextDialog() {
+  if (contextDialog.value.mediaBlocked) return ElMessage.warning('请先处理上传中或失败的图片');
+  contextDialog.value.saving = true;
+  try {
+    if (contextDialog.value.mode === 'bind') {
+      await bindQuestionContext({
+        title: contextDialog.value.title,
+        content: contextDialog.value.content,
+        media: contextDialog.value.media,
+        questionIds: selectedIds.value,
+      });
+      ElMessage.success(`已将 ${selectedIds.value.length} 道选择题绑定到共用情境`);
+      exitSelection();
+    } else {
+      await updateQuestionContext(contextDialog.value.contextId, {
+        title: contextDialog.value.title,
+        content: contextDialog.value.content,
+        media: contextDialog.value.media,
+      });
+      ElMessage.success('共用情境已更新');
+    }
+    contextDialog.value.visible = false;
+    refreshAll();
+    if (viewingAll.value) loadAllList();
+  } catch (e) {
+    ElMessage.error(e.message || '操作失败');
+  } finally {
+    contextDialog.value.saving = false;
+  }
+}
+
+async function handleUnbindContext() {
+  if (!selectedIds.value.length || !canManageSelected.value) return;
+  try {
+    await proxy.$modal.confirm(`确认解除选中 ${selectedIds.value.length} 道题目的共用情境绑定吗？`);
+    await unbindQuestionContext(selectedIds.value);
+    ElMessage.success('已解除情境绑定');
+    exitSelection();
+    refreshAll();
+    if (viewingAll.value) loadAllList();
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error(e?.message || '解除失败');
+  }
+}
 const { biz_question_type, sys_yes_no, biz_grade, biz_semester } =
   proxy.useDict("biz_question_type", "sys_yes_no", "biz_grade", "biz_semester");
 
@@ -855,6 +1020,7 @@ const modifyStartQuestionId = ref(null);
 const startQuestionType = ref(null);
 const startPracticalMode = ref(null);
 const pythonImportOpen = ref(false);
+const pythonImportMode = ref('sheet');
 const pythonImportLoading = ref(false);
 const pythonImportConfirming = ref(false);
 const pythonImportReport = ref(null);
@@ -1078,6 +1244,8 @@ async function handleDetail(row) {
 }
 
 function openPythonImport() {
+  if (pythonImportLoading.value || pythonImportConfirming.value) return ElMessage.info('请等待上一批处理结束');
+  pythonImportMode.value = 'sheet';
   pythonImportReport.value = null;
   lastPythonPayload.value = null;
   pythonImportOpen.value = true;
@@ -1109,7 +1277,8 @@ function parseWeight(value, fallback) {
 }
 
 async function handlePythonWorkbook(file) {
-  if (!file?.raw) return;
+  if (!file?.raw || pythonImportLoading.value || pythonImportConfirming.value) return;
+  lastPythonPayload.value = null;
   pythonImportLoading.value = true;
   pythonImportReport.value = null;
   try {
@@ -1131,8 +1300,7 @@ async function handlePythonWorkbook(file) {
       })),
     };
     lastPythonPayload.value = payload;
-    pythonImportReport.value = (await previewProgrammingImport(payload)).data || {};
-    if (pythonImportReport.value.ready) ElMessage.success("预检通过，可以确认导入"); else ElMessage.warning(`预检发现 ${pythonImportReport.value.errors?.length || 0} 个问题`);
+    await refreshPythonPreview();
   } catch (error) {
     ElMessage.error(error?.message || "Excel 解析或预检失败");
   } finally {
@@ -1155,10 +1323,18 @@ async function averageImportWeights() {
       assigned += tc.scoreWeight;
     });
   });
+  await refreshPythonPreview();
+}
+
+async function refreshPythonPreview() {
+  // 范围改变后不能再使用上次预检的确认凭证。
+  pythonImportReport.value = null;
+  if (!lastPythonPayload.value) return;
+  const payload = pythonImportPayload(lastPythonPayload.value, pythonImportMode.value);
   pythonImportLoading.value = true;
   try {
     pythonImportReport.value = (await previewProgrammingImport(payload)).data || {};
-    if (pythonImportReport.value.ready) ElMessage.success("权重已平均分配，预检通过"); else ElMessage.warning(`已平均分配权重，但仍有 ${pythonImportReport.value.errors?.length || 0} 个问题待修正`);
+    if (pythonImportReport.value.ready) ElMessage.success("预检通过，请核对每题的可见范围");
   } catch (error) {
     ElMessage.error(error?.message || "Excel 解析或预检失败");
   } finally {
@@ -1194,6 +1370,11 @@ async function confirmPythonWorkbook() {
   if (!token) return;
   pythonImportConfirming.value = true;
   try {
+    if (pythonImportMode.value === 'Y') {
+      const agreed = await ElMessageBox.confirm('这会覆盖表格中的私有设置，将本批全部题目公开到题库。确认继续吗？', '确认整批公开', { type: 'warning' })
+        .then(() => true).catch(() => false);
+      if (!agreed) return;
+    }
     const result = (await confirmProgrammingImport(token)).data || {};
     ElMessage.success(`已成功导入 ${result.importedCount || 0} 道已验证 Python 题`);
     pythonImportOpen.value = false; pythonImportReport.value = null; refreshAll();
@@ -1717,6 +1898,7 @@ function handleUpdate(row) {
       return;
     }
     form.value = response.data;
+    if (isPythonPracticalQuestion(form.value)) form.value.isPublic = existingPythonVisibility(form.value.isPublic);
     form.value.media = normalizeQuestionMedia(form.value.media);
     form.value.expectedSourceFingerprint = form.value.sourceFingerprint;
     form.value.saveRequestId = newQuestionRequestId();
@@ -1872,7 +2054,7 @@ function submitForm(validateAfterSave = false) {
         const caseMessage = validatePythonCases();
         if (basicMessage || caseMessage) { ElMessage.warning(basicMessage || caseMessage); return; }
         // Python 题是通用技能题，年级、学期和课次只在课程或题单关联层表达。
-        form.value.grade = null; form.value.semester = null; form.value.lessonNum = null; form.value.isPublic = "Y";
+        form.value.grade = null; form.value.semester = null; form.value.lessonNum = null;
         if (form.value.programming.noInput === "1") {
           form.value.programming.inputDescription = "本题没有输入。";
           form.value.programming.testCases.forEach((item) => { item.inputText = ""; });
@@ -1897,7 +2079,7 @@ function submitForm(validateAfterSave = false) {
         if (questionId != null) {
           // 编辑：失败时保留原记录，下次重试仍是更新，不会重复建题。
           const saved = await updateQuestion(form.value);
-          if (questionType === 'choice') {
+          if (['choice', 'judgment'].includes(questionType)) {
             questionId = saved.questionId || saved.data?.questionId || questionId;
             form.value.questionId = questionId;
             lastChoiceSave.value = { questionId, forked: saved.saveMode === 'FORKED' };
@@ -1912,7 +2094,7 @@ function submitForm(validateAfterSave = false) {
           questionId = response.questionId || response.data?.questionId;
           form.value.questionId = questionId;
           createdQuestionId.value = questionId;
-          if (questionType === 'choice') lastChoiceSave.value = { questionId, forked: false };
+          if (['choice', 'judgment'].includes(questionType)) lastChoiceSave.value = { questionId, forked: false };
         }
         if (isPythonPracticalQuestion(form.value)) {
           if (!questionId) throw new Error("保存题目后未返回题目 ID");
@@ -1959,11 +2141,11 @@ function submitForm(validateAfterSave = false) {
             if (hint) ElMessage.warning(hint);
             else ElMessage.success("新增成功，已显示在对应题型中");
           } else {
-            ElMessage.success(lastChoiceSave.value?.forked && savedType === 'choice' ? '已保留历史版本，本次修改已保存为新题，原课程不变' : (questionType !== savedType || practicalMode !== savedMode ? "已保存，题型已更新" : "保存成功"));
+            ElMessage.success(lastChoiceSave.value?.forked && ['choice', 'judgment'].includes(savedType) ? '已保留历史版本，本次修改已保存为新题，原课程不变' : (questionType !== savedType || practicalMode !== savedMode ? "已保存，题型已更新" : "保存成功"));
           }
         }
       } catch (error) {
-        if(questionType === 'choice') {
+        if(['choice', 'judgment'].includes(questionType)) {
           try {
             const recovered=(await getQuestionSaveReceipt(form.value.saveRequestId)).data;
             if(recovered?.questionId) {
@@ -2100,6 +2282,7 @@ const rules = computed(() => {
   } else if (form.value.questionType === "judgment") {
     return {
       ...baseRules,
+      questionContent: [{ validator: (_r,_v,done) => done(String(form.value.questionContent || '').trim() || slotImages(form.value).length ? undefined : new Error('题干需填写文字或添加图片')) }],
       answer: [{ required: true, message: "标准答案不能为空" }],
     };
   } else if (form.value.questionType === "practical") {
@@ -2234,6 +2417,7 @@ refreshAll();
 </script>
 
 <style scoped>
+.visibility-hint { flex-basis: 100%; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
 /* 工作台：浅灰底、白色模块、细边框；题目与操作优先，不做装饰性视觉。 */
 .qw { padding-bottom: 24px; background: #f5f6f8; }
 .qw__head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 16px 18px 4px; }

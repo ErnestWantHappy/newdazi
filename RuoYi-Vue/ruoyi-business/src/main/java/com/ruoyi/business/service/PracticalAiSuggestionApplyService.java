@@ -45,6 +45,7 @@ public class PracticalAiSuggestionApplyService
     @Autowired private ObjectMapper objectMapper;
     @Autowired private FlowchartMapper flowchartMapper;
     @Autowired private BizLessonQuestionMapper lessonQuestionMapper;
+    @Autowired private LessonClassQuestionBindingService lessonClassQuestionBindingService;
     @Autowired private ClassroomTaskStateService taskStateService;
 
     @Transactional(rollbackFor = Exception.class)
@@ -102,7 +103,7 @@ public class PracticalAiSuggestionApplyService
                     FlowchartSubmission submission = flowchartMapper.selectSubmissionById(result.getPracticalVersionId());
                     if (submission == null || !Objects.equals(submission.getAnswerId(), answer.getAnswerId()))
                         throw new ServiceException("流程图提交版本已变化");
-                    int maxScore = resolveFlowchartScore(job.getLessonId(), job.getQuestionId());
+                    int maxScore = resolveFlowchartScore(job, job.getLessonId(), job.getQuestionId());
                     if (result.getSuggestedScore() == null || result.getSuggestedScore() < 0
                             || result.getSuggestedScore() > maxScore)
                         throw new ServiceException("AI 流程图建议分无效");
@@ -168,8 +169,19 @@ public class PracticalAiSuggestionApplyService
         return summary;
     }
 
-    private int resolveFlowchartScore(Long lessonId, Long questionId)
+    private int resolveFlowchartScore(PracticalAiJob job, Long lessonId, Long questionId)
     {
+        if (lessonClassQuestionBindingService != null && job != null)
+        {
+            com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo bound =
+                    lessonClassQuestionBindingService.findQuestion(
+                            lessonId, questionId, job.getDeptId(),
+                            job.getEntryYear(), job.getClassCode());
+            if (bound != null && bound.getQuestionScore() != null)
+            {
+                return bound.getQuestionScore().intValue();
+            }
+        }
         for (com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo item :
                 lessonQuestionMapper.selectDetailsByLessonId(lessonId))
             if (questionId.equals(item.getQuestionId()) && item.getQuestionScore() != null)

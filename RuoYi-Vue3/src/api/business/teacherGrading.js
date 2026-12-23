@@ -9,10 +9,11 @@ export function getClassesByLesson(lessonId) {
 }
 
 // 获取课程的操作题列表
-export function getPracticalQuestions(lessonId) {
+export function getPracticalQuestions(lessonId, entryYear, classCode) {
   return request({
     url: `/business/teacher/grading/practical-questions/${lessonId}`,
-    method: 'get'
+    method: 'get',
+    params: { entryYear, classCode }
   })
 }
 
@@ -22,6 +23,24 @@ export function getPracticalSubmissions(lessonId, questionId, classCode, entryYe
     url: '/business/teacher/grading/practical-submissions',
     method: 'get',
     params: { lessonId, questionId, classCode, entryYear }
+  })
+}
+
+/** 当前班级同一题目的相同作业文件提示，只作核查线索。 */
+export function getPracticalDuplicates(lessonId, questionId, classCode, entryYear) {
+  return request({
+    url: '/business/teacher/grading/practical-duplicates',
+    method: 'get',
+    params: { lessonId, questionId, classCode, entryYear },
+    silentError: true
+  })
+}
+
+export function acknowledgePracticalDuplicate(data) {
+  return request({
+    url: '/business/teacher/grading/practical-duplicates/ack',
+    method: 'post',
+    data
   })
 }
 

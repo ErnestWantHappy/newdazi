@@ -36,6 +36,7 @@ public class TeacherPaperSubmissionService
     @Autowired private PracticalGradingDeadlineService deadlines;
     @Autowired private RedisCache cache;
     @Autowired private ObjectMapper json;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     public Long requireScope(PaperImportRequest request)
     {
@@ -44,8 +45,12 @@ public class TeacherPaperSubmissionService
 
     public BizLessonQuestionDetailVo requireQuestion(PaperImportRequest request)
     {
-        requireScope(request);
-        for (BizLessonQuestionDetailVo question : questions.selectDetailsByLessonId(request.lessonId))
+        Long deptId = requireScope(request);
+        List<BizLessonQuestionDetailVo> lessonQuestions = questionBindingService == null
+                ? questions.selectDetailsByLessonId(request.lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        request.lessonId, deptId, request.entryYear, request.classCode);
+        for (BizLessonQuestionDetailVo question : lessonQuestions)
         {
             if (Objects.equals(request.questionId, question.getQuestionId())
                     && "practical".equalsIgnoreCase(question.getQuestionType())

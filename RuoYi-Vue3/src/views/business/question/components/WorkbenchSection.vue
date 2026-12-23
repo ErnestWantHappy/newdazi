@@ -49,6 +49,7 @@
           @edit="emit('edit', row)"
           @remove="emit('remove', row)"
           @primary="emit('primary', row)"
+          @context="emit('context', row)"
         />
       </div>
       <div v-if="state.hasMore || state.loadingMore || state.loadMoreError" class="qmodule__more">
@@ -78,7 +79,7 @@ const props = defineProps({
   semesterDict: { type: Array, default: () => [] },
   actionsOf: { type: Function, default: () => [] },
 })
-const emit = defineEmits(['add', 'view-all', 'retry', 'load-more', 'view', 'preview', 'reference', 'edit', 'remove', 'primary'])
+const emit = defineEmits(['add', 'view-all', 'retry', 'load-more', 'view', 'preview', 'reference', 'edit', 'remove', 'primary', 'context'])
 const ICONS = { Grid, List, Check, Document }
 // 图标以字符串传入，这里映射成已注册组件，父组件不必关心图标来源。
 const iconComponent = computed(() => ICONS[props.icon] || Document)

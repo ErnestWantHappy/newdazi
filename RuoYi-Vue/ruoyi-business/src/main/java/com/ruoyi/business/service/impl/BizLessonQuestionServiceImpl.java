@@ -4,6 +4,10 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.business.mapper.BizLessonQuestionMapper;
+import com.ruoyi.business.mapper.BizQuestionMapper;
+import com.ruoyi.business.security.PythonQuestionVisibility;
+import com.ruoyi.common.utils.SecurityUtils;
+import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.business.domain.BizLessonQuestion;
 import com.ruoyi.business.service.IBizLessonQuestionService;
 
@@ -18,6 +22,7 @@ public class BizLessonQuestionServiceImpl implements IBizLessonQuestionService
 {
     @Autowired
     private BizLessonQuestionMapper bizLessonQuestionMapper;
+    @Autowired private BizQuestionMapper questionMapper;
 
     /**
      * 查询课程-题目关联
@@ -50,8 +55,10 @@ public class BizLessonQuestionServiceImpl implements IBizLessonQuestionService
      * @return 结果
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int insertBizLessonQuestion(BizLessonQuestion bizLessonQuestion)
     {
+        PythonQuestionVisibility.checkSelection(questionMapper.selectQuestionForUpdate(bizLessonQuestion.getQuestionId()), SecurityUtils.getUserId());
         return bizLessonQuestionMapper.insertBizLessonQuestion(bizLessonQuestion);
     }
 
@@ -62,8 +69,17 @@ public class BizLessonQuestionServiceImpl implements IBizLessonQuestionService
      * @return 结果
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int updateBizLessonQuestion(BizLessonQuestion bizLessonQuestion)
     {
+        BizLessonQuestion old = bizLessonQuestionMapper.selectBizLessonQuestionById(bizLessonQuestion.getId());
+        if (old == null) return 0;
+        Long question = bizLessonQuestion.getQuestionId();
+        Long lesson = bizLessonQuestion.getLessonId();
+        if ((question != null && !question.equals(old.getQuestionId())) || (lesson != null && !lesson.equals(old.getLessonId()))) {
+            PythonQuestionVisibility.checkSelection(questionMapper.selectQuestionForUpdate(
+                    question == null ? old.getQuestionId() : question), SecurityUtils.getUserId());
+        }
         return bizLessonQuestionMapper.updateBizLessonQuestion(bizLessonQuestion);
     }
 

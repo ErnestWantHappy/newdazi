@@ -159,6 +159,8 @@ class PracticalAttachmentConversionFailureTest
         assertTrue(sql.contains("normalized_retry_count < ?"));
         assertTrue(sql.contains("version_status = 'CURRENT'"));
         assertTrue(sql.contains("NOT LIKE '%该文件无法转换为预览%'"));
+        assertTrue(sql.contains("NOT LIKE '%作品页数必须在1至50页之间%'"));
+        assertTrue(sql.contains("NOT LIKE '%加密 PDF 无法生成页图%'"));
         assertTrue(sql.contains("LIMIT 200"));
         String release = configuration.getMappedStatement("com.ruoyi.business.mapper.PracticalArtifactMapper.releaseAttachmentNormalizationClaim")
                 .getBoundSql(java.util.Collections.singletonMap("attachmentId", 1L)).getSql();
@@ -258,6 +260,42 @@ class PracticalAttachmentConversionFailureTest
         org.mockito.Mockito.verify(artifactMapper).resetAttachmentForManualRetry(
                 org.mockito.ArgumentMatchers.eq(203L), org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.verify(proxy).convertAsync(203L);
+    }
+
+    @Test
+    void pageLimitErrorMaxesRetryCountImmediatelyAndBlocksDefaultRetry(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
+        String previousProfile = com.ruoyi.common.config.RuoYiConfig.getProfile();
+        new com.ruoyi.common.config.RuoYiConfig().setProfile(tempDir.toString());
+        try {
+            java.nio.file.Path relDir = tempDir.resolve("upload/student-answer-artifact/test");
+            java.nio.file.Files.createDirectories(relDir);
+            java.nio.file.Path pdfFile = relDir.resolve("overlimit.pdf");
+            java.nio.file.Files.write(pdfFile, new byte[]{'%', 'P', 'D', 'F'});
+
+            PracticalAttachment attachment = attachment(204L);
+            attachment.setFileKind("PDF");
+            attachment.setNormalizedStatus("converting");
+            attachment.setResourcePath("/profile/upload/student-answer-artifact/test/overlimit.pdf");
+            attachment.setNormalizedRetryCount(0);
+
+            PracticalPageRenderer renderer = org.mockito.Mockito.mock(PracticalPageRenderer.class);
+            ReflectionTestUtils.setField(service, "pageRenderer", renderer);
+            org.mockito.Mockito.when(artifactMapper.selectAttachmentById(204L)).thenReturn(attachment);
+            org.mockito.Mockito.when(renderer.render(org.mockito.ArgumentMatchers.eq(attachment),
+                    org.mockito.ArgumentMatchers.any()))
+                    .thenThrow(new com.ruoyi.common.exception.ServiceException("作品页数必须在1至50页之间"));
+
+            service.processClaimedAsync(204L);
+
+            assertEquals("failed", attachment.getNormalizedStatus());
+            assertEquals(3, attachment.getNormalizedRetryCount());
+            assertEquals("作品页数必须在1至50页之间", attachment.getNormalizedErrorMessage());
+            org.junit.jupiter.api.Assertions.assertFalse(service.retry(204L, true, false));
+            org.mockito.Mockito.verify(artifactMapper, org.mockito.Mockito.never())
+                    .resetAttachmentForManualRetry(org.mockito.ArgumentMatchers.eq(204L), org.mockito.ArgumentMatchers.any());
+        } finally {
+            new com.ruoyi.common.config.RuoYiConfig().setProfile(previousProfile);
+        }
     }
 
     private PracticalAttachment attachment(Long id)

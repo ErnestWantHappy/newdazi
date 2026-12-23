@@ -1,0 +1,129 @@
+{
+  "title": "光落之处，皆有回响",
+  "subtitle": "信息科技学业测评平台 · 电视广告大片",
+  "fps": 24,
+  "duration": 60.0,
+  "sampleTimes": {
+    "shot01": {
+      "shotId": "shot01",
+      "globalT": 3.2,
+      "localT": 3.2
+    },
+    "shot03": {
+      "shotId": "shot03",
+      "globalT": 15.8,
+      "localT": 3.8
+    },
+    "shot05": {
+      "shotId": "shot05",
+      "globalT": 31.4,
+      "localT": 4.4
+    },
+    "shot09": {
+      "shotId": "shot09",
+      "globalT": 57.6,
+      "localT": 3.6
+    }
+  },
+  "shots": [
+    {
+      "id": "shot01",
+      "name": "序幕 · 东海晨光与课桌",
+      "start": 0.0,
+      "end": 6.0,
+      "narration": "每一堂四十分钟的课，都藏着一次小小的出发。",
+      "narrationStart": 0.65,
+      "narrationEnd": 4.542,
+      "tag": "07:40 · 清晨教室",
+      "caption": "每一堂四十分钟的课，都藏着一次小小的出发"
+    },
+    {
+      "id": "shot02",
+      "name": "启幕 · 屏亮同频",
+      "start": 6.0,
+      "end": 12.0,
+      "narration": "从今天起，让教与学，轻盈同频。",
+      "narrationStart": 6.45,
+      "narrationEnd": 10.026,
+      "tag": "信息科技学业测评平台",
+      "caption": "从今天起，让教与学，轻盈同频"
+    },
+    {
+      "id": "shot03",
+      "name": "备课 · 电子教材与智能学伴",
+      "start": 12.0,
+      "end": 19.0,
+      "narration": "教材、课例与智能学伴随手可及，备课，从此从容不迫。",
+      "narrationStart": 12.45,
+      "narrationEnd": 17.971,
+      "tag": "16册教材 · 327课例 · 全8册智能学伴",
+      "caption": "准备，从此从容不迫"
+    },
+    {
+      "id": "shot04",
+      "name": "课堂 · 多维实践与打字实时榜",
+      "start": 19.0,
+      "end": 27.0,
+      "narration": "从指尖跃动的每一次敲击，到真实场景的动手创造。",
+      "narrationStart": 19.45,
+      "narrationEnd": 24.114,
+      "tag": "选择 · 判断 · 操作 · 打字实时榜",
+      "caption": "让练习，走进真实的任务"
+    },
+    {
+      "id": "shot05",
+      "name": "思维 · Python交互与画程流程图",
+      "start": 27.0,
+      "end": 35.0,
+      "narration": "在代码里验证猜想，在流程图里看见思维的形状。",
+      "narrationStart": 27.45,
+      "narrationEnd": 32.113,
+      "tag": "Python 交互终端 · 画程流程图 · 物联网实验",
+      "caption": "看见思维的形状"
+    },
+    {
+      "id": "shot06",
+      "name": "回应 · 精准批改与AI建议",
+      "start": 35.0,
+      "end": 42.0,
+      "narration": "有智能助手分担繁琐，更有老师的目光，认真回应每一份作品。",
+      "narrationStart": 35.45,
+      "narrationEnd": 40.915,
+      "tag": "多格式高清预览 · AI 辅助建议 · 教师确认",
+      "caption": "每一份作品，都值得认真回应"
+    },
+    {
+      "id": "shot07",
+      "name": "洞察 · 班级学情与个体成长",
+      "start": 42.0,
+      "end": 49.0,
+      "narration": "分数之外，看见每一个孩子独一无二的成长。",
+      "narrationStart": 42.45,
+      "narrationEnd": 46.377,
+      "tag": "多维学情 · 成长轨迹（演示数据）",
+      "caption": "看见每一个孩子独一无二的成长"
+    },
+    {
+      "id": "shot08",
+      "name": "协同 · 区域教研星河",
+      "start": 49.0,
+      "end": 54.0,
+      "narration": "从一间教室的微光，汇成一座城市的教研星河。",
+      "narrationStart": 49.45,
+      "narrationEnd": 53.729,
+      "tag": "区域抽测 · 教研协同",
+      "caption": "从一间教室，到一座城"
+    },
+    {
+      "id": "shot09",
+      "name": "落版 · 帆船启航",
+      "start": 54.0,
+      "end": 60.0,
+      "narration": "信息科技学业测评平台。光落之处，皆有回响。",
+      "narrationStart": 54.45,
+      "narrationEnd": 59.514,
+      "tag": "光落之处，皆有回响",
+      "caption": "信息科技学业测评平台"
+    }
+  ]
+}

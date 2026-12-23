@@ -10,7 +10,9 @@ import com.ruoyi.business.domain.BizLessonAssignment;
 import com.ruoyi.business.domain.BizLessonGuideSheetBinding;
 import com.ruoyi.business.domain.BizStudent;
 import com.ruoyi.business.domain.BizTeacherClass;
+import com.ruoyi.business.config.ClassroomRoomKey;
 import com.ruoyi.business.mapper.BizLessonAssignmentMapper;
+import com.ruoyi.business.mapper.BizLessonClassQuestionMapper;
 import com.ruoyi.business.mapper.BizLessonMapper;
 import com.ruoyi.business.mapper.BizStudentMapper;
 import com.ruoyi.business.mapper.BizStudentAnswerMapper;
@@ -59,6 +61,9 @@ public class GuideSheetAccessService
 
     @Autowired
     private ICountyExamService countyExamService;
+
+    @Autowired(required = false)
+    private BizLessonClassQuestionMapper lessonClassQuestionMapper;
 
     public BizGuideSheet requireVisibleTemplate(Long sheetId)
     {
@@ -299,6 +304,30 @@ public class GuideSheetAccessService
         return lessonDeptId;
     }
 
+    /**
+     * 机位确认、换机审批和相同文件核实会改动课堂管理状态，只允许管理员或本班管理教师。
+     * 课程创建者仅保留查看权限，不能跨班代管机位。
+     */
+    public Long requireManageableLessonClassDept(Long lessonId, String entryYear, String classCode)
+    {
+        Long deptId = requireViewableLessonClassDept(lessonId, entryYear, classCode);
+        Long userId = SecurityUtils.getUserId();
+        if (SecurityUtils.isAdmin(userId) || hasAdminRole())
+        {
+            return deptId;
+        }
+        BizTeacherClass teacherClass = new BizTeacherClass();
+        teacherClass.setUserId(userId);
+        teacherClass.setDeptId(deptId);
+        teacherClass.setEntryYear(entryYear == null ? "" : entryYear.trim());
+        teacherClass.setClassCode(normalizeClassCode(classCode));
+        if (teacherClassMapper.checkTeacherClassExists(teacherClass) <= 0)
+        {
+            throw new ServiceException("只能管理自己任教班级的本节机位和相同文件提醒");
+        }
+        return deptId;
+    }
+
     public BizStudent requireCurrentStudent()
     {
         BizStudent student = studentMapper.selectBizStudentByUserId(SecurityUtils.getUserId());
@@ -359,9 +388,11 @@ public class GuideSheetAccessService
                 }
             }
         }
-        // 推进后当前指派会移动到下一课；历史记录或真实答卷都能证明原课程班级范围。
+        // 推进后当前指派会移动到下一课；历史记录、真实答卷或已锁定班级绑定都能证明原课程班级范围。
         return lessonAssignmentMapper.countHistoricalAssignment(lessonId, entryYear, classCode, deptId) > 0
-                || studentAnswerMapper.existsLessonClassAnswer(lessonId, classCode, entryYear, deptId) > 0;
+                || studentAnswerMapper.existsLessonClassAnswer(lessonId, classCode, entryYear, deptId) > 0
+                || (lessonClassQuestionMapper != null
+                    && lessonClassQuestionMapper.countLockedByClass(lessonId, deptId, entryYear, classCode) > 0);
     }
 
     private void assertLessonEntryYear(BizLesson lesson, String entryYear)
@@ -399,6 +430,24 @@ public class GuideSheetAccessService
                 && StringUtils.equals(SecurityUtils.getUsername(), lesson.getCreateBy())));
     }
 
+    private boolean hasAdminRole()
+    {
+        try
+        {
+            com.ruoyi.common.core.domain.model.LoginUser loginUser = SecurityUtils.getLoginUser();
+            if (loginUser == null || loginUser.getUser() == null || loginUser.getUser().getRoles() == null)
+            {
+                return false;
+            }
+            return loginUser.getUser().getRoles().stream()
+                    .anyMatch(role -> role != null && "admin".equals(role.getRoleKey()));
+        }
+        catch (RuntimeException ex)
+        {
+            return false;
+        }
+    }
+
     private void assertStudent(BizStudent student)
     {
         if (student == null)
@@ -423,7 +472,7 @@ public class GuideSheetAccessService
 
     private String normalizeClassCode(String classCode)
     {
-        String normalized = StringUtils.trimToEmpty(classCode);
-        return normalized.endsWith("班") ? normalized.substring(0, normalized.length() - 1) : normalized;
+        String normalized = ClassroomRoomKey.normalizeClassCode(classCode);
+        return normalized == null ? "" : normalized;
     }
 }

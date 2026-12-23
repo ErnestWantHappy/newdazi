@@ -26,14 +26,14 @@
             <!-- 随机抽题数量设置 (仅模式2时显示) -->
             <el-row v-if="form.shuffleMode === 2" :gutter="10">
               <el-col :span="12">
-                <el-form-item label="选择题">
+                <el-form-item label="普通选择题">
                   <el-input-number 
                     v-model="form.randomChoiceCount" 
                     :min="0" 
-                    :max="choiceCount"
-                    :disabled="choiceCount === 0"
+                    :max="choicePoolStats.standaloneCount"
+                    :disabled="choicePoolStats.standaloneCount === 0"
                   />
-                  <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ choiceCount }} 道</span>
+                  <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ choicePoolStats.standaloneCount }} 道</span>
                 </el-form-item>
               </el-col>
               <el-col :span="12">
@@ -45,6 +45,16 @@
                     :disabled="judgmentCount === 0"
                   />
                   <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ judgmentCount }} 道</span>
+                </el-form-item>
+              </el-col>
+              <el-col v-if="choicePoolStats.contextGroupCount > 0" :span="24">
+                <el-form-item label="情境题组">
+                  <el-input-number
+                    v-model="form.randomContextCount"
+                    :min="0"
+                    :max="choicePoolStats.contextGroupCount"
+                  />
+                  <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ choicePoolStats.contextGroupCount }} 组（共 {{ choicePoolStats.contextQuestionCount }} 小题，0=全部必考）</span>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -260,6 +270,8 @@
 import QuestionMedia from '@/components/QuestionMedia/QuestionMedia.vue';
 import QuestionMediaPreviewDialog from '@/components/QuestionMedia/QuestionMediaPreviewDialog.vue';
 import { hasQuestionImages, slotImages } from '@/utils/questionMedia';
+import { getQuestionContext } from '@/api/business/questionContext';
+import { calculateChoicePoolStats, calculateChoiceEffectiveScore, hasInconsistentChoiceScores } from '@/utils/questionGroupShuffle';
 const mediaPreviewQuestion=ref(null);
 // 区域抽测组卷设计器 — 复制自教师端 designer.vue 并改造
 // 改造点：移除课程标题/第几课/指派班级，对接 countyExam API
@@ -287,6 +299,7 @@ const form = ref({
   shuffleMode: 0,
   randomChoiceCount: 0,
   randomJudgmentCount: 0,
+  randomContextCount: 0,
 });
 const selectedQuestions = ref([]);
 const persistedQuestionIds=ref(new Set());
@@ -306,6 +319,8 @@ const queryParams = ref({
   isAsc: 'desc',
 });
 
+const choicePoolStats = computed(() => calculateChoicePoolStats(selectedQuestions.value.filter(q => q.questionType === 'choice')));
+
 // 总分计算（与教师端逻辑一致）
 const totalScore = computed(() => {
   const choices = selectedQuestions.value.filter(q => q.questionType === 'choice');
@@ -314,13 +329,7 @@ const totalScore = computed(() => {
 
   let score = 0;
   score += others.reduce((sum, q) => sum + (q.questionScore || 0), 0);
-
-  if (form.value.shuffleMode === 2 && form.value.randomChoiceCount > 0) {
-    const count = Math.min(form.value.randomChoiceCount, choices.length);
-    score += choices.slice(0, count).reduce((sum, q) => sum + (q.questionScore || 0), 0);
-  } else {
-    score += choices.reduce((sum, q) => sum + (q.questionScore || 0), 0);
-  }
+  score += calculateChoiceEffectiveScore(choices, form.value.shuffleMode, form.value.randomChoiceCount, form.value.randomContextCount);
 
   if (form.value.shuffleMode === 2 && form.value.randomJudgmentCount > 0) {
     const count = Math.min(form.value.randomJudgmentCount, judgments.length);
@@ -345,7 +354,7 @@ const hasInconsistentScores = computed(() => {
     return arr.every(q => (q.questionScore || 0) === first);
   };
   
-  if (form.value.randomChoiceCount > 0 && choices.length > 0 && !isConsistent(choices)) return true;
+  if (hasInconsistentChoiceScores(choices, form.value.shuffleMode, form.value.randomChoiceCount, form.value.randomContextCount)) return true;
   if (form.value.randomJudgmentCount > 0 && judgments.length > 0 && !isConsistent(judgments)) return true;
   
   return false;
@@ -390,6 +399,7 @@ async function submitForm() {
     shuffleMode: form.value.shuffleMode,
     randomChoiceCount: form.value.randomChoiceCount,
     randomJudgmentCount: form.value.randomJudgmentCount,
+    randomContextCount: form.value.randomContextCount,
     totalScore: totalScore.value,
   });
   const questions = selectedQuestions.value.map((item, index) => ({
@@ -460,7 +470,7 @@ function isQuestionSelected(questionId) {
   return selectedQuestions.value.some(q => q.questionId === questionId);
 }
 
-function handleAddQuestion(row) {
+async function handleAddQuestion(row) {
     if (row.questionType === 'practical') {
         const hasPractical = selectedQuestions.value.some(q => q.questionType === 'practical');
         if (hasPractical) {
@@ -476,30 +486,54 @@ function handleAddQuestion(row) {
         }
     }
     if (!isQuestionSelected(row.questionId)) {
-        const newQuestion = {
-            questionId: row.questionId,
-            questionContent: row.questionContent,
-            questionType: row.questionType,
-            questionScore: 10,
-            orderNum: selectedQuestions.value.length + 1,
-            optionA: row.optionA,
-            optionB: row.optionB,
-            optionC: row.optionC,
-            optionD: row.optionD,
-            media: row.media,
-            answer: row.answer,
-            previewPath: row.previewPath,
-            typingDuration: row.typingDuration,
-            wordCount: row.wordCount,
-            scoringItems: row.scoringItems || [],
-        };
-        selectedQuestions.value.push(newQuestion);
+        const toPush = (row.contextId != null)
+            ? ((await getQuestionContext(row.contextId)).data?.questions || [row])
+            : [row];
+        let addedCount = 0;
+        for (const item of toPush) {
+            if (isQuestionSelected(item.questionId)) continue;
+            selectedQuestions.value.push({
+                questionId: item.questionId,
+                questionContent: item.questionContent,
+                questionType: item.questionType,
+                questionScore: 10,
+                orderNum: selectedQuestions.value.length + 1,
+                optionA: item.optionA,
+                optionB: item.optionB,
+                optionC: item.optionC,
+                optionD: item.optionD,
+                media: item.media,
+                contextId: item.contextId,
+                contextOrder: item.contextOrder,
+                contextTitle: item.contextTitle,
+                contextContent: item.contextContent,
+                contextMedia: item.contextMedia,
+                answer: item.answer,
+                previewPath: item.previewPath,
+                typingDuration: item.typingDuration,
+                wordCount: item.wordCount,
+                scoringItems: item.scoringItems || [],
+            });
+            addedCount++;
+        }
         sortQuestions();
-        proxy.$modal.msgSuccess("已添加");
+        proxy.$modal.msgSuccess(row.contextId != null && addedCount > 1 ? `已自动选入同情境的 ${addedCount} 道题目` : "已添加");
     }
 }
 
-function handleRemoveQuestion(row) {
+async function handleRemoveQuestion(row) {
+  if (row.contextId != null) {
+    const siblings = selectedQuestions.value.filter(q => q.contextId === row.contextId);
+    if (siblings.length > 1) {
+      try {
+        await proxy.$modal.confirm(`该题属于同一个共用情境（共 ${siblings.length} 小题），移除将同时移除整组情境题目，是否继续？`);
+      } catch {
+        return;
+      }
+      selectedQuestions.value = selectedQuestions.value.filter(q => q.contextId !== row.contextId);
+      return;
+    }
+  }
   const index = selectedQuestions.value.findIndex(q => q.questionId === row.questionId);
   if (index > -1) {
     selectedQuestions.value.splice(index, 1);
@@ -567,6 +601,7 @@ function initialize() {
       shuffleMode: exam.shuffleMode ?? 0,
       randomChoiceCount: exam.randomChoiceCount ?? 0,
       randomJudgmentCount: exam.randomJudgmentCount ?? 0,
+      randomContextCount: exam.randomContextCount ?? 0,
     };
     
     // 加载已有题目

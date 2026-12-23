@@ -119,6 +119,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="lessonId" column="lesson_id"/>
         <result property="questionScore" column="question_score"/>
         <result property="orderNum" column="order_num"/>
+        <result property="typingDurationOverride" column="typing_duration_override"/>
+        <result property="historical" column="historical"/>
+        <result property="bindingLocked" column="binding_locked"/>
         <result property="questionContent" column="question_content"/>
         <result property="questionType" column="question_type"/>
         <result property="optionA" column="option_a"/>
@@ -133,6 +136,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="practicalAllowedExtensions" column="practical_allowed_extensions"/>
         <result property="practicalMode" column="practical_mode"/>
         <result property="practicalImageMaxCount" column="practical_image_max_count"/>
+        <result property="contextId" column="context_id"/>
+        <result property="contextOrder" column="context_order"/>
+        <result property="contextTitle" column="context_title"/>
+        <result property="contextContent" column="context_content"/>
+        <result property="contextMediaJson" column="context_media_json"/>
         <collection property="scoringItems" ofType="com.ruoyi.business.domain.BizScoringItem">
             <id property="itemId" column="scoring_item_id"/>
             <result property="questionId" column="scoring_question_id"/>
@@ -165,6 +173,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             q.practical_allowed_extensions,
             q.practical_mode,
             q.practical_image_max_count,
+            q.context_id,
+            q.context_order,
+            qc.title AS context_title,
+            qc.content AS context_content,
+            qc.media_json AS context_media_json,
             si.item_id AS scoring_item_id,
             si.question_id AS scoring_question_id,
             si.item_name AS scoring_item_name,
@@ -173,6 +186,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM
             biz_lesson_question lq
                 LEFT JOIN biz_question q ON lq.question_id = q.question_id
+                LEFT JOIN biz_question_context qc ON q.context_id = qc.context_id
                 LEFT JOIN biz_scoring_item si ON q.question_id = si.question_id
         WHERE
             lq.lesson_id = #{lessonId}
@@ -180,6 +194,107 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             lq.order_num ASC,
             si.order_num ASC,
             si.item_id ASC
+    </select>
+
+    <select id="selectDetailsByLessonAndClass" resultMap="BizLessonQuestionDetailResult">
+        SELECT
+            binding_row.lesson_id,
+            binding_row.question_id,
+            binding_row.question_score,
+            binding_row.order_num,
+            binding_row.typing_duration_override,
+            CASE WHEN current_relation.id IS NULL THEN 1 ELSE 0 END AS historical,
+            CASE WHEN binding_row.locked_at IS NULL THEN 0 ELSE 1 END AS binding_locked,
+            q.question_content,
+            q.media_json,
+            q.question_type,
+            q.option_a,
+            q.option_b,
+            q.option_c,
+            q.option_d,
+            q.answer,
+            CASE WHEN q.question_type = 'typing'
+                 THEN COALESCE(binding_row.typing_duration_override, q.typing_duration)
+                 ELSE q.typing_duration END AS typing_duration,
+            q.word_count,
+            q.preview_path,
+            q.file_path,
+            q.practical_allowed_extensions,
+            q.practical_mode,
+            q.practical_image_max_count,
+            q.context_id,
+            q.context_order,
+            qc.title AS context_title,
+            qc.content AS context_content,
+            qc.media_json AS context_media_json,
+            si.item_id AS scoring_item_id,
+            si.question_id AS scoring_question_id,
+            si.item_name AS scoring_item_name,
+            si.item_score AS scoring_item_score,
+            si.order_num AS scoring_order_num
+        FROM biz_lesson_class_question binding_row
+        LEFT JOIN biz_lesson_question current_relation
+            ON current_relation.lesson_id = binding_row.lesson_id
+           AND current_relation.question_id = binding_row.question_id
+        LEFT JOIN biz_question q ON binding_row.question_id = q.question_id
+        LEFT JOIN biz_question_context qc ON q.context_id = qc.context_id
+        LEFT JOIN biz_scoring_item si ON q.question_id = si.question_id
+        WHERE binding_row.lesson_id = #{lessonId}
+          AND binding_row.dept_id = #{deptId}
+          AND binding_row.entry_year = #{entryYear}
+          AND binding_row.class_code = #{classCode}
+        ORDER BY binding_row.order_num ASC, binding_row.question_id ASC,
+                 si.order_num ASC, si.item_id ASC
+    </select>
+
+    <select id="selectPracticalQuestionForStudent" resultMap="BizLessonQuestionDetailResult">
+        SELECT
+            binding_row.lesson_id,
+            binding_row.question_id,
+            binding_row.question_score,
+            binding_row.order_num,
+            binding_row.typing_duration_override,
+            CASE WHEN current_relation.id IS NULL THEN 1 ELSE 0 END AS historical,
+            CASE WHEN binding_row.locked_at IS NULL THEN 0 ELSE 1 END AS binding_locked,
+            q.question_content,
+            q.media_json,
+            q.question_type,
+            q.option_a,
+            q.option_b,
+            q.option_c,
+            q.option_d,
+            q.answer,
+            q.typing_duration,
+            q.word_count,
+            q.preview_path,
+            q.file_path,
+            q.practical_allowed_extensions,
+            q.practical_mode,
+            q.practical_image_max_count,
+            si.item_id AS scoring_item_id,
+            si.question_id AS scoring_question_id,
+            si.item_name AS scoring_item_name,
+            si.item_score AS scoring_item_score,
+            si.order_num AS scoring_order_num
+        FROM biz_student student
+        INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+        INNER JOIN biz_lesson_class_question binding_row
+            ON binding_row.lesson_id = #{lessonId}
+           AND binding_row.question_id = #{questionId}
+           AND binding_row.dept_id = user_row.dept_id
+           AND binding_row.entry_year = student.entry_year
+           AND binding_row.class_code = CASE
+                 WHEN REPLACE(TRIM(student.class_code), '班', '') REGEXP '^[0-9]{1,2}$'
+                 THEN CAST(CAST(REPLACE(TRIM(student.class_code), '班', '') AS UNSIGNED) AS CHAR)
+                 ELSE REPLACE(TRIM(student.class_code), '班', '')
+               END COLLATE utf8mb4_general_ci
+        LEFT JOIN biz_lesson_question current_relation
+            ON current_relation.lesson_id = binding_row.lesson_id
+           AND current_relation.question_id = binding_row.question_id
+        INNER JOIN biz_question q ON q.question_id = binding_row.question_id AND q.question_type = 'practical'
+        LEFT JOIN biz_scoring_item si ON q.question_id = si.question_id
+        WHERE student.student_id = #{studentId}
+        ORDER BY si.order_num ASC, si.item_id ASC
     </select>
 
     <select id="selectQuestionIdsByLessonId" parameterType="java.lang.Long" resultType="java.lang.Long">

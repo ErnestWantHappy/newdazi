@@ -28,8 +28,10 @@ public class StudentFeedbackService {
     @Autowired private PracticalArtifactService artifacts;
     @Autowired private FlowchartMapper flowcharts;
     @Autowired private GuideSheetAccessService access;
+    @Autowired private ClassroomGuardService classroomGuardService;
     @Autowired private ClassroomTaskStateService states;
     @Autowired private ObjectMapper json;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     public BizStudent currentStudent() {
         BizStudent student = students.selectBizStudentByUserId(SecurityUtils.getUserId());
@@ -41,10 +43,15 @@ public class StudentFeedbackService {
 
     public List<Map<String,Object>> mine(Long lessonId) throws Exception {
         BizStudent student = currentStudent();
+        classroomGuardService.assertAllowed(student, lessonId, "READ", "学习反馈");
         List<BizStudentAnswer> own = answers.selectByStudentAndLesson(student.getStudentId(), lessonId);
         List<Map<String,Object>> result = new ArrayList<>();
         if (own == null || own.isEmpty()) return result;
-        Map<Long,BizLessonQuestionDetailVo> byId = questions.selectDetailsByLessonId(lessonId).stream()
+        List<BizLessonQuestionDetailVo> lessonQuestions = questionBindingService == null
+                ? questions.selectDetailsByLessonId(lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        lessonId, student.getDeptId(), student.getEntryYear(), student.getClassCode());
+        Map<Long,BizLessonQuestionDetailVo> byId = lessonQuestions.stream()
                 .collect(Collectors.toMap(BizLessonQuestionDetailVo::getQuestionId, q -> q, (a,b) -> a));
         for (BizStudentAnswer answer : own) {
             BizLessonQuestionDetailVo question = byId.get(answer.getQuestionId());

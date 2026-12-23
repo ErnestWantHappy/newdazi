@@ -35,6 +35,25 @@ public class StudentLessonQuestionVo
     private Integer practicalImageMaxCount;
     private List<PracticalQuestionMaterial> practicalMaterials = new ArrayList<PracticalQuestionMaterial>();
 
+    private Long contextId;
+    private Integer contextOrder;
+    private String contextTitle;
+    private String contextContent;
+    private String contextMediaJson;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getContextMediaJson() { return contextMediaJson; }
+    public void setContextMediaJson(String value) { contextMediaJson = value; }
+    public com.ruoyi.business.domain.QuestionMedia getContextMedia() { return com.ruoyi.business.utils.QuestionMediaCodec.parse(contextMediaJson); }
+
+    public Long getContextId() { return contextId; }
+    public void setContextId(Long contextId) { this.contextId = contextId; }
+    public Integer getContextOrder() { return contextOrder; }
+    public void setContextOrder(Integer contextOrder) { this.contextOrder = contextOrder; }
+    public String getContextTitle() { return contextTitle; }
+    public void setContextTitle(String contextTitle) { this.contextTitle = contextTitle; }
+    public String getContextContent() { return contextContent; }
+    public void setContextContent(String contextContent) { this.contextContent = contextContent; }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getLessonId() { return lessonId; }

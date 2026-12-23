@@ -426,6 +426,16 @@
                  and coalesce(a.normalized_last_retry_time, a.submit_time) &lt;= #{stuckBefore})
           )
           and ifnull(a.normalized_retry_count, 0) &lt; #{maxRetryCount}
+          and (a.preview_error_message IS NULL OR (
+                a.preview_error_message NOT LIKE '%该文件无法转换为预览%'
+            AND a.preview_error_message NOT LIKE '%作品页数必须在1至50页之间%'
+            AND a.preview_error_message NOT LIKE '%加密 PDF 无法生成页图%'
+          ))
+          and (a.normalized_error_message IS NULL OR (
+                a.normalized_error_message NOT LIKE '%该文件无法转换为预览%'
+            AND a.normalized_error_message NOT LIKE '%作品页数必须在1至50页之间%'
+            AND a.normalized_error_message NOT LIKE '%加密 PDF 无法生成页图%'
+          ))
         order by a.submit_time asc
     </select>
 </mapper>

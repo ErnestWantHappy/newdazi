@@ -35,6 +35,7 @@ public class ClassGroupingService {
     @Autowired private ClassroomTaskStateService taskStateService;
     @Autowired private StudentPresenceService presenceService;
     @Autowired private com.ruoyi.business.mapper.CollaborationMapper collaborationMapper;
+    @Autowired(required = false) private LessonClassQuestionBindingService questionBindingService;
 
     private void requireClass(Long userId, Long deptId, String entryYear, String classCode) {
         if (deptId == null || entryYear == null || classCode == null) {
@@ -294,7 +295,10 @@ public class ClassGroupingService {
         List<Long> studentIds = new ArrayList<>();
         for (Map<String,Object> student : students) studentIds.add(longValue(student.get("studentId")));
 
-        List<BizLessonQuestionDetailVo> questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+        List<BizLessonQuestionDetailVo> questions = questionBindingService == null
+                ? lessonQuestionMapper.selectDetailsByLessonId(lessonId)
+                : questionBindingService.selectQuestionsForClass(
+                        lessonId, deptId, entryYear, classCode);
         Set<Long> typingQuestionIds = new HashSet<>();
         Set<Long> theoryQuestionIds = new HashSet<>();
         Set<Long> practicalQuestionIds = new HashSet<>();

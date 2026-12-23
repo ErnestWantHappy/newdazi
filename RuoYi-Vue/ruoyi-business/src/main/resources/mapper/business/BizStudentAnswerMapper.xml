@@ -70,19 +70,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             preview_retry_count = IF(student_answer &lt;=&gt; VALUES(student_answer), preview_retry_count, VALUES(preview_retry_count)),
             preview_last_retry_time = IF(student_answer &lt;=&gt; VALUES(student_answer), preview_last_retry_time, VALUES(preview_last_retry_time)),
             preview_error_message = IF(student_answer &lt;=&gt; VALUES(student_answer), preview_error_message, VALUES(preview_error_message)),
-            <!-- 打字题(keepBestScore=true)整体择优：仅当新提交得分更高时，答案文本与成绩统计才整体采用新值；
-                 否则整体保留旧值，杜绝“文本是新的一次、分数是旧的一次”的错位。其余题型仍按最新提交覆盖。
-                 注意 score 必须放在本组最后赋值：MySQL 对 ON DUPLICATE KEY UPDATE 按顺序求值，
-                 后面的赋值会看到前面已更新的列，score 最后赋值可保证前面的比较读到的都是旧分。 -->
-            is_correct = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1), VALUES(is_correct), is_correct), VALUES(is_correct)),
-            answer_time = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1), VALUES(answer_time), answer_time), VALUES(answer_time)),
-            submit_time = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1), VALUES(submit_time), submit_time), VALUES(submit_time)),
-            typing_speed = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1), VALUES(typing_speed), typing_speed), VALUES(typing_speed)),
-            accuracy_rate = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1), VALUES(accuracy_rate), accuracy_rate), VALUES(accuracy_rate)),
-            completion_rate = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1), VALUES(completion_rate), completion_rate), VALUES(completion_rate)),
+            <!-- 打字题(keepBestScore=true)整体择优：分数更高优先，同分按速度更快、再按正确率更高；
+                 注意 score 与 typing_speed 必须放在靠后位置赋值：MySQL 对 ON DUPLICATE KEY UPDATE 按顺序求值，
+                 先更新非比较字段与 accuracy_rate，再更新 typing_speed，最后更新 score，确保前面比较读到旧值。 -->
+            is_correct = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1) OR (COALESCE(VALUES(score), -1) = COALESCE(score, -1) AND (COALESCE(VALUES(typing_speed), -1) &gt; COALESCE(typing_speed, -1) OR (COALESCE(VALUES(typing_speed), -1) = COALESCE(typing_speed, -1) AND COALESCE(VALUES(accuracy_rate), -1) &gt; COALESCE(accuracy_rate, -1)))), VALUES(is_correct), is_correct), VALUES(is_correct)),
+            answer_time = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1) OR (COALESCE(VALUES(score), -1) = COALESCE(score, -1) AND (COALESCE(VALUES(typing_speed), -1) &gt; COALESCE(typing_speed, -1) OR (COALESCE(VALUES(typing_speed), -1) = COALESCE(typing_speed, -1) AND COALESCE(VALUES(accuracy_rate), -1) &gt; COALESCE(accuracy_rate, -1)))), VALUES(answer_time), answer_time), VALUES(answer_time)),
+            submit_time = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1) OR (COALESCE(VALUES(score), -1) = COALESCE(score, -1) AND (COALESCE(VALUES(typing_speed), -1) &gt; COALESCE(typing_speed, -1) OR (COALESCE(VALUES(typing_speed), -1) = COALESCE(typing_speed, -1) AND COALESCE(VALUES(accuracy_rate), -1) &gt; COALESCE(accuracy_rate, -1)))), VALUES(submit_time), submit_time), VALUES(submit_time)),
+            completion_rate = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1) OR (COALESCE(VALUES(score), -1) = COALESCE(score, -1) AND (COALESCE(VALUES(typing_speed), -1) &gt; COALESCE(typing_speed, -1) OR (COALESCE(VALUES(typing_speed), -1) = COALESCE(typing_speed, -1) AND COALESCE(VALUES(accuracy_rate), -1) &gt; COALESCE(accuracy_rate, -1)))), VALUES(completion_rate), completion_rate), VALUES(completion_rate)),
             practical_artifact_id = COALESCE(VALUES(practical_artifact_id), practical_artifact_id),
             practical_version_id = COALESCE(VALUES(practical_version_id), practical_version_id),
-            student_answer = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1), VALUES(student_answer), student_answer), VALUES(student_answer)),
+            student_answer = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1) OR (COALESCE(VALUES(score), -1) = COALESCE(score, -1) AND (COALESCE(VALUES(typing_speed), -1) &gt; COALESCE(typing_speed, -1) OR (COALESCE(VALUES(typing_speed), -1) = COALESCE(typing_speed, -1) AND COALESCE(VALUES(accuracy_rate), -1) &gt; COALESCE(accuracy_rate, -1)))), VALUES(student_answer), student_answer), VALUES(student_answer)),
+            accuracy_rate = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1) OR (COALESCE(VALUES(score), -1) = COALESCE(score, -1) AND (COALESCE(VALUES(typing_speed), -1) &gt; COALESCE(typing_speed, -1) OR (COALESCE(VALUES(typing_speed), -1) = COALESCE(typing_speed, -1) AND COALESCE(VALUES(accuracy_rate), -1) &gt; COALESCE(accuracy_rate, -1)))), VALUES(accuracy_rate), accuracy_rate), VALUES(accuracy_rate)),
+            typing_speed = IF(#{keepBestScore} = TRUE, IF(COALESCE(VALUES(score), -1) &gt; COALESCE(score, -1) OR (COALESCE(VALUES(score), -1) = COALESCE(score, -1) AND COALESCE(VALUES(typing_speed), -1) &gt; COALESCE(typing_speed, -1)), VALUES(typing_speed), typing_speed), VALUES(typing_speed)),
             score = IF(#{keepBestScore} = TRUE, GREATEST(COALESCE(score, 0), COALESCE(VALUES(score), 0)), VALUES(score))
     </insert>
 
@@ -191,12 +190,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="countByQuestionIds" resultType="int">
-        SELECT COUNT(*)
-        FROM biz_student_answer
-        WHERE question_id IN
-        <foreach collection="questionIds" item="questionId" open="(" separator="," close=")">
-            #{questionId}
-        </foreach>
+        SELECT
+            (SELECT COUNT(*)
+             FROM biz_student_answer
+             WHERE question_id IN
+             <foreach collection="questionIds" item="questionId" open="(" separator="," close=")">
+                 #{questionId}
+             </foreach>)
+            +
+            (SELECT COUNT(*)
+             FROM biz_student_answer_orphan_archive
+             WHERE question_id IN
+             <foreach collection="questionIds" item="questionId" open="(" separator="," close=")">
+                 #{questionId}
+             </foreach>)
     </select>
 
     <select id="selectByLessonId" resultMap="BizStudentAnswerResult">
@@ -208,9 +215,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectByLessonAndClass" resultMap="BizStudentAnswerResult">
         SELECT a.* 
         FROM biz_student_answer a
-        INNER JOIN biz_lesson_question current_lq
-            ON current_lq.lesson_id = a.lesson_id
-           AND current_lq.question_id = a.question_id
         JOIN biz_student s ON a.student_id = s.student_id
         LEFT JOIN sys_user u ON s.user_id = u.user_id
         WHERE a.lesson_id = #{lessonId}
@@ -221,6 +225,33 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <if test="entryYear != null and entryYear != ''">
             AND s.entry_year = #{entryYear}
         </if>
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM biz_lesson_class_question binding
+                  WHERE binding.lesson_id = a.lesson_id
+                    AND binding.dept_id = #{deptId}
+                    AND binding.entry_year = s.entry_year
+                    AND binding.class_code = s.class_code
+                    AND binding.question_id = a.question_id
+              )
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = a.lesson_id
+                        AND class_binding.dept_id = #{deptId}
+                        AND class_binding.entry_year = s.entry_year
+                        AND class_binding.class_code = s.class_code
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_question current_lq
+                      WHERE current_lq.lesson_id = a.lesson_id
+                        AND current_lq.question_id = a.question_id
+                  )
+              )
+          )
     </select>
 
     <!-- 删除学生某课程的旧答题记录 -->
@@ -241,12 +272,36 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END) as correct_count,
             COUNT(*) as total_count
         FROM biz_student_answer a
-        INNER JOIN biz_lesson_question current_lq
-            ON current_lq.lesson_id = a.lesson_id
-           AND current_lq.question_id = a.question_id
         LEFT JOIN biz_student s ON a.student_id = s.student_id
         LEFT JOIN sys_user u ON s.user_id = u.user_id
         WHERE a.lesson_id = #{lessonId}
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM biz_lesson_class_question binding
+                  WHERE binding.lesson_id = a.lesson_id
+                    AND binding.dept_id = u.dept_id
+                    AND binding.entry_year = s.entry_year
+                    AND binding.class_code = s.class_code
+                    AND binding.question_id = a.question_id
+              )
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = a.lesson_id
+                        AND class_binding.dept_id = u.dept_id
+                        AND class_binding.entry_year = s.entry_year
+                        AND class_binding.class_code = s.class_code
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_question current_lq
+                      WHERE current_lq.lesson_id = a.lesson_id
+                        AND current_lq.question_id = a.question_id
+                  )
+              )
+          )
         GROUP BY a.student_id, u.nick_name, s.student_no, s.class_code
         ORDER BY total_score DESC, total_time ASC
     </select>
@@ -273,9 +328,40 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         先选出本年度出现过提交的课程，再一次聚合课程总分、学生得分和题型得分。
     -->
     <select id="selectHistoryScores" resultType="java.util.LinkedHashMap">
-        WITH selected_lesson AS (
+        WITH student_profile AS (
+            SELECT student.entry_year, student.class_code, user_row.dept_id
+            FROM biz_student student
+            INNER JOIN sys_user user_row ON user_row.user_id = student.user_id
+            WHERE student.student_id = #{studentId}
+        ),
+        class_binding AS (
+            SELECT binding.lesson_id, binding.question_id, binding.question_score
+            FROM biz_lesson_class_question binding
+            INNER JOIN student_profile profile
+                ON binding.dept_id = profile.dept_id
+               AND binding.entry_year = profile.entry_year
+               AND binding.class_code = profile.class_code
+        ),
+        allowed_question AS (
+            SELECT lesson_id, question_id, question_score
+            FROM class_binding
+            UNION ALL
+            SELECT lesson_question.lesson_id,
+                   lesson_question.question_id,
+                   lesson_question.question_score
+            FROM biz_lesson_question lesson_question
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM class_binding bound
+                WHERE bound.lesson_id = lesson_question.lesson_id
+            )
+        ),
+        selected_lesson AS (
             SELECT answer.lesson_id
             FROM biz_student_answer answer
+            INNER JOIN allowed_question allowed
+                ON allowed.lesson_id = answer.lesson_id
+               AND allowed.question_id = answer.question_id
             WHERE answer.student_id = #{studentId}
               AND answer.submit_time &gt;= #{startTime}
               AND answer.submit_time &lt; #{endTime}
@@ -299,32 +385,32 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                              THEN IFNULL(answer.score, 0) ELSE 0 END) AS flowchart_practical_score
             FROM biz_student_answer answer
             INNER JOIN selected_lesson selected ON selected.lesson_id = answer.lesson_id
-            INNER JOIN biz_lesson_question lesson_question
-                   ON lesson_question.lesson_id = answer.lesson_id
-                  AND lesson_question.question_id = answer.question_id
+            INNER JOIN allowed_question allowed
+                   ON allowed.lesson_id = answer.lesson_id
+                  AND allowed.question_id = answer.question_id
             INNER JOIN biz_question question ON question.question_id = answer.question_id
             WHERE answer.student_id = #{studentId}
             GROUP BY answer.lesson_id
         ),
         lesson_total AS (
-            SELECT lesson_question.lesson_id,
-                   SUM(IFNULL(lesson_question.question_score, 0)) AS total_score,
+            SELECT allowed.lesson_id,
+                   SUM(IFNULL(allowed.question_score, 0)) AS total_score,
                    SUM(CASE WHEN question.question_type = 'typing'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS typing_total,
+                            THEN IFNULL(allowed.question_score, 0) ELSE 0 END) AS typing_total,
                    SUM(CASE WHEN question.question_type IN ('choice', 'judgment')
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS theory_total,
+                            THEN IFNULL(allowed.question_score, 0) ELSE 0 END) AS theory_total,
                    SUM(CASE WHEN question.question_type = 'practical'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS practical_total,
+                            THEN IFNULL(allowed.question_score, 0) ELSE 0 END) AS practical_total,
                    SUM(CASE WHEN question.question_type = 'practical' AND IFNULL(question.practical_mode, 'FILE') = 'FILE'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS file_practical_total,
+                            THEN IFNULL(allowed.question_score, 0) ELSE 0 END) AS file_practical_total,
                    SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'PYTHON'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS python_practical_total,
+                            THEN IFNULL(allowed.question_score, 0) ELSE 0 END) AS python_practical_total,
                    SUM(CASE WHEN question.question_type = 'practical' AND question.practical_mode = 'FLOWCHART'
-                            THEN IFNULL(lesson_question.question_score, 0) ELSE 0 END) AS flowchart_practical_total
-            FROM biz_lesson_question lesson_question
-            INNER JOIN selected_lesson selected ON selected.lesson_id = lesson_question.lesson_id
-            INNER JOIN biz_question question ON question.question_id = lesson_question.question_id
-            GROUP BY lesson_question.lesson_id
+                            THEN IFNULL(allowed.question_score, 0) ELSE 0 END) AS flowchart_practical_total
+            FROM allowed_question allowed
+            INNER JOIN selected_lesson selected ON selected.lesson_id = allowed.lesson_id
+            INNER JOIN biz_question question ON question.question_id = allowed.question_id
+            GROUP BY allowed.lesson_id
         )
         <!-- 分母与分项满分都取课程全部题目：学生漏做的题按 0 分计入，避免分母比各分项之和大。 -->
         SELECT lesson.lesson_id AS lessonId,
@@ -346,10 +432,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectWrongQuestions" resultType="com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo">
         SELECT 
-            lq.lesson_id AS lessonId, 
-            lq.question_id AS questionId, 
-            COALESCE(lq.question_score, 0) AS questionScore, 
-            lq.order_num AS orderNum,
+            a.lesson_id AS lessonId,
+            a.question_id AS questionId,
+            COALESCE(binding.question_score, current_lq.question_score, 0) AS questionScore,
+            COALESCE(binding.order_num, current_lq.order_num) AS orderNum,
             q.question_content AS questionContent, 
             q.question_type AS questionType,
             q.media_json AS mediaJson,
@@ -365,7 +451,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             q.file_path AS filePath,
             a.student_answer AS studentAnswer
         FROM biz_student_answer a
-        INNER JOIN biz_lesson_question lq ON a.question_id = lq.question_id AND a.lesson_id = lq.lesson_id
+        LEFT JOIN biz_student student ON student.student_id = a.student_id
+        LEFT JOIN sys_user user_row ON user_row.user_id = student.user_id
+        LEFT JOIN biz_lesson_class_question binding
+            ON binding.lesson_id = a.lesson_id
+           AND binding.dept_id = user_row.dept_id
+           AND binding.entry_year = student.entry_year
+           AND binding.class_code = student.class_code
+           AND binding.question_id = a.question_id
+        LEFT JOIN biz_lesson_question current_lq
+            ON current_lq.lesson_id = a.lesson_id
+           AND current_lq.question_id = a.question_id
         INNER JOIN biz_question q ON a.question_id = q.question_id
         WHERE a.student_id = #{studentId}
           AND a.is_correct = 0
@@ -373,6 +469,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           <if test="lessonId != null">
              AND a.lesson_id = #{lessonId}
           </if>
+          AND (
+              binding.id IS NOT NULL
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = a.lesson_id
+                        AND class_binding.dept_id = user_row.dept_id
+                        AND class_binding.entry_year = student.entry_year
+                        AND class_binding.class_code = student.class_code
+                  )
+                  AND current_lq.id IS NOT NULL
+              )
+          )
         ORDER BY a.submit_time DESC
     </select>
 
@@ -408,7 +518,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             fs.submission_id AS flowchartSubmissionId,
             fs.version_no AS versionNo,
             a.score AS score,
-            lq.question_score AS maxScore,
+            COALESCE(binding_row.question_score, current_relation.question_score) AS maxScore,
             a.submit_time AS submitTime,
             COALESCE(state.task_state,
                 CASE WHEN a.answer_id IS NULL AND ps.submission_id IS NULL THEN 'NOT_ENTERED'
@@ -451,11 +561,33 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
               ORDER BY candidate.score DESC, candidate.judged_at DESC, candidate.submission_id DESC
               LIMIT 1
           )
-        INNER JOIN biz_lesson_question lq ON lq.question_id = #{questionId} AND lq.lesson_id = #{lessonId}
-        INNER JOIN biz_question q ON q.question_id = lq.question_id
+        LEFT JOIN biz_lesson_class_question binding_row
+          ON binding_row.lesson_id = #{lessonId}
+         AND binding_row.dept_id = #{deptId}
+         AND binding_row.entry_year = #{entryYear}
+         AND binding_row.class_code = #{classCode}
+         AND binding_row.question_id = #{questionId}
+        LEFT JOIN biz_lesson_question current_relation
+          ON current_relation.question_id = #{questionId}
+         AND current_relation.lesson_id = #{lessonId}
+        INNER JOIN biz_question q ON q.question_id = #{questionId}
         WHERE s.class_code = #{classCode}
           AND s.entry_year = #{entryYear}
           AND u.dept_id = #{deptId}
+          AND (
+              binding_row.id IS NOT NULL
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = #{lessonId}
+                        AND class_binding.dept_id = #{deptId}
+                        AND class_binding.entry_year = #{entryYear}
+                        AND class_binding.class_code = #{classCode}
+                  )
+                  AND current_relation.id IS NOT NULL
+              )
+          )
         ORDER BY CAST(s.student_no AS UNSIGNED) ASC
     </select>
 
@@ -498,14 +630,41 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             ROUND(AVG(CASE WHEN q.question_type = 'typing' THEN a.accuracy_rate ELSE NULL END), 1) AS avgAccuracyRate,
             ROUND(AVG(CASE WHEN q.question_type = 'typing' THEN a.completion_rate ELSE NULL END), 1) AS avgCompletionRate
         FROM biz_student_answer a
+        LEFT JOIN biz_student student ON student.student_id = a.student_id
+        LEFT JOIN sys_user user_row ON user_row.user_id = student.user_id
         LEFT JOIN biz_lesson l ON a.lesson_id = l.lesson_id
-        INNER JOIN biz_lesson_question lq
-            ON lq.lesson_id = a.lesson_id AND lq.question_id = a.question_id
         INNER JOIN biz_question q ON a.question_id = q.question_id
         WHERE a.student_id = #{studentId}
         <if test="lessonId != null">
             AND a.lesson_id = #{lessonId}
         </if>
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM biz_lesson_class_question binding
+                  WHERE binding.lesson_id = a.lesson_id
+                    AND binding.dept_id = user_row.dept_id
+                    AND binding.entry_year = student.entry_year
+                    AND binding.class_code = student.class_code
+                    AND binding.question_id = a.question_id
+              )
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = a.lesson_id
+                        AND class_binding.dept_id = user_row.dept_id
+                        AND class_binding.entry_year = student.entry_year
+                        AND class_binding.class_code = student.class_code
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_question current_lq
+                      WHERE current_lq.lesson_id = a.lesson_id
+                        AND current_lq.question_id = a.question_id
+                  )
+              )
+          )
         GROUP BY a.student_id, a.lesson_id, l.lesson_title, l.lesson_num
         ORDER BY l.lesson_num
     </select>
@@ -533,9 +692,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             ROUND(AVG(CASE WHEN q.question_type = 'typing' THEN a.accuracy_rate ELSE NULL END), 1) AS avgAccuracyRate,
             ROUND(AVG(CASE WHEN q.question_type = 'typing' THEN a.completion_rate ELSE NULL END), 1) AS avgCompletionRate
         FROM biz_student_answer a
+        LEFT JOIN biz_student student ON student.student_id = a.student_id
+        LEFT JOIN sys_user user_row ON user_row.user_id = student.user_id
         LEFT JOIN biz_lesson l ON a.lesson_id = l.lesson_id
-        INNER JOIN biz_lesson_question lq
-            ON lq.lesson_id = a.lesson_id AND lq.question_id = a.question_id
         INNER JOIN biz_question q ON a.question_id = q.question_id
         WHERE a.student_id IN
         <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
@@ -547,6 +706,33 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 #{lessonId}
             </foreach>
         </if>
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM biz_lesson_class_question binding
+                  WHERE binding.lesson_id = a.lesson_id
+                    AND binding.dept_id = user_row.dept_id
+                    AND binding.entry_year = student.entry_year
+                    AND binding.class_code = student.class_code
+                    AND binding.question_id = a.question_id
+              )
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = a.lesson_id
+                        AND class_binding.dept_id = user_row.dept_id
+                        AND class_binding.entry_year = student.entry_year
+                        AND class_binding.class_code = student.class_code
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_question current_lq
+                      WHERE current_lq.lesson_id = a.lesson_id
+                        AND current_lq.question_id = a.question_id
+                  )
+              )
+          )
         GROUP BY a.student_id, a.lesson_id, l.lesson_title, l.lesson_num
         ORDER BY a.student_id, l.lesson_num
     </select>
@@ -654,7 +840,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             s.student_no, 
             s.class_code as class_name,
             a.question_id,
-            lq.order_num,
+            COALESCE(binding_row.order_num, current_lq.order_num) AS order_num,
             a.student_answer,
             a.is_correct,
             a.score,
@@ -664,16 +850,50 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         LEFT JOIN (
             SELECT a1.*
             FROM biz_student_answer a1
-            INNER JOIN biz_lesson_question current_lq
-                ON current_lq.lesson_id = a1.lesson_id
-               AND current_lq.question_id = a1.question_id
+            WHERE a1.lesson_id = #{lessonId}
+              AND (
+                  EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question binding
+                      WHERE binding.lesson_id = #{lessonId}
+                        AND binding.dept_id = #{deptId}
+                        AND binding.entry_year = #{entryYear}
+                        AND binding.class_code = #{classCode}
+                        AND binding.question_id = a1.question_id
+                  )
+                  OR (
+                      NOT EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_class_question class_binding
+                          WHERE class_binding.lesson_id = #{lessonId}
+                            AND class_binding.dept_id = #{deptId}
+                            AND class_binding.entry_year = #{entryYear}
+                            AND class_binding.class_code = #{classCode}
+                      )
+                      AND EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_question current_relation
+                          WHERE current_relation.lesson_id = a1.lesson_id
+                            AND current_relation.question_id = a1.question_id
+                      )
+                  )
+              )
         ) a ON s.student_id = a.student_id AND a.lesson_id = #{lessonId}
-        LEFT JOIN biz_lesson_question lq ON a.question_id = lq.question_id AND lq.lesson_id = #{lessonId}
+        LEFT JOIN biz_lesson_class_question binding_row
+            ON binding_row.lesson_id = #{lessonId}
+           AND binding_row.dept_id = #{deptId}
+           AND binding_row.entry_year = #{entryYear}
+           AND binding_row.class_code = #{classCode}
+           AND binding_row.question_id = a.question_id
+        LEFT JOIN biz_lesson_question current_lq
+            ON current_lq.lesson_id = #{lessonId}
+           AND current_lq.question_id = a.question_id
         LEFT JOIN biz_question q ON a.question_id = q.question_id
         WHERE s.class_code = #{classCode} 
           AND s.entry_year = #{entryYear}
           AND u.dept_id = #{deptId}
-        ORDER BY CAST(s.student_no AS UNSIGNED) ASC, lq.order_num ASC
+        ORDER BY CAST(s.student_no AS UNSIGNED) ASC,
+                 COALESCE(binding_row.order_num, current_lq.order_num) ASC
     </select>
 
     <!-- 查询某课程有答题记录的班级列表（用于批改页面班级选择） -->
@@ -686,20 +906,101 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             COUNT(DISTINCT CASE WHEN q.question_type = 'practical' AND NULLIF(TRIM(a.student_answer), '') IS NOT NULL AND a.score IS NULL THEN a.student_id END) AS practicalUngraded
         FROM biz_student_answer a
         JOIN biz_student s ON a.student_id = s.student_id
-        INNER JOIN biz_lesson_question lq
-            ON lq.lesson_id = a.lesson_id AND lq.question_id = a.question_id
+        LEFT JOIN sys_user u ON s.user_id = u.user_id
         JOIN biz_question q ON a.question_id = q.question_id
         WHERE a.lesson_id = #{lessonId}
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM biz_lesson_class_question binding
+                  WHERE binding.lesson_id = a.lesson_id
+                    AND binding.dept_id = u.dept_id
+                    AND binding.entry_year = s.entry_year
+                    AND binding.class_code = s.class_code
+                    AND binding.question_id = a.question_id
+              )
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = a.lesson_id
+                        AND class_binding.dept_id = u.dept_id
+                        AND class_binding.entry_year = s.entry_year
+                        AND class_binding.class_code = s.class_code
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_question lq
+                      WHERE lq.lesson_id = a.lesson_id
+                        AND lq.question_id = a.question_id
+                  )
+              )
+          )
         GROUP BY s.class_code, s.entry_year
         ORDER BY s.entry_year DESC, s.class_code ASC
     </select>
 
     <select id="selectClassStatusByLesson" resultType="java.util.HashMap">
-        WITH latest_answer AS (
-            SELECT MAX(answer_id) AS answer_id
-            FROM biz_student_answer
-            WHERE lesson_id = #{lessonId}
-            GROUP BY student_id, lesson_id, question_id
+        WITH class_scope AS (
+            SELECT DISTINCT
+                la.class_code AS classCode,
+                la.entry_year AS entryYear,
+                la.dept_id AS deptId
+            FROM biz_lesson_assignment la
+            WHERE la.lesson_id = #{lessonId}
+              AND (la.dept_id = #{deptId} OR la.dept_id IS NULL)
+            UNION
+            SELECT DISTINCT
+                binding.class_code AS classCode,
+                binding.entry_year AS entryYear,
+                binding.dept_id AS deptId
+            FROM biz_lesson_class_question binding
+            WHERE binding.lesson_id = #{lessonId}
+              AND binding.dept_id = #{deptId}
+              AND binding.locked_at IS NOT NULL
+            UNION
+            SELECT DISTINCT
+                s.class_code AS classCode,
+                s.entry_year AS entryYear,
+                u.dept_id AS deptId
+            FROM biz_student_answer a
+            INNER JOIN biz_student s ON a.student_id = s.student_id
+            INNER JOIN sys_user u ON s.user_id = u.user_id
+            INNER JOIN biz_teacher_class tc
+                ON s.entry_year = tc.entry_year
+               AND s.class_code = tc.class_code
+               AND u.dept_id = tc.dept_id
+            WHERE a.lesson_id = #{lessonId}
+              AND u.dept_id = #{deptId}
+              AND tc.user_id = #{teacherUserId}
+              AND tc.dept_id = #{deptId}
+              AND (
+                  EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question binding
+                      WHERE binding.lesson_id = a.lesson_id
+                        AND binding.dept_id = u.dept_id
+                        AND binding.entry_year = s.entry_year
+                        AND binding.class_code = s.class_code
+                        AND binding.question_id = a.question_id
+                  )
+                  OR (
+                      NOT EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_class_question class_binding
+                          WHERE class_binding.lesson_id = a.lesson_id
+                            AND class_binding.dept_id = u.dept_id
+                            AND class_binding.entry_year = s.entry_year
+                            AND class_binding.class_code = s.class_code
+                      )
+                      AND EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_question current_lq
+                          WHERE current_lq.lesson_id = a.lesson_id
+                            AND current_lq.question_id = a.question_id
+                      )
+                  )
+              )
         )
         SELECT
             class_scope.classCode AS classCode,
@@ -729,36 +1030,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                        OR p.performance_id IS NOT NULL)
                 THEN s.student_id
             END) AS scoreReadyCount
-        FROM (
-            SELECT DISTINCT
-                la.class_code AS classCode,
-                la.entry_year AS entryYear
-            FROM biz_lesson_assignment la
-            WHERE la.lesson_id = #{lessonId}
-              AND (la.dept_id = #{deptId} OR la.dept_id IS NULL)
-            UNION
-            SELECT DISTINCT
-                s.class_code AS classCode,
-                s.entry_year AS entryYear
-            FROM biz_student_answer a
-            INNER JOIN latest_answer latest ON latest.answer_id = a.answer_id
-            INNER JOIN biz_lesson_question current_lq
-                ON current_lq.lesson_id = a.lesson_id
-               AND current_lq.question_id = a.question_id
-            INNER JOIN biz_student s ON a.student_id = s.student_id
-            INNER JOIN sys_user u ON s.user_id = u.user_id
-            INNER JOIN biz_teacher_class tc
-                ON s.entry_year = tc.entry_year
-                AND s.class_code = tc.class_code
-                AND u.dept_id = tc.dept_id
-            WHERE a.lesson_id = #{lessonId}
-              AND u.dept_id = #{deptId}
-              AND tc.user_id = #{teacherUserId}
-              AND tc.dept_id = #{deptId}
-        ) class_scope
+        FROM class_scope
         INNER JOIN biz_teacher_class tc
             ON class_scope.entryYear = tc.entry_year
             AND class_scope.classCode = tc.class_code
+            AND class_scope.deptId = tc.dept_id
             AND tc.user_id = #{teacherUserId}
             AND tc.dept_id = #{deptId}
         LEFT JOIN biz_student s
@@ -767,15 +1043,36 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         LEFT JOIN sys_user u
             ON s.user_id = u.user_id
             AND u.dept_id = tc.dept_id
-        LEFT JOIN (
-            SELECT a1.*
-            FROM biz_student_answer a1
-            INNER JOIN latest_answer latest ON latest.answer_id = a1.answer_id
-            INNER JOIN biz_lesson_question current_lq
-                ON current_lq.lesson_id = a1.lesson_id
-               AND current_lq.question_id = a1.question_id
-            WHERE a1.lesson_id = #{lessonId}
-        ) ans ON ans.student_id = s.student_id
+        LEFT JOIN biz_student_answer ans
+            ON ans.student_id = s.student_id
+           AND ans.lesson_id = #{lessonId}
+           AND (
+               EXISTS (
+                   SELECT 1
+                   FROM biz_lesson_class_question binding
+                   WHERE binding.lesson_id = ans.lesson_id
+                     AND binding.dept_id = tc.dept_id
+                     AND binding.entry_year = class_scope.entryYear
+                     AND binding.class_code = class_scope.classCode
+                     AND binding.question_id = ans.question_id
+               )
+               OR (
+                   NOT EXISTS (
+                       SELECT 1
+                       FROM biz_lesson_class_question class_binding
+                       WHERE class_binding.lesson_id = #{lessonId}
+                         AND class_binding.dept_id = tc.dept_id
+                         AND class_binding.entry_year = class_scope.entryYear
+                         AND class_binding.class_code = class_scope.classCode
+                   )
+                   AND EXISTS (
+                       SELECT 1
+                       FROM biz_lesson_question current_lq
+                       WHERE current_lq.lesson_id = ans.lesson_id
+                         AND current_lq.question_id = ans.question_id
+                   )
+               )
+           )
         LEFT JOIN biz_question q ON ans.question_id = q.question_id
         LEFT JOIN biz_classroom_performance p
             ON p.student_id = s.student_id
@@ -794,10 +1091,34 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         LEFT JOIN (
             SELECT DISTINCT a.student_id
             FROM biz_student_answer a
-            INNER JOIN biz_lesson_question current_lq
-                ON current_lq.lesson_id = a.lesson_id
-               AND current_lq.question_id = a.question_id
             WHERE a.lesson_id = #{lessonId}
+              AND (
+                  EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question binding
+                      WHERE binding.lesson_id = #{lessonId}
+                        AND binding.dept_id = #{deptId}
+                        AND binding.entry_year = #{entryYear}
+                        AND binding.class_code = #{classCode}
+                        AND binding.question_id = a.question_id
+                  )
+                  OR (
+                      NOT EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_class_question class_binding
+                          WHERE class_binding.lesson_id = #{lessonId}
+                            AND class_binding.dept_id = #{deptId}
+                            AND class_binding.entry_year = #{entryYear}
+                            AND class_binding.class_code = #{classCode}
+                      )
+                      AND EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_question current_lq
+                          WHERE current_lq.lesson_id = a.lesson_id
+                            AND current_lq.question_id = a.question_id
+                      )
+                  )
+              )
               AND (EXISTS (SELECT 1 FROM biz_question counted_q WHERE counted_q.question_id = a.question_id AND counted_q.question_type &lt;&gt; 'practical')
                    OR NULLIF(TRIM(a.student_answer), '') IS NOT NULL OR a.score IS NOT NULL OR a.practical_version_id IS NOT NULL OR a.practical_artifact_id IS NOT NULL)
         ) ans ON ans.student_id = s.student_id
@@ -815,15 +1136,39 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         SELECT EXISTS(
             SELECT 1
             FROM biz_student_answer a
-            INNER JOIN biz_lesson_question current_lq
-                ON current_lq.lesson_id = a.lesson_id
-               AND current_lq.question_id = a.question_id
             INNER JOIN biz_student s ON s.student_id = a.student_id
             INNER JOIN sys_user u ON u.user_id = s.user_id
             WHERE a.lesson_id = #{lessonId}
               AND s.entry_year = #{entryYear}
               AND s.class_code = #{classCode}
               AND u.dept_id = #{deptId}
+              AND (
+                  EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question binding
+                      WHERE binding.lesson_id = #{lessonId}
+                        AND binding.dept_id = #{deptId}
+                        AND binding.entry_year = #{entryYear}
+                        AND binding.class_code = #{classCode}
+                        AND binding.question_id = a.question_id
+                  )
+                  OR (
+                      NOT EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_class_question class_binding
+                          WHERE class_binding.lesson_id = #{lessonId}
+                            AND class_binding.dept_id = #{deptId}
+                            AND class_binding.entry_year = #{entryYear}
+                            AND class_binding.class_code = #{classCode}
+                      )
+                      AND EXISTS (
+                          SELECT 1
+                          FROM biz_lesson_question current_lq
+                          WHERE current_lq.lesson_id = a.lesson_id
+                            AND current_lq.question_id = a.question_id
+                      )
+                  )
+              )
             LIMIT 1
         )
     </select>
@@ -831,9 +1176,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectRecoverablePracticalAnswersForRetry" resultMap="BizStudentAnswerResult">
         SELECT a.*
         FROM biz_student_answer a
-        INNER JOIN biz_lesson_question current_lq
-            ON current_lq.lesson_id = a.lesson_id
-           AND current_lq.question_id = a.question_id
         INNER JOIN biz_question q ON q.question_id = a.question_id
         WHERE q.question_type = 'practical'
           AND a.practical_version_id IS NULL
@@ -855,9 +1197,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectRecoverablePracticalAnswersForManualRetry" resultMap="BizStudentAnswerResult">
         SELECT a.*
         FROM biz_student_answer a
-        INNER JOIN biz_lesson_question current_lq
-            ON current_lq.lesson_id = a.lesson_id
-           AND current_lq.question_id = a.question_id
         INNER JOIN biz_question q ON q.question_id = a.question_id
         INNER JOIN biz_student s ON s.student_id = a.student_id
         INNER JOIN sys_user u ON u.user_id = s.user_id
@@ -868,6 +1207,33 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           AND s.class_code = #{classCode}
           AND s.entry_year = #{entryYear}
           AND u.dept_id = #{deptId}
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM biz_lesson_class_question binding
+                  WHERE binding.lesson_id = #{lessonId}
+                    AND binding.dept_id = #{deptId}
+                    AND binding.entry_year = #{entryYear}
+                    AND binding.class_code = #{classCode}
+                    AND binding.question_id = #{questionId}
+              )
+              OR (
+                  NOT EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_class_question class_binding
+                      WHERE class_binding.lesson_id = #{lessonId}
+                        AND class_binding.dept_id = #{deptId}
+                        AND class_binding.entry_year = #{entryYear}
+                        AND class_binding.class_code = #{classCode}
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM biz_lesson_question current_lq
+                      WHERE current_lq.lesson_id = #{lessonId}
+                        AND current_lq.question_id = #{questionId}
+                  )
+              )
+          )
           AND a.student_answer IS NOT NULL
           AND a.student_answer != ''
           AND (LOWER(a.student_answer) LIKE '%.docx' OR LOWER(a.student_answer) LIKE '%.doc')

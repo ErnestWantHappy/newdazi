@@ -25,7 +25,9 @@ import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.common.utils.file.MimeTypeUtils;
 import com.ruoyi.business.domain.BizStudent;
 import com.ruoyi.business.mapper.BizStudentMapper;
+import com.ruoyi.business.service.ClassroomGuardService;
 import com.ruoyi.business.service.PasswordSecurityService;
+import com.ruoyi.framework.web.service.PermissionService;
 import com.ruoyi.framework.web.service.TokenService;
 import com.ruoyi.system.service.ISysUserService;
 
@@ -50,6 +52,12 @@ public class SysProfileController extends BaseController
     @Autowired
     private PasswordSecurityService passwordSecurityService;
 
+    @Autowired
+    private ClassroomGuardService classroomGuardService;
+
+    @Autowired
+    private PermissionService permissionService;
+
     /**
      * 个人信息
      */
@@ -72,6 +80,7 @@ public class SysProfileController extends BaseController
     public AjaxResult updateProfile(@RequestBody SysUser user)
     {
         LoginUser loginUser = getLoginUser();
+        assertStudentProfileSeatAllowed(loginUser, "修改个人信息");
         SysUser currentUser = loginUser.getUser();
         currentUser.setNickName(user.getNickName());
         currentUser.setEmail(user.getEmail());
@@ -116,7 +125,7 @@ public class SysProfileController extends BaseController
             catch (com.ruoyi.common.exception.ServiceException ex)
             {
                 passwordSecurityService.recordSelfChange(student, loginUser.getUser(), false, ex.getMessage());
-                return error(ex.getMessage());
+                return ex.getCode() != null ? AjaxResult.error(ex.getCode(), ex.getMessage()) : error(ex.getMessage());
             }
         }
         if (!SecurityUtils.matchesPassword(oldPassword, password))
@@ -167,6 +176,7 @@ public class SysProfileController extends BaseController
         if (!file.isEmpty())
         {
             LoginUser loginUser = getLoginUser();
+            assertStudentProfileSeatAllowed(loginUser, "修改头像");
             String avatar = FileUploadUtils.upload(RuoYiConfig.getAvatarPath(), file, MimeTypeUtils.IMAGE_EXTENSION, true);
             if (userService.updateUserAvatar(loginUser.getUserId(), avatar))
             {
@@ -184,5 +194,23 @@ public class SysProfileController extends BaseController
             }
         }
         return error("上传图片异常，请联系管理员");
+    }
+
+    /** 学生本节机位保护未通过时，禁止修改个人资料或头像。 */
+    private void assertStudentProfileSeatAllowed(LoginUser loginUser, String resourceHint)
+    {
+        if (loginUser == null || loginUser.getUser() == null || loginUser.getUser().isAdmin())
+        {
+            return;
+        }
+        if (permissionService != null && permissionService.hasAnyRoles("admin,teacher,researcher"))
+        {
+            return;
+        }
+        BizStudent student = bizStudentMapper.selectBizStudentByUserId(loginUser.getUserId());
+        if (student != null && classroomGuardService != null)
+        {
+            classroomGuardService.assertCurrentLessonAllowed(student, "PROFILE", resourceHint);
+        }
     }
 }

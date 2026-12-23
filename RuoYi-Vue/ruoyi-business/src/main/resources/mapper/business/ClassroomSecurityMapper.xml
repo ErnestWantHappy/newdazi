@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.business.mapper.ClassroomSecurityMapper">
+
+    <select id="selectGuard" resultType="java.util.LinkedHashMap">
+        SELECT lesson_id AS lessonId, dept_id AS deptId, entry_year AS entryYear,
+               class_code AS classCode, enabled, room_name AS roomName,
+               confirmed_by AS confirmedBy, confirmed_at AS confirmedAt,
+               updated_by AS updatedBy, updated_at AS updatedAt
+        FROM biz_lesson_seat_guard
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+    </select>
+
+    <select id="selectGuardForUpdate" resultType="java.util.LinkedHashMap">
+        SELECT lesson_id AS lessonId, dept_id AS deptId, entry_year AS entryYear,
+               class_code AS classCode, enabled, room_name AS roomName,
+               confirmed_by AS confirmedBy, confirmed_at AS confirmedAt
+        FROM biz_lesson_seat_guard
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+        FOR UPDATE
+    </select>
+
+    <insert id="confirmGuard">
+        INSERT INTO biz_lesson_seat_guard
+            (lesson_id, dept_id, entry_year, class_code, enabled, room_name,
+             confirmed_by, confirmed_at, updated_by)
+        VALUES
+            (#{lessonId}, #{deptId}, #{entryYear}, #{classCode}, 1, #{roomName},
+             #{teacherId}, NOW(), #{teacherId})
+        ON DUPLICATE KEY UPDATE
+            enabled = 1,
+            room_name = VALUES(room_name),
+            confirmed_by = VALUES(confirmed_by),
+            confirmed_at = NOW(),
+            updated_by = VALUES(updated_by)
+    </insert>
+
+    <update id="updateGuardEnabled">
+        UPDATE biz_lesson_seat_guard
+        SET enabled = #{enabled}, updated_by = #{teacherId}
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+    </update>
+
+    <delete id="deleteAuthorizations">
+        DELETE FROM biz_lesson_seat_authorization
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+    </delete>
+
+    <insert id="insertAuthorization">
+        INSERT INTO biz_lesson_seat_authorization
+            (lesson_id, dept_id, entry_year, class_code, student_id, device_id,
+             room_name, seat_name, local_ip, approved_by, approved_at)
+        VALUES
+            (#{lessonId}, #{deptId}, #{entryYear}, #{classCode}, #{studentId}, #{deviceId},
+             #{roomName}, #{seatName}, #{localIp}, #{teacherId}, NOW())
+    </insert>
+
+    <update id="updateAuthorizationDevice">
+        UPDATE biz_lesson_seat_authorization
+        SET device_id = #{deviceId}, room_name = #{roomName}, seat_name = #{seatName},
+            local_ip = #{localIp}, approved_by = #{teacherId}, approved_at = NOW()
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+          AND student_id = #{studentId}
+    </update>
+
+    <select id="selectAuthorizations" resultType="java.util.LinkedHashMap">
+        SELECT a.student_id AS studentId, u.nick_name AS studentName,
+               a.device_id AS deviceId, a.room_name AS roomName,
+               a.seat_name AS seatName, a.local_ip AS localIp,
+               a.approved_by AS approvedBy, a.approved_at AS approvedAt
+        FROM biz_lesson_seat_authorization a
+        JOIN biz_student s ON s.student_id = a.student_id
+        LEFT JOIN sys_user u ON u.user_id = s.user_id
+        WHERE a.lesson_id = #{lessonId} AND a.dept_id = #{deptId}
+          AND a.entry_year = #{entryYear} AND a.class_code = #{classCode}
+        ORDER BY s.student_no, a.student_id
+    </select>
+
+    <select id="selectAuthorization" resultType="java.util.LinkedHashMap">
+        SELECT student_id AS studentId, device_id AS deviceId, room_name AS roomName,
+               seat_name AS seatName, local_ip AS localIp, approved_by AS approvedBy,
+               approved_at AS approvedAt
+        FROM biz_lesson_seat_authorization
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+          AND student_id = #{studentId}
+    </select>
+
+    <select id="selectAuthorizationByDevice" resultType="java.util.LinkedHashMap">
+        SELECT student_id AS studentId, device_id AS deviceId
+        FROM biz_lesson_seat_authorization
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+          AND device_id = #{deviceId}
+    </select>
+
+    <select id="selectAuthorizationsByLocalIp" resultType="java.util.LinkedHashMap">
+        SELECT student_id AS studentId, device_id AS deviceId, local_ip AS localIp
+        FROM biz_lesson_seat_authorization
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+          AND local_ip = #{localIp}
+    </select>
+
+    <update id="cancelPendingRequests">
+        UPDATE biz_lesson_seat_request
+        SET status = 'CANCELLED', handled_by = #{teacherId}, handled_at = NOW(),
+            handle_note = #{note}
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+          AND student_id = #{studentId} AND status = 'PENDING'
+    </update>
+
+    <update id="cancelAllPendingRequests">
+        UPDATE biz_lesson_seat_request
+        SET status = 'CANCELLED', handled_by = #{teacherId}, handled_at = NOW(),
+            handle_note = #{note}
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+          AND status = 'PENDING'
+    </update>
+
+    <insert id="insertRequest">
+        INSERT INTO biz_lesson_seat_request
+            (lesson_id, dept_id, entry_year, class_code, student_id, device_id,
+             room_name, seat_name, local_ip, reason)
+        VALUES
+            (#{lessonId}, #{deptId}, #{entryYear}, #{classCode}, #{studentId}, #{deviceId},
+             #{roomName}, #{seatName}, #{localIp}, #{reason})
+    </insert>
+
+    <select id="selectLatestPendingRequest" resultType="java.util.LinkedHashMap">
+        SELECT request_id AS requestId, student_id AS studentId, device_id AS deviceId,
+               room_name AS roomName, seat_name AS seatName, local_ip AS localIp,
+               reason, requested_at AS requestedAt
+        FROM biz_lesson_seat_request
+        WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+          AND entry_year = #{entryYear} AND class_code = #{classCode}
+          AND student_id = #{studentId} AND status = 'PENDING'
+        ORDER BY request_id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectRequests" resultType="java.util.LinkedHashMap">
+        SELECT r.request_id AS requestId, r.student_id AS studentId,
+               u.nick_name AS studentName, s.student_no AS studentNo,
+               r.device_id AS deviceId, r.room_name AS roomName,
+               r.seat_name AS seatName, r.local_ip AS localIp,
+               r.status, r.reason, r.requested_at AS requestedAt,
+               r.handled_by AS handledBy, r.handled_at AS handledAt,
+               r.handle_note AS handleNote,
+               a.device_id AS currentDeviceId, a.room_name AS currentRoomName,
+               a.seat_name AS currentSeatName, a.local_ip AS currentLocalIp
+        FROM biz_lesson_seat_request r
+        JOIN biz_student s ON s.student_id = r.student_id
+        LEFT JOIN sys_user u ON u.user_id = s.user_id
+        LEFT JOIN biz_lesson_seat_authorization a
+          ON a.lesson_id = r.lesson_id AND a.dept_id = r.dept_id
+         AND a.entry_year = r.entry_year AND a.class_code = r.class_code
+         AND a.student_id = r.student_id
+        WHERE r.lesson_id = #{lessonId} AND r.dept_id = #{deptId}
+          AND r.entry_year = #{entryYear} AND r.class_code = #{classCode}
+        ORDER BY CASE WHEN r.status = 'PENDING' THEN 0 ELSE 1 END,
+                 r.requested_at DESC, r.request_id DESC
+        LIMIT 80
+    </select>
+
+    <select id="selectRequestForUpdate" resultType="java.util.LinkedHashMap">
+        SELECT request_id AS requestId, lesson_id AS lessonId, dept_id AS deptId,
+               entry_year AS entryYear, class_code AS classCode, student_id AS studentId,
+               device_id AS deviceId, room_name AS roomName, seat_name AS seatName,
+               local_ip AS localIp, status, reason
+        FROM biz_lesson_seat_request
+        WHERE request_id = #{requestId}
+        FOR UPDATE
+    </select>
+
+    <select id="selectRequest" resultType="java.util.LinkedHashMap">
+        SELECT request_id AS requestId, lesson_id AS lessonId, dept_id AS deptId,
+               entry_year AS entryYear, class_code AS classCode, student_id AS studentId,
+               device_id AS deviceId, room_name AS roomName, seat_name AS seatName,
+               local_ip AS localIp, status, reason
+        FROM biz_lesson_seat_request
+        WHERE request_id = #{requestId}
+    </select>
+
+    <update id="resolveRequest">
+        UPDATE biz_lesson_seat_request
+        SET status = #{status}, handled_by = #{teacherId}, handled_at = NOW(),
+            handle_note = #{note}
+        WHERE request_id = #{requestId} AND status = 'PENDING'
+    </update>
+
+    <insert id="insertAccessLog">
+        INSERT INTO biz_lesson_seat_access_log
+            (lesson_id, dept_id, entry_year, class_code, student_id, device_id,
+             room_name, seat_name, local_ip, action, resource_hint, allowed, reason)
+        SELECT #{lessonId}, #{deptId}, #{entryYear}, #{classCode}, #{studentId}, #{deviceId},
+               #{roomName}, #{seatName}, #{localIp}, #{action}, #{resourceHint}, #{allowed}, #{reason}
+        FROM DUAL
+        WHERE NOT EXISTS (
+            SELECT 1 FROM biz_lesson_seat_access_log
+            WHERE lesson_id = #{lessonId} AND dept_id = #{deptId}
+              AND entry_year = #{entryYear} AND class_code = #{classCode}
+              AND student_id = #{studentId} AND action = #{action}
+              AND COALESCE(device_id, '') = COALESCE(#{deviceId}, '')
+              AND occurred_at &gt;= DATE_SUB(NOW(), INTERVAL 30 SECOND)
+        )
+    </insert>
+
+    <select id="selectAccessLogs" resultType="java.util.LinkedHashMap">
+        SELECT l.log_id AS logId, l.student_id AS studentId,
+               u.nick_name AS studentName, s.student_no AS studentNo,
+               l.device_id AS deviceId, l.room_name AS roomName,
+               l.seat_name AS seatName, l.local_ip AS localIp,
+               l.action, l.resource_hint AS resourceHint,
+               l.allowed, l.reason, l.occurred_at AS occurredAt
+        FROM biz_lesson_seat_access_log l
+        JOIN biz_student s ON s.student_id = l.student_id
+        LEFT JOIN sys_user u ON u.user_id = s.user_id
+        WHERE l.lesson_id = #{lessonId} AND l.dept_id = #{deptId}
+          AND l.entry_year = #{entryYear} AND l.class_code = #{classCode}
+        ORDER BY l.occurred_at DESC, l.log_id DESC
+        LIMIT 120
+    </select>
+
+    <select id="selectAcknowledgedDuplicateShas" resultType="java.lang.String">
+        SELECT sha256
+        FROM biz_practical_duplicate_ack
+        WHERE dept_id = #{deptId} AND entry_year = #{entryYear}
+          AND class_code = #{classCode} AND lesson_id = #{lessonId}
+          AND question_id = #{questionId}
+    </select>
+
+    <insert id="upsertDuplicateAck">
+        INSERT INTO biz_practical_duplicate_ack
+            (dept_id, entry_year, class_code, lesson_id, question_id, sha256,
+             acknowledged_by, acknowledged_at)
+        VALUES
+            (#{deptId}, #{entryYear}, #{classCode}, #{lessonId}, #{questionId}, #{sha256},
+             #{teacherId}, NOW())
+        ON DUPLICATE KEY UPDATE
+            acknowledged_by = VALUES(acknowledged_by), acknowledged_at = NOW()
+    </insert>
+</mapper>

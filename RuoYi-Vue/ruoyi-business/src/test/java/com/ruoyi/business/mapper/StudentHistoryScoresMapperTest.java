@@ -125,6 +125,26 @@ class StudentHistoryScoresMapperTest
         assertEquals(0, historyOf(5L).size());
     }
 
+    @Test
+    void historicalBindingKeepsOldQuestionWhenTemplateWasReplaced() throws Exception
+    {
+        seedLesson(990500L, "云存储", new String[][]{
+                {"practical", "FILE", "50"}, {"practical", "FILE", "100"}});
+        seedAnswer(6L, 990500L, questionId(990500L, 1), "40", "2026-12-23 08:40:00");
+        try (Connection connection = sqlSessionFactory.getConfiguration().getEnvironment().getDataSource().getConnection();
+             Statement statement = connection.createStatement())
+        {
+            statement.executeUpdate("INSERT INTO biz_lesson_class_question"
+                    + "(lesson_id, dept_id, entry_year, class_code, question_id, question_score, order_num) VALUES "
+                    + "(990500, 9, '2026', '1', " + questionId(990500L, 1) + ", 50, 1)");
+        }
+
+        Map<String, Object> row = historyOf(6L).get(0);
+        assertEquals(50L, number(row.get("totalScore")));
+        assertEquals(40L, number(row.get("myScore")));
+        assertEquals("40/50", row.get("practicalScore"));
+    }
+
     private List<Map<String, Object>> historyOf(Long studentId)
     {
         try (SqlSession session = sqlSessionFactory.openSession())
@@ -183,10 +203,19 @@ class StudentHistoryScoresMapperTest
     {
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement())
         {
+            statement.executeUpdate("CREATE TABLE sys_user(user_id INTEGER PRIMARY KEY, dept_id INTEGER)");
+            statement.executeUpdate("CREATE TABLE biz_student(student_id INTEGER PRIMARY KEY, user_id INTEGER, entry_year VARCHAR(20), class_code VARCHAR(20))");
             statement.executeUpdate("CREATE TABLE biz_lesson(lesson_id INTEGER PRIMARY KEY, lesson_title VARCHAR(200))");
             statement.executeUpdate("CREATE TABLE biz_question(question_id INTEGER PRIMARY KEY, question_type VARCHAR(20), practical_mode VARCHAR(20))");
             statement.executeUpdate("CREATE TABLE biz_lesson_question(lesson_id INTEGER, question_id INTEGER, question_score INTEGER, order_num INTEGER)");
+            statement.executeUpdate("CREATE TABLE biz_lesson_class_question(lesson_id INTEGER, dept_id INTEGER, entry_year VARCHAR(20), class_code VARCHAR(20), question_id INTEGER, question_score INTEGER, order_num INTEGER)");
             statement.executeUpdate("CREATE TABLE biz_student_answer(student_id INTEGER, lesson_id INTEGER, question_id INTEGER, score INTEGER, submit_time INTEGER)");
+            for (int studentId = 1; studentId <= 6; studentId++)
+            {
+                statement.executeUpdate("INSERT INTO sys_user(user_id, dept_id) VALUES (" + studentId + ", 9)");
+                statement.executeUpdate("INSERT INTO biz_student(student_id, user_id, entry_year, class_code) VALUES ("
+                        + studentId + ", " + studentId + ", '2026', '1')");
+            }
         }
     }
 

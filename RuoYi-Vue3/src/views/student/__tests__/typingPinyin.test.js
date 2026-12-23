@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
 import {
   buildTypingPinyinSegments,
   createTypingPinyinSegments,
@@ -146,4 +148,30 @@ test('隐藏题目不做转换，重置后回到默认隐藏', async () => {
   controller.reset()
   assert.equal(controller.isVisible(4), false)
   assert.equal(controller.segmentsFor(question).length, 0)
+})
+
+test('展开拼音后整组汉字与注音同步切换已打、当前、错字和未打颜色', () => {
+  const source = readFileSync(new URL('../index.vue', import.meta.url), 'utf8')
+  assert.match(source, /<ruby[\s\S]*?class="typing-ruby"[\s\S]*?:class="getCharClass\(q\.questionId, segment\.start\)"/)
+  assert.ok(source.includes('.text-content .typing-ruby.char-pending rt'))
+  assert.ok(source.includes('.text-content .typing-ruby.char-current rt'))
+  assert.ok(source.includes('.text-content .typing-ruby.char-correct rt'))
+  assert.ok(source.includes('.text-content .typing-ruby.char-error rt'))
+
+  const fnStart = source.indexOf('function getCharClass(qid, idx)')
+  const fnEnd = source.indexOf('// ================== 理论测试逻辑')
+  const ctx = vm.createContext({
+    answers: { value: { 1: '测x' } },
+    allQuestions: { value: [{ questionId: 1, questionContent: '测试原文' }] },
+    typingStates: { value: { 1: { started: true, submitted: false } } }
+  })
+  vm.runInContext(source.slice(fnStart, fnEnd), ctx)
+
+  assert.equal(ctx.getCharClass(1, 0), 'char-correct')
+  assert.equal(ctx.getCharClass(1, 1), 'char-error')
+  assert.equal(ctx.getCharClass(1, 2), 'char-pending char-current')
+  assert.equal(ctx.getCharClass(1, 3), 'char-pending')
+
+  ctx.typingStates.value[1].submitted = true
+  assert.equal(ctx.getCharClass(1, 2), 'char-pending')
 })

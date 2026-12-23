@@ -73,3 +73,15 @@ scripts/*/__pycache__/
 # 本机 ZCode 会话计划等工具产物，不提交
 /.zcode/
 /.antigravity_progress.md
+
+# 2026-12-23 增补：宣传片成片体积超 GitHub 单文件 100MB 限制（4K/1080p 母版最大 2.2GB），
+# 成片不进仓库；方案、字幕、脚本、封面等小文件保留。交付文件另行归档。
+*.mp4
+*.webm
+*.mov
+/promo-v2/delivery/
+
+# 宣传片工程目录内安装的依赖，与 RuoYi-Vue3 一样不提交
+/promo-cinema-v2/node_modules/
+/promo-cinematic/node_modules/
+/promo-tv-cinema/node_modules/

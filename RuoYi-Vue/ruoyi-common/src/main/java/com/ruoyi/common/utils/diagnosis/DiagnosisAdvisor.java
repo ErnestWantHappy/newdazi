@@ -25,7 +25,7 @@ public final class DiagnosisAdvisor
             return new DiagnosisAdvice("security", "warning",
                     "权限边界已拦截本次请求；请核对操作账号、学校和班级范围，持续出现时排查越权尝试");
         }
-        if (containsAny(errorMsg, "已有作答记录", "已有答题", "历史成绩", "不能删除", "删除保护", "不可删除")
+        if (containsAny(errorMsg, "已有作答记录", "已有答题", "历史成绩", "不能删除", "不能直接删除", "删除保护", "不可删除")
                 || containsAny(errorMsg, "班级不属于", "班级不存在")
                 || containsAny(errorMsg, "需达到", "未达到", "请选择", "请至少选择", "不能修改题目分值")
                 || (operUrl.contains("/business/lesson") && errorMsg.contains("课程不存在")))
@@ -33,7 +33,7 @@ public final class DiagnosisAdvisor
             return new DiagnosisAdvice("business", "info",
                     "这是正常业务规则保护与安全拦截，不属于系统故障；按页面提示调整即可");
         }
-        if (containsAny(errorMsg, "账号已存在", "生成的登录账号", "Excel 内登录账号"))
+        if (containsAny(errorMsg, "账号已存在", "生成登录账号", "生成的登录账号", "Excel 内登录账号"))
         {
             return new DiagnosisAdvice("business", "info",
                     "入学年份+班级+学号组合重复；检查 Excel 是否重复行或与现有学生撞号");

@@ -4,6 +4,8 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.business.constant.ResearchActivityConstants;
@@ -31,6 +33,9 @@ import com.ruoyi.common.utils.StringUtils;
 @Service
 public class ResourceAccessService
 {
+    private static final Pattern NORMALIZED_ATTACHMENT_ID_PATTERN =
+            Pattern.compile("-attachment-([1-9]\\d{0,17})-", Pattern.CASE_INSENSITIVE);
+
     @Autowired private DataLabAccessService dataLabAccessService;
     @Autowired
     private ResourceAccessMapper resourceAccessMapper;
@@ -52,6 +57,9 @@ public class ResourceAccessService
 
     @Autowired
     private BizLessonMapper lessonMapper;
+
+    @Autowired
+    private ClassroomGuardService classroomGuardService;
 
     /**
      * 校验当前登录用户能否读取资源，并返回统一的数据库资源路径。
@@ -94,10 +102,10 @@ public class ResourceAccessService
             throw new ServiceException("导学单作品只能通过专用接口读取");
         }
 
-        Long answerId = resolveStudentAnswerId(resource);
+        Long answerId = resolveIndexedStudentAnswerId(resource);
         if (answerId != null && answerId > 0)
         {
-            assertStudentAnswerAccess(studentAnswerMapper.selectById(answerId), loginUser);
+            assertStudentAnswerAccess(studentAnswerMapper.selectById(answerId), loginUser, resource);
             return resource;
         }
 
@@ -143,6 +151,18 @@ public class ResourceAccessService
             return resource;
         }
 
+        // 仅当以上快速索引分支全部未命中且路径为页图格式时，才查询页图 JSON 字段；
+        // 若路径含 -attachment-<id>- 标记则优先按主键精准校验，未命中再兜底全表扫描。
+        if (isNormalizedPageImageResource(lowerResource))
+        {
+            Long jsonAnswerId = resolveStudentAnswerIdByResourceJson(resource);
+            if (jsonAnswerId != null && jsonAnswerId > 0)
+            {
+                assertStudentAnswerAccess(studentAnswerMapper.selectById(jsonAnswerId), loginUser, resource);
+                return resource;
+            }
+        }
+
         // 通用上传没有独立归属表：先按路径反查题目归属，创建者和同校管理员可读；
         // 仍查不到归属（如旧草稿无任何业务记录）时，只有管理员放行，学生和其他教师一律拒绝。
         Map<String, Object> questionOwner = resourceAccessMapper.selectQuestionOwnerByResource(resource);
@@ -166,19 +186,66 @@ public class ResourceAccessService
 
     /**
      * 四条索引查询分别取最大 answer_id，保持原 UNION ALL 的“取最新归属”语义；
-     * JSON 页图只在四条全部未命中时兜底，避免每次资源请求都做全表扫描。
+     * JSON 页图扫描延后到题目/抽测/豁免等快速索引分支之后再兜底。
      */
-    private Long resolveStudentAnswerId(String resource)
+    private Long resolveIndexedStudentAnswerId(String resource)
     {
         Long answerId = resourceAccessMapper.selectAnswerIdByAnswerText(resource);
         answerId = maxAnswerId(answerId, resourceAccessMapper.selectAnswerIdByPreviewPath(resource));
         answerId = maxAnswerId(answerId, resourceAccessMapper.selectAttachmentAnswerIdByResourcePath(resource));
         answerId = maxAnswerId(answerId, resourceAccessMapper.selectAttachmentAnswerIdByPreviewPath(resource));
-        if (answerId == null || answerId <= 0L)
-        {
-            answerId = resourceAccessMapper.selectStudentAnswerIdByResourceJson(resource);
-        }
         return answerId;
+    }
+
+    private Long resolveStudentAnswerIdByResourceJson(String resource)
+    {
+        Long attachmentId = extractNormalizedAttachmentId(resource);
+        if (attachmentId != null)
+        {
+            Long fastAnswerId = resourceAccessMapper.selectStudentAnswerIdByAttachmentAndResourceJson(
+                    attachmentId, resource);
+            if (fastAnswerId != null && fastAnswerId > 0)
+            {
+                return fastAnswerId;
+            }
+        }
+        return resourceAccessMapper.selectStudentAnswerIdByResourceJson(resource);
+    }
+
+    private Long extractNormalizedAttachmentId(String resource)
+    {
+        if (StringUtils.isEmpty(resource))
+        {
+            return null;
+        }
+        Matcher matcher = NORMALIZED_ATTACHMENT_ID_PATTERN.matcher(resource);
+        String matched = null;
+        // 取路径最后一次匹配，避免父目录或原文件名偶发包含相同片段。
+        while (matcher.find())
+        {
+            matched = matcher.group(1);
+        }
+        if (matched == null)
+        {
+            return null;
+        }
+        try
+        {
+            long id = Long.parseLong(matched);
+            return id > 0 ? id : null;
+        }
+        catch (NumberFormatException e)
+        {
+            return null;
+        }
+    }
+
+    private boolean isNormalizedPageImageResource(String lowerResource)
+    {
+        return lowerResource.endsWith(".png")
+                || lowerResource.endsWith(".jpg")
+                || lowerResource.endsWith(".jpeg")
+                || lowerResource.endsWith(".webp");
     }
 
     private Long maxAnswerId(Long left, Long right)
@@ -211,7 +278,7 @@ public class ResourceAccessService
         throw new ServiceException("无权访问该免抽测申请附件");
     }
 
-    private void assertStudentAnswerAccess(BizStudentAnswer answer, LoginUser loginUser)
+    private void assertStudentAnswerAccess(BizStudentAnswer answer, LoginUser loginUser, String resource)
     {
         if (answer == null)
         {
@@ -221,6 +288,7 @@ public class ResourceAccessService
         BizStudent currentStudent = studentMapper.selectBizStudentByUserId(loginUser.getUserId());
         if (currentStudent != null && currentStudent.getStudentId().equals(answer.getStudentId()))
         {
+            classroomGuardService.assertAllowed(currentStudent, answer.getLessonId(), "READ", resource);
             return;
         }
         if (isAdmin(loginUser))

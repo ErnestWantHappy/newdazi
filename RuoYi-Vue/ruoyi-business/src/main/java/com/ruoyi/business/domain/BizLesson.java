@@ -56,6 +56,9 @@ public class BizLesson extends BaseEntity
     /** 随机抽取判断题数量 (模式2时有效) */
     private Integer randomJudgmentCount;
 
+    /** 随机抽取情境组数量 (模式2时有效) */
+    private Integer randomContextCount;
+
     /**
      * 课程用途：assessment=测评课（默认），attendance=考勤课。
      * 考勤课允许 0 题、不绑导学单；后续加题后可升级为测评课。
@@ -191,6 +194,14 @@ public class BizLesson extends BaseEntity
 
     public void setRandomJudgmentCount(Integer randomJudgmentCount) {
         this.randomJudgmentCount = randomJudgmentCount;
+    }
+
+    public Integer getRandomContextCount() {
+        return randomContextCount;
+    }
+
+    public void setRandomContextCount(Integer randomContextCount) {
+        this.randomContextCount = randomContextCount;
     }
 
     public String getLessonMode() {

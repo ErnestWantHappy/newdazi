@@ -28,7 +28,19 @@
           and attachment.preview_path = #{resource}
     </select>
 
-    <!-- 多页作品的页图路径只存在 JSON 中；仅当前四条索引查询都未命中时才走这里。 -->
+    <!-- 页图路径包含 -attachment-<id>- 时，优先按主键精准定位后再校验 JSON_CONTAINS，
+         避免大表全表扫描且防止伪造路径越权。 -->
+    <select id="selectStudentAnswerIdByAttachmentAndResourceJson" resultType="java.lang.Long">
+        select v.source_answer_id
+        from biz_practical_attachment attachment
+        inner join biz_practical_submission_version v on v.version_id = attachment.version_id
+        where attachment.attachment_id = #{attachmentId}
+          and v.source_answer_id is not null
+          and JSON_CONTAINS(attachment.normalized_pages_json, JSON_QUOTE(#{resource}))
+        limit 1
+    </select>
+
+    <!-- 多页作品的页图路径只存在 JSON 中；仅当前四条索引与主键快路径均未命中时才兜底全表扫描。 -->
     <select id="selectStudentAnswerIdByResourceJson" resultType="java.lang.Long">
         select max(v.source_answer_id)
         from biz_practical_attachment attachment
@@ -97,10 +109,34 @@
             on a.entry_year = s.entry_year
            and a.class_code = s.class_code
            and a.dept_id = u.dept_id
-        inner join biz_lesson_question lq
-            on lq.lesson_id = a.lesson_id
-           and lq.question_id = #{questionId}
         where s.student_id = #{studentId}
+          and (
+              exists (
+                  select 1
+                  from biz_lesson_class_question b
+                  where b.lesson_id = a.lesson_id
+                    and b.dept_id = a.dept_id
+                    and b.entry_year = a.entry_year
+                    and b.class_code = a.class_code
+                    and b.question_id = #{questionId}
+              )
+              or (
+                  not exists (
+                      select 1
+                      from biz_lesson_class_question b2
+                      where b2.lesson_id = a.lesson_id
+                        and b2.dept_id = a.dept_id
+                        and b2.entry_year = a.entry_year
+                        and b2.class_code = a.class_code
+                  )
+                  and exists (
+                      select 1
+                      from biz_lesson_question lq
+                      where lq.lesson_id = a.lesson_id
+                        and lq.question_id = #{questionId}
+                  )
+              )
+          )
     </select>
 
     <select id="countCountyQuestionResource" resultType="int">

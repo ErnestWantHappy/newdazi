@@ -64,6 +64,39 @@
               :alt="`答卷第 ${pageIndex + 1} 页`"
             />
           </div>
+          <div
+            v-else-if="isHtmlWork"
+            v-loading="htmlPreviewLoading"
+            class="county-html-preview"
+            :class="{ 'is-expanded': htmlPreviewExpanded }"
+          >
+            <div class="html-preview-toolbar">
+              <el-radio-group v-model="htmlPreviewMode" size="small">
+                <el-radio-button value="effect">网页效果</el-radio-button>
+                <el-radio-button value="source">源码</el-radio-button>
+              </el-radio-group>
+              <div class="html-preview-actions">
+                <span class="html-preview-tip">安全沙箱预览，仅支持内联样式与脚本</span>
+                <el-button type="primary" plain size="small" @click="htmlPreviewExpanded = !htmlPreviewExpanded">
+                  {{ htmlPreviewExpanded ? '退出放大' : '放大查看' }}
+                </el-button>
+              </div>
+            </div>
+            <el-alert v-if="htmlPreviewError" :title="htmlPreviewError" type="warning" :closable="false" show-icon>
+              <template #default>
+                <el-button type="primary" link @click="reloadHtmlPreview">重试加载</el-button>
+              </template>
+            </el-alert>
+            <iframe
+              v-else-if="htmlPreviewMode === 'effect'"
+              :srcdoc="htmlPreviewDocument"
+              sandbox="allow-scripts"
+              referrerpolicy="no-referrer"
+              title="学生网页作品效果"
+              class="html-work-frame"
+            />
+            <pre v-else class="html-source-work">{{ htmlPreviewSource }}</pre>
+          </div>
           <iframe v-else-if="previewUrl" :src="previewUrl" class="preview-frame" />
           <div v-else class="preview-empty">
             <el-icon><Document /></el-icon>
@@ -140,9 +173,16 @@
 
 <script setup name="CountyExamGrading">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Document, Download, FullScreen, Refresh } from '@element-plus/icons-vue'
 import DownloadFile from '@/plugins/download'
+import { getAuthorizationHeader } from '@/utils/session'
+import {
+  buildCountyExamHtmlPreviewDocument,
+  decodeHtmlPreviewBytes,
+  isCountyExamHtmlFile
+} from '@/utils/countyExamHtmlPreview'
 import {
   getCountyExamGradingAnswer,
   getCountyExamGradingTasks,
@@ -166,6 +206,12 @@ const isFullscreen = ref(false)
 const query = reactive({ gradingStatus: '0' })
 let taskRequestVersion = 0
 let detailRequestVersion = 0
+const htmlPreviewLoading = ref(false)
+const htmlPreviewError = ref('')
+const htmlPreviewSource = ref('')
+const htmlPreviewMode = ref('effect')
+const htmlPreviewExpanded = ref(false)
+let htmlPreviewController = null
 
 const submittedCount = computed(() => tasks.value.length)
 const gradedCount = computed(() => tasks.value.filter(item => item.gradingStatus === '1').length)
@@ -176,6 +222,8 @@ const maxScore = computed(() => Number(detail.value?.questionScore || 0))
 const normalizedPages = computed(() => Array.isArray(detail.value?.normalizedPages)
   ? detail.value.normalizedPages
   : [])
+const isHtmlWork = computed(() => isCountyExamHtmlFile(detail.value?.studentAnswer))
+const htmlPreviewDocument = computed(() => buildCountyExamHtmlPreviewDocument(htmlPreviewSource.value))
 const previewUrl = computed(() => {
   if (!detail.value?.previewPath) return ''
   return protectedPreviewUrl(detail.value.previewPath)
@@ -230,6 +278,7 @@ async function selectTask(answerId, force = false) {
   currentAnswerId.value = answerId
   detail.value = null
   scoringItems.value = []
+  resetHtmlPreview()
   detailLoading.value = true
   try {
     const response = await getCountyExamGradingAnswer(answerId)
@@ -246,6 +295,9 @@ async function selectTask(answerId, force = false) {
     })
     useItemScoring.value = scoringItems.value.length > 0
     manualScore.value = Number(response.data?.score || 0)
+    if (!normalizedPages.value.length && isCountyExamHtmlFile(response.data?.studentAnswer)) {
+      loadHtmlWorkPreview(response.data.studentAnswer, version, answerId)
+    }
     focusScoreInput()
   } finally {
     if (version === detailRequestVersion) detailLoading.value = false
@@ -299,11 +351,70 @@ async function reloadAfterSubmit(previousIndex) {
 
 function clearCurrentTask() {
   ++detailRequestVersion
+  resetHtmlPreview()
   detailLoading.value = false
   detail.value = null
   currentAnswerId.value = null
   scoringItems.value = []
   Object.keys(itemScores).forEach(key => delete itemScores[key])
+}
+
+function resetHtmlPreview() {
+  if (htmlPreviewController) {
+    htmlPreviewController.abort()
+    htmlPreviewController = null
+  }
+  htmlPreviewLoading.value = false
+  htmlPreviewError.value = ''
+  htmlPreviewSource.value = ''
+  htmlPreviewMode.value = 'effect'
+  htmlPreviewExpanded.value = false
+}
+
+async function loadHtmlWorkPreview(path, version, answerId) {
+  resetHtmlPreview()
+  if (!isCountyExamHtmlFile(path)) return
+  const controller = new AbortController()
+  htmlPreviewController = controller
+  htmlPreviewLoading.value = true
+  try {
+    const url = import.meta.env.VITE_APP_BASE_API + '/common/download/resource?resource=' + encodeURIComponent(path)
+    const response = await axios.get(url, {
+      responseType: 'arraybuffer',
+      headers: { ...getAuthorizationHeader() },
+      signal: controller.signal,
+      timeout: 15000
+    })
+    if (version !== detailRequestVersion || currentAnswerId.value !== answerId) return
+    const contentType = String(response.headers?.['content-type'] || '').toLowerCase()
+    if (contentType.includes('application/json')) {
+      let errMsg = '网页预览加载失败，请点击右上角「下载原文件」查看。'
+      try {
+        const parsed = JSON.parse(new TextDecoder('utf-8').decode(new Uint8Array(response.data)))
+        if (parsed?.msg) errMsg = parsed.msg
+      } catch (_) {}
+      htmlPreviewError.value = errMsg
+      return
+    }
+    htmlPreviewSource.value = decodeHtmlPreviewBytes(response.data)
+  } catch (error) {
+    if (error?.name === 'CanceledError' || error?.name === 'AbortError' || error?.code === 'ERR_CANCELED') {
+      return
+    }
+    if (version === detailRequestVersion && currentAnswerId.value === answerId) {
+      htmlPreviewError.value = error?.message || '网页预览加载失败，请点击右上角「下载原文件」查看。'
+    }
+  } finally {
+    if (htmlPreviewController === controller) {
+      htmlPreviewController = null
+      htmlPreviewLoading.value = false
+    }
+  }
+}
+
+function reloadHtmlPreview() {
+  if (!detail.value?.studentAnswer) return
+  loadHtmlWorkPreview(detail.value.studentAnswer, detailRequestVersion, currentAnswerId.value)
 }
 
 function prevTask() {
@@ -354,6 +465,7 @@ function previewStatusLabel(task) {
   if (task.normalizedStatus === 'converting') return '页图生成中'
   if (task.normalizedStatus === 'failed') return '页图暂不可用'
   if (task.previewPath || task.previewStatus === 'success') return '可预览'
+  if (isCountyExamHtmlFile(task.studentAnswer)) return '网页可预览'
   if (task.previewStatus === 'pending') return '待转换'
   if (task.previewStatus === 'converting') return '转换中'
   if (task.previewStatus === 'failed') return '预览暂不可用'
@@ -387,6 +499,11 @@ function handleFullscreenChange() {
 }
 
 function handleKeydown(event) {
+  if (event.key === 'Escape' && htmlPreviewExpanded.value) {
+    event.preventDefault()
+    htmlPreviewExpanded.value = false
+    return
+  }
   if (submitting.value) return
   if (event.key === 'PageUp') {
     event.preventDefault()
@@ -407,6 +524,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   ++taskRequestVersion
   ++detailRequestVersion
+  resetHtmlPreview()
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   document.removeEventListener('keydown', handleKeydown)
 })
@@ -613,6 +731,71 @@ onBeforeUnmount(() => {
     background: #fff;
     box-shadow: 0 2px 10px rgb(0 0 0 / 10%);
   }
+}
+
+.county-html-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  overflow: hidden;
+
+  &.is-expanded {
+    position: fixed;
+    inset: 16px;
+    z-index: 4000;
+    border: 1px solid #dcdfe6;
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 22%);
+  }
+}
+
+.html-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.html-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.html-preview-tip {
+  color: #606266;
+  font-size: 12px;
+}
+
+.html-work-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 320px;
+  border: 1px solid #dcdfe6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.html-source-work {
+  flex: 1 1 auto;
+  min-height: 320px;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 14px/1.6 Consolas, 'Courier New', monospace;
+  color: #1f2937;
+  background: #fff;
+  border: 1px solid #dcdfe6;
+  border-radius: 6px;
 }
 
 .preview-empty {

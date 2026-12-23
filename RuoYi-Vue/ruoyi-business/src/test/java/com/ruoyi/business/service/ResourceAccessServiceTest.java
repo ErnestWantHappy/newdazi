@@ -45,6 +45,7 @@ class ResourceAccessServiceTest
     @Mock private BizTeacherClassMapper teacherClassMapper;
     @Mock private BizLessonMapper lessonMapper;
     @Mock private DataLabAccessService dataLabAccessService;
+    @Mock private ClassroomGuardService classroomGuardService;
 
     @InjectMocks
     private ResourceAccessService service;
@@ -228,11 +229,56 @@ class ResourceAccessServiceTest
     {
         login(20L, 10L);
         String path = "/profile/upload/student-answer/pages/page-2.jpg";
+        when(resourceAccessMapper.selectExemptionAttachmentOwner(path)).thenReturn(null);
         when(resourceAccessMapper.selectStudentAnswerIdByResourceJson(path)).thenReturn(11L);
         when(studentAnswerMapper.selectById(11L)).thenReturn(answer(30L, 5L));
         when(studentMapper.selectBizStudentByUserId(20L)).thenReturn(student(30L, 10L, "2025", "1"));
 
         assertEquals(path, service.assertCanRead(path));
+    }
+
+    @Test
+    void normalizedPageImageUsesAttachmentPrimaryKeyFastPathWithoutFullJsonScan()
+    {
+        login(20L, 10L);
+        String path = "/profile/upload/student-answer-artifact/abc/2026/12/17/normalized-v1/"
+                + "deadbeef-attachment-98765-page-jpeg-v4/page-001.jpg";
+        when(resourceAccessMapper.selectExemptionAttachmentOwner(path)).thenReturn(null);
+        when(resourceAccessMapper.selectStudentAnswerIdByAttachmentAndResourceJson(98765L, path))
+                .thenReturn(11L);
+        when(studentAnswerMapper.selectById(11L)).thenReturn(answer(30L, 5L));
+        when(studentMapper.selectBizStudentByUserId(20L)).thenReturn(student(30L, 10L, "2025", "1"));
+
+        assertEquals(path, service.assertCanRead(path));
+        org.mockito.Mockito.verify(resourceAccessMapper, org.mockito.Mockito.never())
+                .selectStudentAnswerIdByResourceJson(any());
+
+        when(studentMapper.selectBizStudentByUserId(20L)).thenReturn(student(31L, 10L, "2025", "1"));
+        when(studentMapper.selectBizStudentByStudentId(30L)).thenReturn(student(30L, 10L, "2025", "1"));
+        BizLesson lesson = new BizLesson();
+        lesson.setLessonId(5L);
+        lesson.setDeptId(10L);
+        when(lessonMapper.selectBizLessonByLessonId(5L)).thenReturn(lesson);
+
+        assertThrows(ServiceException.class, () -> service.assertCanRead(path));
+    }
+
+    @Test
+    void normalizedPageImageFallsBackToFullJsonScanWhenAttachmentFastPathMisses()
+    {
+        login(20L, 10L);
+        String path = "/profile/upload/student-answer-artifact/abc/2026/12/17/normalized-v1/"
+                + "deadbeef-attachment-98765-page-jpeg-v4/page-002.jpg";
+        when(resourceAccessMapper.selectExemptionAttachmentOwner(path)).thenReturn(null);
+        when(resourceAccessMapper.selectStudentAnswerIdByAttachmentAndResourceJson(98765L, path))
+                .thenReturn(null);
+        when(resourceAccessMapper.selectStudentAnswerIdByResourceJson(path)).thenReturn(12L);
+        when(studentAnswerMapper.selectById(12L)).thenReturn(answer(30L, 5L));
+        when(studentMapper.selectBizStudentByUserId(20L)).thenReturn(student(30L, 10L, "2025", "1"));
+
+        assertEquals(path, service.assertCanRead(path));
+        org.mockito.Mockito.verify(resourceAccessMapper).selectStudentAnswerIdByAttachmentAndResourceJson(98765L, path);
+        org.mockito.Mockito.verify(resourceAccessMapper).selectStudentAnswerIdByResourceJson(path);
     }
 
     @Test
@@ -260,6 +306,37 @@ class ResourceAccessServiceTest
 
         login(20L, 10L);
         assertEquals(path, service.assertCanRead(path));
+    }
+
+    @Test
+    void questionMaterialSkipsStudentAnswerJsonFallback()
+    {
+        login(20L, 10L);
+        for (String path : Arrays.asList(
+                "/profile/upload/2026/12/07/index.html",
+                "/profile/upload/2026/12/07/figure.png"))
+        {
+            BizQuestion question = new BizQuestion();
+            question.setQuestionId(77L);
+            question.setIsPublic("Y");
+            question.setCreatorId(40L);
+            when(resourceAccessMapper.selectQuestionIdByResource(path)).thenReturn(77L);
+            when(questionMapper.selectBizQuestionByQuestionId(77L)).thenReturn(question);
+
+            assertEquals(path, service.assertCanRead(path));
+        }
+        org.mockito.Mockito.verify(resourceAccessMapper, org.mockito.Mockito.never())
+                .selectStudentAnswerIdByResourceJson(any());
+    }
+
+    @Test
+    void nonImageUnownedUploadSkipsJsonFallback()
+    {
+        login(20L, 10L);
+        String path = "/profile/upload/2026/07/orphan.docx";
+        assertThrows(ServiceException.class, () -> service.assertCanRead(path));
+        org.mockito.Mockito.verify(resourceAccessMapper, org.mockito.Mockito.never())
+                .selectStudentAnswerIdByResourceJson(any());
     }
 
     private void loginWithRoles(Long userId, Long deptId, String... roleKeys)

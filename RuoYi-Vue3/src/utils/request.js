@@ -47,6 +47,22 @@ function responseError(message, code) {
   return Object.assign(new Error(message), { code })
 }
 
+function notifySeatGuardBlocked(message) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('seat-guard-blocked', {
+      detail: message || '当前账号与本节课确认的机位不一致'
+    }))
+  }
+}
+
+function shouldForceReloginPrompt(config) {
+  if (!config || config.silentError) return false
+  const url = String(config.url || '')
+  if (url.includes('/logout') || url.includes('/auth/session-status')) return false
+  const method = String(config.method || 'get').toLowerCase()
+  return ['post', 'put', 'delete', 'patch'].includes(method)
+}
+
 service.interceptors.request.use(config => {
   const isToken = (config.headers || {}).isToken === false
   const isRepeatSubmit = (config.headers || {}).repeatSubmit === false
@@ -102,8 +118,13 @@ service.interceptors.response.use(async res => {
     const rspObj = await parseBlobError(res.data)
     const code = parseResponseCode(rspObj)
     const msg = parseResponseMessage(rspObj, code)
+    if (code === 423) {
+      notifySeatGuardBlocked(msg)
+      if (!res.config.silentError) ElMessage.error(msg)
+      return Promise.reject(Object.assign(new Error(msg), { notified: true, code }))
+    }
     if (isSessionExpiredCode(code)) {
-      handleSessionExpired(msg)
+      handleSessionExpired(msg, { forcePrompt: shouldForceReloginPrompt(res.config) })
     } else if (!res.config.silentError) {
       // 页面图等高频 blob 请求由调用方自己显示行内错误，否则一册多页缺失会连续弹窗
       ElMessage.error(msg)
@@ -114,16 +135,23 @@ service.interceptors.response.use(async res => {
   const code = parseResponseCode(res.data)
   const msg = parseResponseMessage(res.data, code)
   if (isSessionExpiredCode(code)) {
-    handleSessionExpired(msg)
+    handleSessionExpired(msg, { forcePrompt: shouldForceReloginPrompt(res.config) })
     return Promise.reject(responseError(msg, code))
   }
   if (code === 500) {
     if (!res.config.silentError) ElMessage({ message: msg, type: 'error' })
+    if (res.config.url === '/login' && res.data.resetTicket)
+      return Promise.reject(Object.assign(new Error(msg), { notified: true, resetTicket: res.data.resetTicket }))
     return Promise.reject(Object.assign(new Error(msg), { notified: true }))
   }
   if (code === 601) {
     if (!res.config.silentError) ElMessage({ message: msg, type: 'warning' })
     return Promise.reject(Object.assign(new Error(msg), { notified: true }))
+  }
+  if (code === 423) {
+    notifySeatGuardBlocked(msg)
+    if (!res.config.silentError) ElNotification.error({ title: msg })
+    return Promise.reject(Object.assign(new Error(msg), { notified: true, code }))
   }
   if (code !== 200) {
     if (!res.config.silentError) ElNotification.error({ title: msg })
@@ -136,7 +164,10 @@ service.interceptors.response.use(async res => {
   }
   console.log('err' + error)
   if (isSessionExpiredError(error)) {
-    handleSessionExpired(error?.response?.data?.msg || error?.message)
+    handleSessionExpired(
+      error?.response?.data?.msg || error?.message,
+      { forcePrompt: shouldForceReloginPrompt(error?.config) }
+    )
     return Promise.reject(error)
   }
   // 可选助手后台轮询只在状态栏提示；登录失效仍保留统一处理。
@@ -178,7 +209,7 @@ export function download(url, params, filename, config) {
     const code = parseResponseCode(rspObj)
     const errMsg = parseResponseMessage(rspObj, code)
     if (isSessionExpiredCode(code)) {
-      handleSessionExpired(errMsg)
+      handleSessionExpired(errMsg, { forcePrompt: true })
       return
     }
     ElMessage.error(errMsg)

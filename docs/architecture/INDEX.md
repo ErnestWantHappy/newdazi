@@ -1,6 +1,18 @@
 # 架构资料索引
 
-2026-12-08 **当前正式 1.30.124**：教师首页密码风险提示、拓展班成员重置密码、行政班自助改密锁、改密审计与疑似批量改密预警；教研按创建时间降序；课堂自由组数与空组增删；打字历史对比和 Redis 实时榜。130 已完成正式库迁移、Nginx 可信转发头、前后端切换和真实教师主体验收，产品更新 **202/PUBLISHED**。真实学生打字榜/历史对比、真实机房 NAT/多级代理和机位助手来源仍待补验。详见[业务边界](BUSINESS_BOUNDARIES.md)、[数据模型](DATA_MODEL.md)、[专题](../../contexts/password-security-typing-rank-20261208/tasks.md)和[部署与回滚](DEPLOYMENT_RUNBOOK.md)。
+2026-12-23 **当前正式 1.30.134（前后端 + 2 份幂等 DDL）**：合并上线班级题集稳定绑定（`sql/lesson_class_question_binding_v1.sql`）、三 Sheet 题库导入（含判断题题干配图、打字时长）与轻量情境分组绑定/随机出题（`sql/question_context_binding_v1.sql`）。130 已切至 `releases/20261223_question_context_binding_v1` 并发布产品更新 **212/PUBLISHED**，首页/验证码 200、哈希一致、`journalctl` ERROR 0、真实教师题库列表与 4 Sheet 模板下载通过。详见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)和[班级题集专题](../../contexts/lesson-class-question-binding-20261223/tasks.md)。
+
+2026-12-18 **当前正式 1.30.133（前后端，无 DDL）**：机位保护只锁有内网 IP 的电脑与打字输入防覆盖修复。`ClassroomGuardService.evaluate()` 只在助手报出私网内网 IPv4 时才比对授权设备，否则放行并返回 `ipObserved`；助手心跳与学生关联有效期 180 秒、配对领取 300 秒；学生端打字输入框不再被服务端“历史最佳”旧答案静默覆盖，原文取不到不再自动交卷。130 已切至 `releases/20261218_seat_guard_typing_v1` 并发布产品更新 **211/PUBLISHED**，首页/验证码 200、哈希一致、`journalctl` ERROR 0、真实教师接口可见；按用户要求带课堂活动发布。详见[机位专题](../../contexts/classroom-security-20261215/tasks.md)、[打字专题](../../contexts/password-security-typing-rank-20261208/tasks.md)、[核心上下文](../../contexts/PROJECT_CORE.md)和[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-12-16 **当前正式 1.30.130（前后端 + DDL + 开关）**：[教师短信找回与绑定](../../contexts/teacher-sms-20261216/README.md)，含兼任教研员。独立安全手机号（`sys_user.security_mobile` + 验证时间 + 唯一索引）、Redis 验证码校验与多级限流、重置后旧会话失效。130 已执行 `sql/teacher_security_mobile_v1.sql`、写入 `TEACHER_SMS_ENABLED=true` 并发布产品更新 **208/PUBLISHED**，真实教师接口与进程环境核验通过；短信服务商鉴权与真实短信整链路仍待验证。详见[任务与证据](../../contexts/teacher-sms-20261216/tasks.md)、[核心上下文](../../contexts/PROJECT_CORE.md)和[发布日志](../../contexts/RELEASE_LOG.md)。
+
+2026-12-15 **历史 1.30.129（前后端 + DDL）**：上线 B 本节机位保护、E2 相同文件提醒、修订版 P1 Python 题目共享、改密审计纠偏、教研详情第 2 页修复及题单选题目答案/输入输出展示。学生密码保持系统原逻辑，不强制首次改密；所有教师、教研员和管理员可看 Python 参考答案，隐藏测试点仅创建者或管理员可见，学生不可读。130 已执行 `sql/classroom_seat_guard_duplicates_v1.sql` 新建 5 张表并发布产品更新 **207/PUBLISHED**。详见[任务与交接](../../contexts/classroom-security-20261215/handoff.md)。
+
+2026-12-14 **历史 1.30.128（前后端，无 DDL）**：区域抽测下载提速、暂停助手轮询、下载防连点和上传超时解锁；产品更新 **206/PUBLISHED**。
+
+2026-12-14 **历史 1.30.127（仅前端）**：区域抽测匿名评卷页新增 `.html`/`.htm` 网页作品安全沙箱在线预览，支持「网页效果」与「源码」一键切换、放大查看及 UTF-8/GBK 编码兼容，保留原文件下载兜底；产品更新 **205/PUBLISHED**。
+
+2026-12-08 **历史 1.30.125**：教师首页密码风险提示、拓展班成员重置密码、行政班“密码锁定”、改密审计与疑似批量改密预警；教研按创建时间降序；课堂自由组数与空组增删；打字历史对比和 Redis 实时榜。1.30.125 只统一密码锁定的文案、悬浮说明和开关显示，业务权限不变。130 已完成正式库迁移、Nginx 可信转发头、前后端切换和真实教师主体验收，产品更新 **203/PUBLISHED**。真实学生打字榜/历史对比、真实机房 NAT/多级代理和机位助手来源仍待补验。详见[业务边界](BUSINESS_BOUNDARIES.md)、[数据模型](DATA_MODEL.md)、[专题](../../contexts/password-security-typing-rank-20261208/tasks.md)和[部署与回滚](DEPLOYMENT_RUNBOOK.md)。
 
 2026-12-08 **历史 1.30.123**。智能学伴切换为 80 端口 Nginx 同源反代，向全平台小学教师与学生开放三上～六下全 8 册 144 课；产品更新 **201/PUBLISHED**，真实教师可见。见[核心上下文](../../contexts/PROJECT_CORE.md)、[发布日志](../../contexts/RELEASE_LOG.md)和[部署与回滚](DEPLOYMENT_RUNBOOK.md)。
 
@@ -113,7 +125,7 @@
 
 | 任务类型 | 必读资料 | 需要时继续读 |
 | --- | --- | --- |
-| 教师密码安全、拓展班重置、自由分组、教研排序、打字历史与实时榜（已发布 1.30.124） | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/password-security-typing-rank-20261208/requirements.md`、`design.md`、`tasks.md`、`ADR-001-password-audit-and-trusted-ip.md`、`ADR-002-typing-history-and-realtime-rank.md` |
+| 教师密码安全、拓展班重置、密码锁定文案、自由分组、教研排序、打字历史与实时榜（已发布 1.30.124/1.30.125） | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/password-security-typing-rank-20261208/requirements.md`、`design.md`、`tasks.md`、`ADR-001-password-audit-and-trusted-ip.md`、`ADR-002-typing-history-and-realtime-rank.md` |
 | 智能学伴入口、教师备课预览、课堂看板、学生本课入口（1.30.122 试点已启用，默认配置关闭） | `BUSINESS_BOUNDARIES.md` | `contexts/study-companion-20261207/requirements.md`、`design.md`、`tasks.md`、`ADR-001-origin-isolation-and-no-sso.md` |
 | 课堂监控学号/IP、拓展课 Python 学情、题单移除口径、题库 Python/画程引用（本机未发布） | `BUSINESS_BOUNDARIES.md` | `contexts/python-analytics-question-reference-20261202/requirements.md`、`design.md`、`tasks.md` |
 | 选择题图片、Excel图文导入、私有图片鉴权与保存回执 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/choice-question-media/requirements.md`、`design.md`、`tasks.md`、`ADR-001-additive-media-and-safe-save.md`、`release-1.30.82.md` |
@@ -129,7 +141,8 @@
 | CryptPad、Judge0、EMQX/MQTT、实时推送 | `INTEGRATIONS.md` | `contexts/online-collaboration/`、`contexts/python-judge0/`、`contexts/junior-iot-poc/` |
 | 小学信息科技实验板正式接入、N17 Python代码生成、EMQX班级精确ACL | `INTEGRATIONS.md`、`DATA_MODEL.md` | `contexts/primary-iot-integration/requirements.md`、`design.md`、`tasks.md`、`ADR-001-reuse-existing-emqx-and-dual-tool-entry.md` |
 | Python OJ、统一题库、练习题单、课程自定义运行、班级范围与判题容量 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md`、`INTEGRATIONS.md` | `contexts/python-judge0/requirements.md`、`design.md`、`adr/ADR-008-unified-python-question-bank.md`、`adr/ADR-009-unified-practice-plan-class-version.md`、`adr/ADR-010-hard-delete-and-natural-class-label.md`、`adr/ADR-011-queued-400-submissions-on-shared-host.md`、`adr/ADR-012-course-custom-run-non-scoring.md`、`adr/ADR-015-zero-basis-v3-data-package.md` |
-| 操作题作品、批改统计、删题归档、AI 建议与费用估算 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/operation-artifact-ai-grading/requirements.md`、`design.md`、`tasks.md`、`ADR-006-current-question-answers-and-ai-cost-estimation.md` |
+| 班级题集绑定、换题后历史作业保留（本机未发布） | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md`、`DEPLOYMENT_RUNBOOK.md` | `contexts/lesson-class-question-binding-20261223/requirements.md`、`design.md`、`tasks.md`、`ADR-001-class-scoped-question-binding.md` |
+| 操作题作品、批改统计、AI 建议与费用估算；删题归档规则已由班级题集绑定部分取代 | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/operation-artifact-ai-grading/requirements.md`、`design.md`、`tasks.md`、`ADR-006-current-question-answers-and-ai-cost-estimation.md` |
 | 连线题页图、Word/LibreOffice 坐标兼容 | `INTEGRATIONS.md` | `contexts/connector-render-fix-20261013/requirements.md`、`design.md`、`tasks.md`、`verification.md`、`ADR-001-page-absolute-temporary-copy.md` |
 | 画程流程图操作题、草稿、结构检查与教师确认 | `SYSTEM_ARCHITECTURE.md`、`BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/flowchart-tool/requirements.md`、`design.md`、`tasks.md`、四份专题 ADR |
 | 画流程图题“拍照 + AI 生成标准答案”（本机未发布） | `BUSINESS_BOUNDARIES.md`、`DATA_MODEL.md` | `contexts/flowchart-ai-answer/requirements.md`、`design.md`、`tasks.md`；复用 `contexts/operation-artifact-ai-grading/` 视觉模型与教师 Key |

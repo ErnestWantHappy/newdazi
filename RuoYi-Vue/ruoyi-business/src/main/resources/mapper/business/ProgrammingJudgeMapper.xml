@@ -28,6 +28,7 @@
   <select id="countQuestionDependencies" resultType="int">
     SELECT
       (SELECT COUNT(*) FROM biz_lesson_question WHERE question_id=#{questionId})
+      + (SELECT COUNT(*) FROM biz_lesson_class_question WHERE question_id=#{questionId})
       + (SELECT COUNT(*) FROM biz_programming_draft WHERE question_id=#{questionId})
       + (SELECT COUNT(*) FROM biz_programming_submission WHERE question_id=#{questionId})
       + (SELECT COUNT(*) FROM biz_python_practice_plan_question WHERE question_id=#{questionId})

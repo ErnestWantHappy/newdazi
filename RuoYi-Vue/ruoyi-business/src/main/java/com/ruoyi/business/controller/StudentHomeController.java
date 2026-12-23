@@ -44,11 +44,13 @@ import com.ruoyi.business.mapper.BizLessonCheckinMapper;
 import com.ruoyi.business.service.ICountyExamService;
 import com.ruoyi.business.service.GuideSheetAccessService;
 import com.ruoyi.business.service.GuideSheetStudentViewService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.business.service.PracticalGradingDeadlineService;
 import com.ruoyi.business.service.StudentAnswerSubmissionService;
 import com.ruoyi.business.service.PracticalArtifactService;
 import com.ruoyi.business.service.StudentToolService;
 import com.ruoyi.business.service.ClassroomTaskStateService;
+import com.ruoyi.business.service.ClassroomGuardService;
 import com.ruoyi.business.domain.BizLessonAssignment;
 import com.ruoyi.business.domain.dto.PracticalArtifactSubmitRequest;
 import com.ruoyi.business.domain.dto.PracticalArtifactDeleteRequest;
@@ -82,6 +84,9 @@ public class StudentHomeController extends BaseController
 
     @Autowired
     private BizLessonQuestionMapper lessonQuestionMapper;
+
+    @Autowired
+    private LessonClassQuestionBindingService lessonClassQuestionBindingService;
 
     @Autowired
     private BizLessonMapper lessonMapper;
@@ -131,6 +136,9 @@ public class StudentHomeController extends BaseController
     @Autowired
     private com.ruoyi.business.service.ExtensionClassService extensionClassService;
 
+    @Autowired
+    private ClassroomGuardService classroomGuardService;
+
     /** 只向学生展示当前课程中被退回的操作题。 */
     @GetMapping("/returned-practical")
     public AjaxResult returnedPractical()
@@ -142,6 +150,11 @@ public class StudentHomeController extends BaseController
         Long deptId = loginUser.getDeptId();
         Long currentLessonId = lessonAssignmentMapper.selectCurrentLessonByClass(
                 student.getEntryYear(), student.getClassCode(), deptId);
+        Map<String, Object> guard = classroomGuardService.stateForStudent(student, currentLessonId);
+        if (Boolean.TRUE.equals(guard.get("active")) && Boolean.FALSE.equals(guard.get("allowed")))
+        {
+            return AjaxResult.success(new ArrayList<>());
+        }
         List<Map<String, Object>> tasks = new ArrayList<>();
         for (BizStudentTaskState state : classroomTaskStateService.listStudentReturnedStates(student.getStudentId()))
         {
@@ -150,7 +163,7 @@ public class StudentHomeController extends BaseController
             BizLesson lesson = lessonMapper.selectBizLessonByLessonId(lessonId);
             if (lesson == null || !deptId.equals(lesson.getDeptId())) continue;
             if (!lessonId.equals(currentLessonId)) continue;
-            BizLessonQuestionDetailVo question = lessonQuestionMapper.selectDetailsByLessonId(lessonId).stream()
+            BizLessonQuestionDetailVo question = selectLessonQuestionsForStudent(student, deptId, lessonId).stream()
                     .filter(item -> questionId.equals(item.getQuestionId())
                             && "practical".equalsIgnoreCase(item.getQuestionType()))
                     .findFirst().orElse(null);
@@ -246,11 +259,30 @@ public class StudentHomeController extends BaseController
                     .put("message", "暂无课程")
                     .put("studentInfo", studentInfo);
         }
+        Map<String, Object> seatGuard = classroomGuardService.stateForStudent(student, lessonId);
+        if (Boolean.TRUE.equals(seatGuard.get("active")) && Boolean.FALSE.equals(seatGuard.get("allowed")))
+        {
+            return AjaxResult.success()
+                    .put("hasLesson", true)
+                    .put("lessonId", lessonId)
+                    .put("lessonTitle", lesson.getLessonTitle())
+                    .put("lessonMode", "attendance".equalsIgnoreCase(lesson.getLessonMode())
+                            ? "attendance" : "assessment")
+                    .put("seatGuardBlocked", true)
+                    .put("seatGuard", seatGuard)
+                    .put("theoryOpen", false)
+                    .put("practicalOpen", false)
+                    .put("hasTheory", false)
+                    .put("hasPractical", false)
+                    .put("questions", new ArrayList<>())
+                    .put("submittedAnswers", new HashMap<>())
+                    .put("studentInfo", studentInfo);
+        }
         BizLessonGuideSheetBinding guideSheetBinding = guideSheetAccessService.requireCurrentStudentBinding(student);
 
         // 4. 查询课程题目列表
         List<StudentLessonQuestionVo> questions = studentViewService.toStudentLessonQuestions(
-                lessonQuestionMapper.selectDetailsByLessonId(lessonId));
+                selectLessonQuestionsForStudent(student, deptId, lessonId));
         for (StudentLessonQuestionVo question : questions)
         {
             if ("practical".equalsIgnoreCase(question.getQuestionType()))
@@ -320,6 +352,7 @@ public class StudentHomeController extends BaseController
                 .filter(row -> lessonId.equals(row.getLessonId())).findFirst().orElse(null);
         boolean theoryOpen = currentAssignment != null && Integer.valueOf(1).equals(currentAssignment.getTheoryOpen());
         boolean practicalOpen = currentAssignment != null && Integer.valueOf(1).equals(currentAssignment.getPracticalOpen());
+        boolean typingRankEnabled = currentAssignment == null || !Integer.valueOf(0).equals(currentAssignment.getTypingRankEnabled());
 
         // 该课程是否含对应题型（未开放时前端给提示，而不是把区域藏到找不到）
         boolean hasTheory = false;
@@ -354,6 +387,7 @@ public class StudentHomeController extends BaseController
                 .put("shuffleMode", lesson != null ? lesson.getShuffleMode() : 0)
                 .put("randomChoiceCount", lesson != null ? lesson.getRandomChoiceCount() : 0)
                 .put("randomJudgmentCount", lesson != null ? lesson.getRandomJudgmentCount() : 0)
+                .put("randomContextCount", lesson != null ? lesson.getRandomContextCount() : 0)
                 .put("guideSheetEnabled", guideSheetBinding != null)
                 .put("guideSheetBindingId", guideSheetBinding == null ? null : guideSheetBinding.getBindingId())
                 .put("guideSheetTitle", guideSheetBinding == null ? null : guideSheetBinding.getSnapshotTitle())
@@ -365,8 +399,11 @@ public class StudentHomeController extends BaseController
                 .put("studentTools", studentTools)
                 .put("theoryOpen", theoryOpen)
                 .put("practicalOpen", practicalOpen)
+                .put("typingRankEnabled", typingRankEnabled)
                 .put("hasTheory", hasTheory)
-                .put("hasPractical", hasPractical);
+                .put("hasPractical", hasPractical)
+                .put("seatGuardBlocked", false)
+                .put("seatGuard", seatGuard);
 
     }
 
@@ -408,6 +445,7 @@ public class StudentHomeController extends BaseController
         if (lesson == null || lesson.getDeptId() == null || !lesson.getDeptId().equals(deptId)) {
             return AjaxResult.error("课程不存在或无权签到");
         }
+        classroomGuardService.assertAllowed(student, lessonId, "SUBMIT", "课堂签到");
 
         BizLessonCheckin existing = lessonCheckinMapper.selectByLessonAndStudent(lessonId, student.getStudentId());
         if (existing != null) {
@@ -486,7 +524,8 @@ public class StudentHomeController extends BaseController
         {
             throw new ServiceException(accessError);
         }
-        BizLessonQuestionDetailVo question = lessonQuestionMapper.selectDetailsByLessonId(lessonId).stream()
+        BizLessonQuestionDetailVo question = selectLessonQuestionsForStudent(
+                student, loginUser.getDeptId(), lessonId).stream()
                 .filter(item -> questionId != null && questionId.equals(item.getQuestionId()))
                 .findFirst()
                 .orElse(null);
@@ -495,6 +534,7 @@ public class StudentHomeController extends BaseController
             throw new ServiceException("题目不存在或不是操作题");
         }
         assertPracticalOpen(student, loginUser.getDeptId(), lessonId, questionId);
+        classroomGuardService.assertAllowed(student, lessonId, "UPLOAD", file.getOriginalFilename());
 
         PracticalUploadTicket ticket = practicalArtifactService.stageStudentFile(
                 student.getStudentId(), lessonId, question, file);
@@ -530,8 +570,10 @@ public class StudentHomeController extends BaseController
             throw new ServiceException(accessError);
         }
         BizLessonQuestionDetailVo question = findPracticalQuestion(
-                request.getLessonId(), request.getQuestionId());
+                student, loginUser.getDeptId(), request.getLessonId(), request.getQuestionId());
         assertPracticalOpen(student, loginUser.getDeptId(), request.getLessonId(), request.getQuestionId());
+        classroomGuardService.assertAllowed(
+                student, request.getLessonId(), "SUBMIT", question.getQuestionContent());
         PracticalArtifactVo result = practicalArtifactService.submitLessonArtifact(
                 student.getStudentId(), loginUser.getUserId(), question,
                 request.getLessonId(), request.getExpectedVersionId(), request.getUploadTokens());
@@ -558,16 +600,20 @@ public class StudentHomeController extends BaseController
         {
             throw new ServiceException(accessError);
         }
-        findPracticalQuestion(request.getLessonId(), request.getQuestionId());
+        findPracticalQuestion(
+                student, loginUser.getDeptId(), request.getLessonId(), request.getQuestionId());
+        classroomGuardService.assertAllowed(
+                student, request.getLessonId(), "DELETE", request.getQuestionId() + "");
         practicalArtifactService.deleteCurrentLessonArtifact(
                 student.getStudentId(), request.getLessonId(), request.getQuestionId(),
                 request.getExpectedVersionId());
         return AjaxResult.success("当前作品已删除，历史版本仍保留");
     }
 
-    private BizLessonQuestionDetailVo findPracticalQuestion(Long lessonId, Long questionId)
+    private BizLessonQuestionDetailVo findPracticalQuestion(BizStudent student, Long deptId,
+                                                             Long lessonId, Long questionId)
     {
-        BizLessonQuestionDetailVo question = lessonQuestionMapper.selectDetailsByLessonId(lessonId).stream()
+        BizLessonQuestionDetailVo question = selectLessonQuestionsForStudent(student, deptId, lessonId).stream()
                 .filter(item -> questionId != null && questionId.equals(item.getQuestionId()))
                 .findFirst()
                 .orElse(null);
@@ -611,10 +657,12 @@ public class StudentHomeController extends BaseController
         if (accessError != null) {
             return AjaxResult.error(accessError);
         }
+        classroomGuardService.assertAllowed(student, lessonId, "SUBMIT", "理论提交");
         BizLesson requestedLesson = lessonMapper.selectBizLessonByLessonId(lessonId);
         // 纯考勤课无题可答；若已升级加题则允许提交
         if ("attendance".equalsIgnoreCase(requestedLesson.getLessonMode())) {
-            List<BizLessonQuestionDetailVo> attendanceQs = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+            List<BizLessonQuestionDetailVo> attendanceQs =
+                    selectLessonQuestionsForStudent(student, deptId, lessonId);
             if (attendanceQs == null || attendanceQs.isEmpty()) {
                 return AjaxResult.error("当前为考勤课，请使用签到，无需提交作业答案");
             }
@@ -632,7 +680,8 @@ public class StudentHomeController extends BaseController
         log.info("【学生答题】学生年级: {}, 打字基准速度: {} 字/分", gradeName, baseSpeed);
 
         // 获取题目列表用于判断正确答案
-        List<BizLessonQuestionDetailVo> questions = lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+        List<BizLessonQuestionDetailVo> questions =
+                selectLessonQuestionsForStudent(student, deptId, lessonId);
         Map<Long, BizLessonQuestionDetailVo> questionMap = questions.stream()
                 .collect(java.util.stream.Collectors.toMap(BizLessonQuestionDetailVo::getQuestionId, q -> q));
         // 请求题目无一属于当前课程时直接拒绝，避免空落库却误报“提交成功”。
@@ -979,6 +1028,16 @@ public class StudentHomeController extends BaseController
         return null;
     }
 
+    private List<BizLessonQuestionDetailVo> selectLessonQuestionsForStudent(
+            BizStudent student, Long deptId, Long lessonId)
+    {
+        if (lessonClassQuestionBindingService != null) {
+            return lessonClassQuestionBindingService.selectQuestionsForClass(
+                    lessonId, deptId, student.getEntryYear(), student.getClassCode());
+        }
+        return lessonQuestionMapper.selectDetailsByLessonId(lessonId);
+    }
+
     private void validatePracticalAnswerPath(Long studentId, Long lessonId, Long questionId, String resource)
     {
         String normalized = resource == null ? "" : resource.trim().replace('\\', '/');
@@ -1038,6 +1097,7 @@ public class StudentHomeController extends BaseController
             return AjaxResult.error("未找到学生信息");
         }
         guideSheetAccessService.assertNoPendingCountyExam();
+        classroomGuardService.assertCurrentLessonAllowed(student, "READ", "历史成绩");
 
         // 默认今年
         if (year == null) {
@@ -1072,6 +1132,7 @@ public class StudentHomeController extends BaseController
             return AjaxResult.error("未找到学生信息");
         }
         guideSheetAccessService.assertNoPendingCountyExam();
+        classroomGuardService.assertCurrentLessonAllowed(student, "READ", "错题记录");
         
         List<BizLessonQuestionDetailVo> list = studentAnswerMapper.selectWrongQuestions(student.getStudentId(), lessonId);
         return AjaxResult.success(list);

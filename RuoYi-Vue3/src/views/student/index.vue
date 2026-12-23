@@ -12,8 +12,8 @@
             alt="信息科技学业测评平台 Logo"
           />
           <span class="platform-name">智慧课堂 - 学生端</span>
-          <StudentSpaceSwitch space="regular" />
-          <div v-if="hasGuideSheet" class="view-toggle" role="tablist" aria-label="课程内容切换">
+          <StudentSpaceSwitch v-if="showHeaderNav" space="regular" />
+          <div v-if="showHeaderNav && hasGuideSheet" class="view-toggle" role="tablist" aria-label="课程内容切换">
             <el-button
               size="small"
               :type="activeLearningMode === 'daily' ? 'primary' : 'default'"
@@ -30,51 +30,54 @@
         </div>
         <div class="header-right">
           <div class="header-actions">
-            <el-button
-              v-if="iotEnabled"
-              type="success"
-              link
-              icon="Cpu"
-              @click="$router.push({ path: '/student/iot', query: { lessonId } })"
-              >物联实验</el-button
-            >
-            <el-button
-              v-if="hasTextbook"
-              type="primary"
-              link
-              icon="Reading"
-              @click="openTextbook"
-              >电子教材</el-button
-            >
-            <CompanionClassEntry
-              v-if="!loading && !companionExamBlocked && !accessCheckFailed && activeLearningMode === 'daily' && hasLesson && hasTextbook && lessonId"
-              scene="student"
-              :lesson-id="lessonId"
-            />
-            <el-button
-              type="warning"
-              link
-              icon="Cpu"
-              @click="$router.push('/student/python-practice')"
-              >Python 练习</el-button
-            >
-            <el-button
-              type="info"
-              link
-              icon="Link"
-              @click="studentToolVisible = true"
-              >学生实验工具</el-button
-            >
-            <el-button
-              type="primary"
-              link
-              icon="Timer"
-              @click="handleCommand('history')"
-              >历史成绩</el-button
-            >
-            <el-button type="primary" link @click="feedbackVisible = true">我的作答与反馈</el-button>
+            <template v-if="showHeaderNav">
+              <el-button
+                v-if="iotEnabled"
+                type="success"
+                link
+                icon="Cpu"
+                @click="$router.push({ path: '/student/iot', query: { lessonId } })"
+                >物联实验</el-button
+              >
+              <el-button
+                v-if="hasTextbook"
+                type="primary"
+                link
+                icon="Reading"
+                @click="openTextbook"
+                >电子教材</el-button
+              >
+              <CompanionClassEntry
+                v-if="!loading && !companionExamBlocked && !accessCheckFailed && activeLearningMode === 'daily' && hasLesson && hasTextbook && lessonId"
+                scene="student"
+                :lesson-id="lessonId"
+              />
+              <el-button
+                type="warning"
+                link
+                icon="Cpu"
+                @click="$router.push('/student/python-practice')"
+                >Python 练习</el-button
+              >
+              <el-button
+                type="info"
+                link
+                icon="Link"
+                @click="studentToolVisible = true"
+                >学生实验工具</el-button
+              >
+              <el-button
+                type="primary"
+                link
+                icon="Timer"
+                @click="handleCommand('history')"
+                >历史成绩</el-button
+              >
+              <el-button type="primary" link @click="feedbackVisible = true">我的作答与反馈</el-button>
+            </template>
             <student-seat-helper />
             <el-button
+              v-if="showHeaderNav"
               type="danger"
               link
               icon="Edit"
@@ -83,7 +86,16 @@
             >
           </div>
           <el-divider direction="vertical" class="header-divider" />
-          <el-dropdown trigger="click" @command="handleCommand">
+          <div v-if="!showHeaderNav" class="locked-user-bar">
+            <div class="user-info is-locked">
+              <el-avatar :size="36" shape="circle" icon="UserFilled" />
+              <span class="user-name">{{
+                studentInfo.studentName || userStore.nickName || "同学"
+              }}</span>
+            </div>
+            <el-button type="danger" plain size="small" class="locked-logout-btn" @click="handleLockedLogout">退出登录</el-button>
+          </div>
+          <el-dropdown v-else trigger="click" @command="handleCommand">
             <div class="user-info">
               <el-avatar :size="36" shape="circle" icon="UserFilled" />
               <span class="user-name">{{
@@ -93,7 +105,7 @@
             </div>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-if="!userStore.passwordChangeLocked" command="password">修改密码</el-dropdown-item>
+                <el-dropdown-item v-if="!userStore.passwordChangeLocked && !seatGuardBlocked" command="password">修改密码</el-dropdown-item>
                 <el-dropdown-item divided command="logout"
                   >退出登录</el-dropdown-item
                 >
@@ -160,6 +172,45 @@
     >
       <template #extra>
         <el-button type="primary" :loading="loading" @click="fetchData">重新检查</el-button>
+      </template>
+    </el-result>
+
+    <el-result
+      v-else-if="seatGuardBlocked"
+      icon="warning"
+      title="当前账号与本节课确认的机位不一致"
+      :sub-title="seatGuard.message || '本节课已开启机位保护。请使用本人账号和已确认的电脑，或联系任课教师。'"
+      class="seat-guard-blocked"
+    >
+      <template #extra>
+        <div class="seat-guard-compare">
+          <span>当前电脑：{{ currentGuardSeatLabel }}</span>
+          <span>本节授权：{{ authorizedGuardSeatLabel }}</span>
+          <span v-if="seatGuard.currentLocalIp">内网 IP：{{ seatGuard.currentLocalIp }}</span>
+        </div>
+        <el-alert
+          v-if="seatGuard.pendingRequest"
+          type="info"
+          :closable="false"
+          show-icon
+          :title="`换机申请已提交（${seatGuard.pendingRequest.seatName || '当前电脑'}），请等待任课教师确认`"
+        />
+        <template v-else>
+          <el-input
+            v-model="seatSwitchReason"
+            maxlength="120"
+            clearable
+            placeholder="可填写换机原因，例如：原电脑黑屏（选填）"
+            class="seat-switch-reason"
+          />
+          <el-button type="primary" :loading="seatSwitchSubmitting" @click="handleSeatSwitchRequest">
+            向任课教师申请换机
+          </el-button>
+        </template>
+        <div class="seat-guard-actions">
+          <el-button @click="fetchData()">重新检查</el-button>
+          <el-button @click="handleLockedLogout">退出登录</el-button>
+        </div>
       </template>
     </el-result>
 
@@ -382,6 +433,17 @@
                   {{ typingStates[q.questionId]?.submitting ? "提交中..." : "提交打字成绩" }}
                 </el-button>
               </div>
+
+              <!-- 打字实时榜：放在提交按钮下方，随统计栏一起排版，不遮挡任何按钮或其他页面 -->
+              <typing-rank-board
+                v-if="typingRankEnabled"
+                :lesson-id="lessonId"
+                :question-id="q.questionId"
+                :answer="answers[q.questionId] || ''"
+                :running="Boolean(typingStates[q.questionId]?.started && !typingStates[q.questionId]?.submitted && !typingStates[q.questionId]?.pendingSubmit)"
+                :report-ready="Boolean(typingRankReady[q.questionId])"
+                :refresh-token="typingRankRefreshTokens[q.questionId] || 0"
+              />
             </div>
 
             <!-- 右侧练习区 -->
@@ -394,6 +456,20 @@
                 <el-alert
                   title="请点击左侧「开始练习」按钮开始计时"
                   type="info"
+                  :closable="false"
+                  center
+                  show-icon
+                />
+              </div>
+
+              <!-- 掉线或到时恢复后的只读待补交提示 -->
+              <div
+                class="typing-status-bar"
+                v-else-if="typingStates[q.questionId]?.pendingSubmit"
+              >
+                <el-alert
+                  :title="`已恢复上次未提交的打字内容（共 ${(answers[q.questionId] || '').length} 字），请直接点击左侧「提交打字成绩」完成提交`"
+                  type="warning"
                   :closable="false"
                   center
                   show-icon
@@ -465,8 +541,12 @@
                       v-for="(segment, segmentIndex) in typingPinyin.segmentsFor(q)"
                       :key="`${q.questionId}-${segmentIndex}`"
                     >
-                      <ruby v-if="segment.hasPinyin" class="typing-ruby">
-                        <span :class="getCharClass(q.questionId, segment.start)">{{ segment.origin }}</span>
+                      <ruby
+                        v-if="segment.hasPinyin"
+                        class="typing-ruby"
+                        :class="getCharClass(q.questionId, segment.start)"
+                      >
+                        <span class="typing-ruby-base">{{ segment.origin }}</span>
                         <rt>{{ segment.pinyin }}</rt>
                       </ruby>
                       <template v-else>
@@ -511,7 +591,8 @@
                   @contextmenu.prevent
                   :disabled="
                     !typingStates[q.questionId]?.started ||
-                    typingStates[q.questionId]?.submitted
+                    typingStates[q.questionId]?.submitted ||
+                    typingStates[q.questionId]?.pendingSubmit
                   "
                 />
               </div>
@@ -533,63 +614,119 @@
             </span>
           </div>
           <div class="theory-grid">
-            <el-card
-              v-for="(q, index) in theoryQuestions"
-              :key="q.questionId"
-              class="theory-card"
-              shadow="hover"
-            >
-              <template #header>
-                <div class="card-header">
-                  <span class="badge">{{
-                    getQuestionTypeLabel(q.questionType)
-                  }}</span>
-                  <span class="header-right-info">
-                    <template v-if="theorySubmitted && q.answer">
-                      <span v-if="isQuestionAnswerCorrect(q, answers[q.questionId])" class="result-tag correct">
-                        <el-icon><Check /></el-icon> 正确
-                      </span>
-                      <span v-else class="result-tag wrong">
-                        <el-icon><Close /></el-icon> 错误
-                      </span>
+            <template v-for="block in theoryDisplayBlocks" :key="block.key">
+              <div v-if="block.isContext" class="context-group-card">
+                <div class="context-group-header">
+                  <el-tag type="primary" effect="plain" size="small">共用情境材料</el-tag>
+                  <strong v-if="block.contextTitle" class="context-group-title">{{ block.contextTitle }}</strong>
+                </div>
+                <div v-if="block.contextContent" class="context-group-content">{{ block.contextContent }}</div>
+                <QuestionMedia
+                  v-if="block.contextMedia?.stem?.length"
+                  :question="{ questionId: block.items[0].question.questionId, media: block.contextMedia }"
+                  :context="{ lessonId }"
+                />
+                <div class="context-group-questions">
+                  <el-card
+                    v-for="item in block.items"
+                    :key="item.question.questionId"
+                    class="theory-card"
+                    shadow="hover"
+                  >
+                    <template #header>
+                      <div class="card-header">
+                        <span class="badge">{{ getQuestionTypeLabel(item.question.questionType) }}</span>
+                        <span class="header-right-info">
+                          <template v-if="theorySubmitted && item.question.answer">
+                            <span v-if="isQuestionAnswerCorrect(item.question, answers[item.question.questionId])" class="result-tag correct">
+                              <el-icon><Check /></el-icon> 正确
+                            </span>
+                            <span v-else class="result-tag wrong">
+                              <el-icon><Close /></el-icon> 错误
+                            </span>
+                          </template>
+                          <span class="score">{{ item.question.questionScore }}分</span>
+                        </span>
+                      </div>
                     </template>
-                    <span class="score">{{ q.questionScore }}分</span>
-                  </span>
-                </div>
-              </template>
-
-              <div class="question-stem">
-                {{ index + 1 }}. {{ q.questionContent }}
-              </div>
-              <QuestionMedia :question="q" :context="{ lessonId }" />
-
-              <!-- 选择题 -->
-              <div v-if="q.questionType === 'choice'" class="options-group">
-                <div
-                  v-for="opt in ['A', 'B', 'C', 'D']"
-                  :key="opt"
-                  class="option-radio"
-                  :class="{ active: answers[q.questionId] === opt }"
-                  role="radio" tabindex="0" :aria-checked="answers[q.questionId] === opt" :aria-disabled="theorySubmitted"
-                  @keydown.enter.prevent="selectTheoryAnswer(q.questionId,opt)" @keydown.space.prevent="selectTheoryAnswer(q.questionId,opt)"
-                  @click="selectTheoryAnswer(q.questionId, opt)"
-                >
-                  <span class="opt-label">{{ opt }}</span>
-                  <div class="choice-option-content"><span class="opt-text">{{ q['option'+opt] || (slotImages(q,opt).length ? '' : '未配置') }}</span><QuestionMedia :question="q" :slot="opt" :context="{ lessonId }" /></div>
+                    <div class="question-stem">
+                      {{ item.index + 1 }}. {{ item.question.questionContent }}
+                    </div>
+                    <QuestionMedia :question="item.question" :context="{ lessonId }" />
+                    <div v-if="item.question.questionType === 'choice'" class="options-group">
+                      <div
+                        v-for="opt in ['A', 'B', 'C', 'D']"
+                        :key="opt"
+                        class="option-radio"
+                        :class="{ active: answers[item.question.questionId] === opt }"
+                        role="radio" tabindex="0" :aria-checked="answers[item.question.questionId] === opt" :aria-disabled="theorySubmitted"
+                        @keydown.enter.prevent="selectTheoryAnswer(item.question.questionId,opt)" @keydown.space.prevent="selectTheoryAnswer(item.question.questionId,opt)"
+                        @click="selectTheoryAnswer(item.question.questionId, opt)"
+                      >
+                        <span class="opt-label">{{ opt }}</span>
+                        <div class="choice-option-content"><span class="opt-text">{{ item.question['option'+opt] || (slotImages(item.question,opt).length ? '' : '未配置') }}</span><QuestionMedia :question="item.question" :slot="opt" :context="{ lessonId }" /></div>
+                      </div>
+                    </div>
+                  </el-card>
                 </div>
               </div>
-
-              <!-- 判断题 -->
-              <div
-                v-else-if="q.questionType === 'judgment'"
-                class="audit-group"
+              <el-card
+                v-else
+                class="theory-card"
+                shadow="hover"
               >
-                <el-radio-group v-model="answers[q.questionId]" :disabled="theorySubmitted" @change="markQuestionWorking(q.questionId)">
-                  <el-radio value="T" border>正确</el-radio>
-                  <el-radio value="F" border>错误</el-radio>
-                </el-radio-group>
-              </div>
-            </el-card>
+                <template #header>
+                  <div class="card-header">
+                    <span class="badge">{{
+                      getQuestionTypeLabel(block.question.questionType)
+                    }}</span>
+                    <span class="header-right-info">
+                      <template v-if="theorySubmitted && block.question.answer">
+                        <span v-if="isQuestionAnswerCorrect(block.question, answers[block.question.questionId])" class="result-tag correct">
+                          <el-icon><Check /></el-icon> 正确
+                        </span>
+                        <span v-else class="result-tag wrong">
+                          <el-icon><Close /></el-icon> 错误
+                        </span>
+                      </template>
+                      <span class="score">{{ block.question.questionScore }}分</span>
+                    </span>
+                  </div>
+                </template>
+
+                <div class="question-stem">
+                  {{ block.index + 1 }}. {{ block.question.questionContent }}
+                </div>
+                <QuestionMedia :question="block.question" :context="{ lessonId }" />
+
+                <!-- 选择题 -->
+                <div v-if="block.question.questionType === 'choice'" class="options-group">
+                  <div
+                    v-for="opt in ['A', 'B', 'C', 'D']"
+                    :key="opt"
+                    class="option-radio"
+                    :class="{ active: answers[block.question.questionId] === opt }"
+                    role="radio" tabindex="0" :aria-checked="answers[block.question.questionId] === opt" :aria-disabled="theorySubmitted"
+                    @keydown.enter.prevent="selectTheoryAnswer(block.question.questionId,opt)" @keydown.space.prevent="selectTheoryAnswer(block.question.questionId,opt)"
+                    @click="selectTheoryAnswer(block.question.questionId, opt)"
+                  >
+                    <span class="opt-label">{{ opt }}</span>
+                    <div class="choice-option-content"><span class="opt-text">{{ block.question['option'+opt] || (slotImages(block.question,opt).length ? '' : '未配置') }}</span><QuestionMedia :question="block.question" :slot="opt" :context="{ lessonId }" /></div>
+                  </div>
+                </div>
+
+                <!-- 判断题 -->
+                <div
+                  v-else-if="block.question.questionType === 'judgment'"
+                  class="audit-group"
+                >
+                  <el-radio-group v-model="answers[block.question.questionId]" :disabled="theorySubmitted" @change="markQuestionWorking(block.question.questionId)">
+                    <el-radio value="T" border>正确</el-radio>
+                    <el-radio value="F" border>错误</el-radio>
+                  </el-radio-group>
+                </div>
+              </el-card>
+            </template>
           </div>
           <div class="submit-theory-bar">
             <el-button
@@ -1137,13 +1274,6 @@
     <!-- PDF预览组件 -->
     <pdf-preview ref="pdfPreviewRef" />
     <student-feedback-dialog v-model="feedbackVisible" :lesson-id="lessonId" />
-    <typing-rank-board
-      v-if="typingRankEnabled && typingRankQuestionId"
-      :lesson-id="lessonId"
-      :question-id="typingRankQuestionId"
-      :answer="answers[typingRankQuestionId] || ''"
-      :running="Boolean(typingStates[typingRankQuestionId]?.started && !typingStates[typingRankQuestionId]?.submitted)"
-    />
     <el-dialog v-model="textPreviewVisible" title="作品预览" width="90%" destroy-on-close>
       <practical-text-preview v-if="textPreviewAttachmentId" :attachment-id="textPreviewAttachmentId" />
     </el-dialog>
@@ -1155,16 +1285,20 @@
 <script setup name="StudentIndex">
 import QuestionMedia from '@/components/QuestionMedia/QuestionMedia.vue';
 import { slotImages } from '@/utils/questionMedia';
+import { applyGroupedRandomShuffle, groupTheoryQuestionsForDisplay } from '@/utils/questionGroupShuffle';
 import StudentSpaceSwitch from "@/components/StudentSpaceSwitch"
 import CompanionClassEntry from "@/components/StudyCompanion/ClassEntry.vue";
 import TypingRankBoard from "@/components/TypingRankBoard/index.vue";
 import PlatformLogo from "@/components/PlatformLogo/index.vue";
 import studentLogo from "@/assets/logo/logo.png";
 import { formatPracticalFileSize, practicalFileNameLimit } from '@/utils/practicalFileDisplay';
-import { ref, computed, onMounted, onUnmounted, onActivated, nextTick, watch } from "vue";
+import { ref, computed, inject, onMounted, onUnmounted, onActivated, nextTick, watch } from "vue";
+import useStudentSeatGuardStore from "@/store/modules/studentSeatGuard";
+import { seatAssociationSignature, formatSeatDisplay } from "@/utils/studentSeatGuard";
 import { createTypingPinyinController } from "./typingPinyin";
 import {
   getCurrentLesson,
+  requestClassroomSeatSwitch,
   getReturnedPractical,
   submitAnswers as submitAnswersApi,
   getHistoryScores,
@@ -1178,6 +1312,16 @@ import { checkCurrentCountyExam } from "@/api/business/countyExam";
 import { startTypingRank } from "@/api/business/typingRank";
 import { updateUserPwd } from "@/api/system/user";
 import useUserStore from "@/store/modules/user";
+import { getToken } from "@/utils/auth";
+import { isSessionExpiredError } from "@/utils/session";
+import {
+  clearTypingLocalDraft,
+  loadTypingLocalDraft,
+  parseServerSubmitTimeMs,
+  resolveTypingDraftRestore,
+  saveTypingLocalDraft,
+} from "./typingLocalDraft";
+import { notifyPracticalUploadSessionExpired } from "./practicalUploadAuth";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { lessonToolHref } from '@/utils/lessonToolUrl';
@@ -1201,6 +1345,9 @@ const feedbackVisible = ref(false);
 
 const router = useRouter();
 const userStore = useUserStore();
+const seatGuardStore = useStudentSeatGuardStore();
+const seatHelperSession = inject("student-seat-helper", null);
+const currentSeatSignature = computed(() => seatAssociationSignature(seatHelperSession?.status?.value));
 
 const loading = ref(true);
 const hasLesson = ref(false);
@@ -1230,12 +1377,29 @@ const guideSheetBindingId = ref(null);
 const activeLearningMode = ref("daily");
 const guideSheetRef = ref(null);
 const accessCheckFailed = ref(false);
+const seatGuardBlocked = ref(false);
+const seatGuard = ref({});
+const seatSwitchReason = ref('');
+const seatSwitchSubmitting = ref(false);
+const headerLocked = computed(() => seatGuardBlocked.value || accessCheckFailed.value);
+const showHeaderNav = computed(() => !headerLocked.value && !(loading.value && !hasLesson.value));
+const currentGuardSeatLabel = computed(() => formatSeatDisplay(
+  seatGuard.value?.currentRoomName,
+  seatGuard.value?.currentSeatName,
+  "尚未关联机位助手"
+));
+const authorizedGuardSeatLabel = computed(() => formatSeatDisplay(
+  seatGuard.value?.authorizedRoomName,
+  seatGuard.value?.authorizedSeatName,
+  "教师尚未确认你的机位"
+));
 const companionExamBlocked = ref(true);
 const allQuestions = ref([]);
 const lessonConfig = ref({
   shuffleMode: 0,
   randomChoiceCount: 0,
   randomJudgmentCount: 0,
+  randomContextCount: 0,
 });
 const studentInfo = ref({});
 const studentClassLabel = computed(() => {
@@ -1249,7 +1413,7 @@ const studentClassLabel = computed(() => {
 const collaborationRooms = ref([]);
 
 function openTextbook() {
-  if (!hasTextbook.value) return;
+  if (seatGuardBlocked.value || !hasTextbook.value) return;
   // 电子教材独立新开标签，学生保留当前作答页面，返回时不需要重新加载课堂。
   const target = router.resolve({
     path: `/student/textbook/read/${textbookBookId.value}`,
@@ -1259,6 +1423,7 @@ function openTextbook() {
 }
 
 function openCollaboration(room) {
+  if (seatGuardBlocked.value) return;
   if (!room?.roomId) {
     ElMessage.error('协作房间 ID 无效，无法进入');
     return;
@@ -1358,6 +1523,7 @@ const pwdRules = {
 };
 
 function submitPwd() {
+  if (seatGuardBlocked.value) return;
   pwdFormRef.value.validate((valid) => {
     if (valid) {
       updateUserPwd(pwdForm.value.oldPassword, pwdForm.value.newPassword).then(
@@ -1501,6 +1667,7 @@ async function loadWrongQuestions() {
 
 // 打开错题本
 function openWrongBook() {
+  if (seatGuardBlocked.value) return;
   wrongDialogVisible.value = true;
   // 默认选中当前课程
   if (lessonId.value) {
@@ -1583,7 +1750,12 @@ function retryWrongQuestion(questionId) {
 const typingStates = ref({});
 const timerIntervals = {};
 const typingRankEnabled = ref(false);
-const typingRankQuestionId = ref(null);
+const typingRankReady = ref({});
+const typingRankRefreshTokens = ref({});
+const typingRankStartSeq = {};
+function bumpTypingRankRefresh(qid) {
+  typingRankRefreshTokens.value[qid] = (typingRankRefreshTokens.value[qid] || 0) + 1;
+}
 // 拼音提示按题目独立保存，仅存在于当前页面内存；不写入答案、localStorage 或服务器。
 const typingPinyin = createTypingPinyinController();
 
@@ -1603,7 +1775,8 @@ const typingQuestions = computed(() =>
 watch(lessonId, () => {
   typingPinyin.reset();
   typingRankEnabled.value = false;
-  typingRankQuestionId.value = null;
+  typingRankReady.value = {};
+  typingRankRefreshTokens.value = {};
 }, { flush: "sync" });
 onActivated(() => typingPinyin.reset());
 // 只在题目正文变化时重算已展开题目的注音；答案和计时变化不会触发。
@@ -1620,6 +1793,7 @@ const theoryQuestions = computed(() =>
       )
     : []
 );
+const theoryDisplayBlocks = computed(() => groupTheoryQuestionsForDisplay(theoryQuestions.value));
 
 // 理论测试总分
 const theoryTotalScore = computed(() => {
@@ -1849,9 +2023,38 @@ const typingMyScore = computed(() => {
 
 // 上传配置
 const uploadUrl = import.meta.env.VITE_APP_BASE_API + "/business/student-home/practical-upload";
-const uploadHeaders = computed(() => ({
-  Authorization: "Bearer " + userStore.token,
-}));
+const uploadHeaders = computed(() => {
+  const token = getToken() || userStore.token;
+  return token ? { Authorization: "Bearer " + token } : {};
+});
+
+function clearLockedPageState() {
+  pwdDialogVisible.value = false;
+  historyDialogVisible.value = false;
+  wrongDialogVisible.value = false;
+  feedbackVisible.value = false;
+  studentToolVisible.value = false;
+  flowchartDialogVisible.value = false;
+  textPreviewVisible.value = false;
+  activeLearningMode.value = "daily";
+  hasGuideSheet.value = false;
+  guideSheetBindingId.value = null;
+  iotEnabled.value = false;
+  textbookBookId.value = null;
+  textbookSectionKey.value = null;
+  lessonTools.value = [];
+  residentTools.value = [];
+  collaborationRooms.value = [];
+  returnedTasks.value = [];
+  typingRankEnabled.value = false;
+  typingRankReady.value = {};
+}
+
+function handleLockedLogout() {
+  userStore.logOut().then(() => {
+    router.replace("/login");
+  });
+}
 
 // 加载数据（silent=静默轮询：不触发整屏 loading，失败时保留现有页面状态）
 let lessonFetchSequence = 0;
@@ -1872,6 +2075,31 @@ async function fetchData(opts = {}) {
       return;
     }
     const res = await getCurrentLesson();
+    if (sequence !== lessonFetchSequence) return;
+    if (res.blockedByCountyExam) {
+      companionExamBlocked.value = true;
+      router.replace("/student/county-exam");
+      return;
+    }
+    if (res.seatGuardBlocked) {
+      clearLockedPageState();
+      companionExamBlocked.value = false;
+      hasLesson.value = true;
+      seatGuardBlocked.value = true;
+      seatGuard.value = res.seatGuard || {};
+      seatGuardStore.syncFromLesson(res, userStore.id);
+      lessonId.value = res.lessonId || null;
+      lessonTitle.value = res.lessonTitle || "";
+      lessonMode.value = res.lessonMode === "attendance" ? "attendance" : "assessment";
+      studentInfo.value = res.studentInfo || {};
+      allQuestions.value = [];
+      submittedAnswers.value = {};
+      hasTheory.value = false;
+      hasPractical.value = false;
+      theoryOpen.value = false;
+      practicalOpen.value = false;
+      return;
+    }
     // 静默轮询只刷新课程闸门，避免每分钟重复打协作当前/历史。
     if (!silent) {
       try {
@@ -1883,13 +2111,11 @@ async function fetchData(opts = {}) {
     }
     if (res.hasLesson) await resolveMissingPracticalModes(res.questions || [], res.lessonId);
     if (sequence !== lessonFetchSequence) return;
-    if (res.blockedByCountyExam) {
-      companionExamBlocked.value = true;
-      router.replace("/student/county-exam");
-      return;
-    }
     companionExamBlocked.value = false;
     hasLesson.value = res.hasLesson || false;
+    seatGuardBlocked.value = false;
+    seatGuard.value = {};
+    seatGuardStore.syncFromLesson(res, userStore.id);
     hasGuideSheet.value = false;
     guideSheetBindingId.value = null;
     lessonMode.value = "assessment";
@@ -1903,12 +2129,16 @@ async function fetchData(opts = {}) {
       const theoryChanged = Number(res.theoryRevision || 0) !== theoryRevision.value || lessonId.value !== res.lessonId;
       const typingChanged = Number(res.typingRevision || 0) !== typingRevision.value || lessonId.value !== res.lessonId;
       if (typingChanged) {
-        typingRankEnabled.value = false;
-        typingRankQuestionId.value = null;
+        const hadLoadedLesson = lessonId.value !== null && lessonId.value !== undefined;
+        typingRankReady.value = {};
         for (const q of allQuestions.value) {
           if (q.questionType !== 'typing') continue;
           clearInterval(timerIntervals[q.questionId]);
           delete timerIntervals[q.questionId];
+          clearTypingDraftTimer(q.questionId);
+          if (hadLoadedLesson) {
+            clearTypingLocalDraft(getTypingDraftOwnerId(), lessonId.value, q.questionId);
+          }
           delete typingStates.value[q.questionId];
           delete answers.value[q.questionId];
         }
@@ -1939,13 +2169,14 @@ async function fetchData(opts = {}) {
         shuffleMode: res.shuffleMode ?? 0,
         randomChoiceCount: res.randomChoiceCount ?? 0,
         randomJudgmentCount: res.randomJudgmentCount ?? 0,
+        randomContextCount: res.randomContextCount ?? 0,
       };
       
       // 应用随机逻辑
       const rawQuestions = res.questions || [];
       
       const studentId = res.studentInfo?.studentId || 0;
-      allQuestions.value = applyRandomShuffle(
+      allQuestions.value = applyGroupedRandomShuffle(
         rawQuestions, 
         lessonConfig.value, 
         studentId, 
@@ -1964,6 +2195,13 @@ async function fetchData(opts = {}) {
       initTypingStates();
       initPracticalStates(); // 初始化操作题状态
       initTheoryState(); // 初始化理论测试状态（检查是否已提交）
+      typingRankEnabled.value = res.typingRankEnabled !== false;
+      if (typingChanged) {
+        typingQuestions.value.forEach((q) => bumpTypingRankRefresh(q.questionId));
+      }
+    } else {
+      typingRankEnabled.value = false;
+      typingRankReady.value = {};
     }
   } catch (err) {
     if (sequence !== lessonFetchSequence) return;
@@ -1974,6 +2212,8 @@ async function fetchData(opts = {}) {
     // 抽测状态无法确认时保持关闭，禁止回落到日常课程。
     accessCheckFailed.value = true;
     hasLesson.value = false;
+    typingRankEnabled.value = false;
+    typingRankReady.value = {};
     hasGuideSheet.value = false;
     guideSheetBindingId.value = null;
     lessonMode.value = "assessment";
@@ -2008,6 +2248,24 @@ async function handleStudentCheckin() {
     // request 拦截器通常已提示
   } finally {
     checkinLoading.value = false;
+  }
+}
+
+async function handleSeatSwitchRequest() {
+  if (!lessonId.value || seatSwitchSubmitting.value) return;
+  seatSwitchSubmitting.value = true;
+  try {
+    const response = await requestClassroomSeatSwitch(lessonId.value, seatSwitchReason.value);
+    const request = response?.data?.request;
+    if (request) {
+      seatGuard.value = { ...seatGuard.value, pendingRequest: request };
+    }
+    seatSwitchReason.value = '';
+    ElMessage.success(response?.data?.message || '换机申请已提交，请等待任课教师确认');
+  } catch {
+    // 统一请求层已提示原因。
+  } finally {
+    seatSwitchSubmitting.value = false;
   }
 }
 
@@ -2119,7 +2377,73 @@ function initTheoryState() {
   }
 }
 
+const typingDraftTimers = {};
+
+function getTypingDraftOwnerId() {
+  return (
+    userStore.id ||
+    studentInfo.value?.userId ||
+    (studentInfo.value?.studentId ? `stu-${studentInfo.value.studentId}` : "")
+  );
+}
+
+function clearTypingDraftTimer(qid) {
+  if (typingDraftTimers[qid]) {
+    clearTimeout(typingDraftTimers[qid]);
+    delete typingDraftTimers[qid];
+  }
+}
+
+function saveTypingDraftState(qid, overrides = {}) {
+  const state = typingStates.value[qid];
+  const ownerId = getTypingDraftOwnerId();
+  if (!state || !ownerId || !lessonId.value || !state.started || state.submitted) return;
+  const text = answers.value[qid] || "";
+  const pendingSubmit = overrides.pendingSubmit ?? Boolean(state.pendingSubmit);
+  if (!text && !pendingSubmit) return;
+  const durationLimit = Number(state.durationLimit || 600);
+  const elapsedSeconds = Math.min(durationLimit, Math.max(0, durationLimit - Number(state.timeLeft || 0)));
+  saveTypingLocalDraft({
+    ownerUserId: ownerId,
+    lessonId: lessonId.value,
+    questionId: qid,
+    typingRevision: typingRevision.value,
+    text,
+    elapsedSeconds,
+    durationLimit,
+    pendingSubmit,
+    isRetry: Boolean(state.isRetry),
+    baselineServerSubmitTimeMs: Number(state.baselineServerSubmitTimeMs || 0),
+    restoreCount: Number(state.restoreCount || 0),
+    totalGraceSeconds: Number(state.totalGraceSeconds || 0),
+    allowElapsedReset: overrides.allowElapsedReset === true,
+  });
+}
+
+function scheduleTypingDraftSave(qid) {
+  clearTypingDraftTimer(qid);
+  const text = answers.value[qid] || "";
+  // 首个字符立刻落盘，后续连续敲击做短节流，避免卡顿与丢字。
+  if (text.length <= 1) {
+    saveTypingDraftState(qid);
+    return;
+  }
+  typingDraftTimers[qid] = setTimeout(() => {
+    delete typingDraftTimers[qid];
+    saveTypingDraftState(qid);
+  }, 500);
+}
+
+function flushAllTypingDrafts() {
+  Object.keys(typingStates.value || {}).forEach((qid) => {
+    clearTypingDraftTimer(qid);
+    saveTypingDraftState(Number(qid) || qid);
+  });
+}
+
 function initTypingStates() {
+  let restoredPending = false;
+  let restoredActive = false;
   typingQuestions.value.forEach((q) => {
     // 同一课程静默刷新时，正在作答的状态和计时器必须保持同一个对象。
     const activeState = typingStates.value[q.questionId];
@@ -2130,14 +2454,21 @@ function initTypingStates() {
     const completedCount = submitted?.answer?.length || 0;
     const correctCount = (submitted?.answer || '').split('').reduce(
       (count, char, index) => count + Number(char === q.questionContent?.[index]), 0);
+    const durationLimit = (q.typingDuration || 10) * 60;
+    const serverSubmitTimeMs = typeof parseServerSubmitTimeMs === 'function' ? parseServerSubmitTimeMs(submitted) : 0;
 
     typingStates.value[q.questionId] = {
       started: hasSubmitted, // 如果已提交，则标记为已开始，显示"重新打字"按钮
       finished: hasSubmitted,
       submitted: hasSubmitted,
+      pendingSubmit: false,
+      isRetry: false,
+      baselineServerSubmitTimeMs: serverSubmitTimeMs,
+      restoreCount: 0,
+      totalGraceSeconds: 0,
       startTime: 0,
-      timeLeft: hasSubmitted ? 0 : (q.typingDuration || 10) * 60,
-      durationLimit: (q.typingDuration || 10) * 60,
+      timeLeft: hasSubmitted ? 0 : durationLimit,
+      durationLimit,
       completedCount,
       errorCount: completedCount - correctCount,
       correctCount,
@@ -2152,18 +2483,95 @@ function initTypingStates() {
       bestCompletion: submitted?.completionRate ?? null,
       history: null,
     };
-    
-    // 如果已提交，恢复之前的文本
+
+    // 如果已提交，恢复之前的文本；本页已经打过内容的输入框必须保留。
+    // 服务端打字答案按“历史最佳”保存并返回，重打低分时返回的是更短的旧答案，
+    // 静默刷新若直接覆盖，学生看到的就是“打了一行突然被删掉半行”。
     if (hasSubmitted && submitted.answer) {
-      answers.value[q.questionId] = submitted.answer;
+      if (!answers.value[q.questionId]) {
+        answers.value[q.questionId] = submitted.answer;
+      }
       // 已提交记录读取服务端保存的统计，不能拿题目时长重新推算历史速度。
     } else {
       answers.value[q.questionId] = "";
     }
+
+    const ownerId = typeof getTypingDraftOwnerId === 'function' ? getTypingDraftOwnerId() : "";
+    const draft = (ownerId && typeof loadTypingLocalDraft === 'function')
+      ? loadTypingLocalDraft({
+          ownerUserId: ownerId,
+          lessonId: lessonId.value,
+          questionId: q.questionId,
+          typingRevision: typingRevision.value,
+        })
+      : null;
+
+    if (draft && typeof resolveTypingDraftRestore === 'function') {
+      const decision = resolveTypingDraftRestore({
+        draft,
+        hasSubmitted,
+        serverSubmitTimeMs,
+        durationLimit,
+      });
+      if (decision.action === 'clear') {
+        if (typeof clearTypingLocalDraft === 'function') {
+          clearTypingLocalDraft(ownerId, lessonId.value, q.questionId);
+        }
+      } else if (decision.action === 'restore_pending_submit' || decision.action === 'restore_active') {
+        const state = typingStates.value[q.questionId];
+        state.started = true;
+        state.finished = false;
+        state.submitted = false;
+        state.pendingSubmit = decision.action === 'restore_pending_submit';
+        state.isRetry = Boolean(decision.isRetry && hasSubmitted);
+        state.baselineServerSubmitTimeMs = Number(decision.baselineServerSubmitTimeMs || serverSubmitTimeMs || 0);
+        state.restoreCount = Number(decision.restoreCount || 0);
+        state.totalGraceSeconds = Number(decision.totalGraceSeconds || 0);
+        state.timeLeft = decision.timeLeft;
+        state.startTime = Date.now();
+        answers.value[q.questionId] = decision.text;
+        updateTypingStats(q.questionId, decision.text);
+        if (typeof saveTypingDraftState === 'function') {
+          saveTypingDraftState(q.questionId, { pendingSubmit: state.pendingSubmit });
+        }
+        if (state.pendingSubmit) {
+          restoredPending = true;
+        } else {
+          startTypingTimer(q.questionId);
+          restoredActive = true;
+        }
+      }
+    }
   });
+  if (restoredPending && ElMessage?.warning) {
+    ElMessage.warning("已自动恢复上次未提交的打字内容，请点击「提交打字成绩」完成提交");
+  } else if (restoredActive && ElMessage?.info) {
+    ElMessage.info("已自动恢复上次未提交的打字草稿，可继续打字");
+  }
 }
 
 // ================== 打字逻辑 ==================
+
+function startTypingTimer(qid) {
+  const state = typingStates.value[qid];
+  if (!state || state.submitted || state.pendingSubmit) return;
+  if (timerIntervals[qid]) {
+    clearInterval(timerIntervals[qid]);
+  }
+  timerIntervals[qid] = setInterval(() => {
+    if (state.timeLeft > 0) {
+      state.timeLeft--;
+      updateTypingStats(qid, answers.value[qid] || "");
+      const elapsed = state.durationLimit - state.timeLeft;
+      if (elapsed % 5 === 0 && typeof saveTypingDraftState === 'function') {
+        saveTypingDraftState(qid);
+      }
+    } else {
+      // 时间到，自动提交
+      autoSubmitTyping(qid);
+    }
+  }, 1000);
+}
 
 // 点击"开始练习"按钮
 function startTypingPractice(qid) {
@@ -2174,17 +2582,27 @@ function startTypingPractice(qid) {
   state.started = true;
   state.startTime = Date.now();
 
-  // 实时榜按本轮开始时间计算进度；教师关闭后后端会返回 enabled=false，前端不再展示。
-  startTypingRank({ lessonId: lessonId.value, questionId: qid })
-    .then((res) => {
-      if (!state.started || state.submitted) return;
-      typingRankQuestionId.value = qid;
-      typingRankEnabled.value = res.data?.enabled !== false;
-    })
-    .catch(() => {
-      typingRankEnabled.value = false;
-      typingRankQuestionId.value = null;
-    });
+  // 实时榜按本轮开始时间计算进度；等待开始接口重置基准后再开启本轮实时上报，避免带入上一轮计时。
+  if (typeof typingRankReady !== "undefined") typingRankReady.value[qid] = false;
+  if (typeof startTypingRank === "function") {
+    const rankSeq = (typingRankStartSeq[qid] = (typingRankStartSeq[qid] || 0) + 1);
+    startTypingRank({ lessonId: lessonId.value, questionId: qid })
+      .then((res) => {
+        if (typingRankStartSeq[qid] !== rankSeq) return;
+        if (res?.data?.enabled === false) {
+          typingRankEnabled.value = false;
+          return;
+        }
+        typingRankEnabled.value = true;
+        if (state.started && !state.submitted) {
+          typingRankReady.value[qid] = true;
+        }
+        bumpTypingRankRefresh(qid);
+      })
+      .catch(() => {
+        // 偶发网络抖动不销毁排行榜；保持仅拉取榜单快照，待下一轮或交卷刷新。
+      });
+  }
 
   // 聚焦输入框
   nextTick(() => {
@@ -2193,15 +2611,7 @@ function startTypingPractice(qid) {
   });
 
   // 开始倒计时
-  timerIntervals[qid] = setInterval(() => {
-    if (state.timeLeft > 0) {
-      state.timeLeft--;
-      updateTypingStats(qid, answers.value[qid] || "");
-    } else {
-      // 时间到，自动提交
-      autoSubmitTyping(qid);
-    }
-  }, 1000);
+  startTypingTimer(qid);
 }
 
 // 点击"重新打字"按钮
@@ -2210,15 +2620,28 @@ function restartTyping(qid) {
   const question = allQuestions.value.find((q) => q.questionId === qid);
   if (!state || !question) return;
 
-  // 清除旧计时器
+  // 清除旧计时器与旧轮次草稿
   if (timerIntervals[qid]) {
     clearInterval(timerIntervals[qid]);
+  }
+  if (typeof clearTypingDraftTimer === 'function') {
+    clearTypingDraftTimer(qid);
+  }
+  if (typeof clearTypingLocalDraft === 'function' && typeof getTypingDraftOwnerId === 'function') {
+    clearTypingLocalDraft(getTypingDraftOwnerId(), lessonId.value, qid);
   }
 
   // 重置状态
   state.started = false;
   state.finished = false;
   state.submitted = false;
+  state.pendingSubmit = false;
+  state.isRetry = state.bestScore != null;
+  state.baselineServerSubmitTimeMs = typeof parseServerSubmitTimeMs === 'function'
+    ? parseServerSubmitTimeMs(submittedAnswers.value[qid])
+    : 0;
+  state.restoreCount = 0;
+  state.totalGraceSeconds = 0;
   state.timeLeft = (question.typingDuration || 10) * 60;
   state.durationLimit = state.timeLeft;
   state.completedCount = 0;
@@ -2243,15 +2666,20 @@ function handlePasteBlock() {
 }
 
 function handleTypingInput(qid, val) {
+  const state = typingStates.value[qid];
+  if (!state?.started || state.submitted || state.pendingSubmit) return;
   markQuestionWorking(qid);
   updateTypingStats(qid, val);
+  if (typeof scheduleTypingDraftSave === 'function') {
+    scheduleTypingDraftSave(qid);
+  }
 
   // 检测是否打完所有字
   const question = allQuestions.value.find((q) => q.questionId === qid);
   const original = question?.questionContent || "";
-  const state = typingStates.value[qid];
 
-  if (state && val.length >= original.length) {
+  // 原文取不到时不能按“长度达标”自动交卷，否则会把空内容或半截内容直接交出去。
+  if (original.length > 0 && val.length >= original.length) {
     // 打完了，自动提交
     autoSubmitTyping(qid);
   }
@@ -2296,11 +2724,17 @@ function autoSubmitTyping(qid) {
 
   state.submitting = true;
 
-  // 停止计时
+  // 停止计时并先落盘待补交草稿，防止交卷遇 401 或网络中断丢字。
   if (timerIntervals[qid]) {
     clearInterval(timerIntervals[qid]);
   }
+  if (typeof clearTypingDraftTimer === 'function') {
+    clearTypingDraftTimer(qid);
+  }
   state.finished = true;
+  if (typeof saveTypingDraftState === 'function') {
+    saveTypingDraftState(qid, { pendingSubmit: true });
+  }
 
   // 提交到后端
   const question = allQuestions.value.find((q) => q.questionId === qid);
@@ -2328,6 +2762,7 @@ function autoSubmitTyping(qid) {
   const submitTimes = { [qid]: timeSpent };
   const submittingLessonId = lessonId.value;
   const submittingRevision = typingRevision.value;
+  const submittingOwnerId = typeof getTypingDraftOwnerId === 'function' ? getTypingDraftOwnerId() : "";
 
   // 打字详情统计
   const typingStats = {
@@ -2351,6 +2786,10 @@ function autoSubmitTyping(qid) {
           || typingStates.value[qid] !== state) return;
       state.submitted = true;
       state.submitting = false;
+      state.pendingSubmit = false;
+      if (typeof clearTypingLocalDraft === 'function' && submittingOwnerId) {
+        clearTypingLocalDraft(submittingOwnerId, submittingLessonId, qid);
+      }
       const best = res.typingResults?.[qid];
       state.myScore = Number(best?.score ?? res.totalScore ?? 0);
       state.bestScore = state.myScore;
@@ -2361,6 +2800,8 @@ function autoSubmitTyping(qid) {
         state.history = best.typingHistory || null;
         submittedAnswers.value[qid] = best;
       }
+      if (typeof typingRankReady !== "undefined") typingRankReady.value[qid] = false;
+      if (typeof bumpTypingRankRefresh === "function") bumpTypingRankRefresh(qid);
       const historyDelta = Number(state.history?.speedDelta)
       if (state.history?.isBaseline) {
         ElMessage.success(`打字成绩已提交！已建立个人基准：${state.history.currentSpeed} 字/分`);
@@ -2374,10 +2815,21 @@ function autoSubmitTyping(qid) {
       state.submitting = false;
       state.finished = false;
       if (String(error?.message || error).includes('打字重做')) {
+        if (typeof clearTypingLocalDraft === 'function' && submittingOwnerId) {
+          clearTypingLocalDraft(submittingOwnerId, submittingLessonId, qid);
+        }
         fetchData();
         return;
       }
-      ElMessage.error("提交失败，请手动点击提交按钮重试");
+      state.pendingSubmit = true;
+      if (typeof saveTypingDraftState === 'function') {
+        saveTypingDraftState(qid, { pendingSubmit: true });
+      }
+      if (typeof isSessionExpiredError === 'function' && isSessionExpiredError(error)) {
+        ElMessage.warning("登录状态已失效，当前打字内容已暂存在本机，请重新登录后点击提交");
+        return;
+      }
+      ElMessage.error("提交失败，内容已暂存本机，请手动点击提交按钮重试");
     });
 }
 
@@ -2409,7 +2861,13 @@ function getCharClass(qid, idx) {
   const question = allQuestions.value.find((q) => q.questionId === qid);
   const original = question?.questionContent || "";
 
-  if (idx >= inputVal.length) return "char-pending";
+  if (idx >= inputVal.length) {
+    const state = typingStates.value[qid];
+    if (idx === inputVal.length && state?.started && !state?.submitted) {
+      return "char-pending char-current";
+    }
+    return "char-pending";
+  }
   if (inputVal[idx] === original[idx]) return "char-correct";
   return "char-error";
 }
@@ -2476,7 +2934,12 @@ function submitTheory() {
       );
     });
   }).catch((error) => {
-    if (error !== 'cancel' && error !== 'close') fetchData({ silent: true });
+    if (error === 'cancel' || error === 'close') return;
+    if (isSessionExpiredError(error)) {
+      ElMessage.warning("登录状态已失效，请重新登录后再提交理论测试");
+      return;
+    }
+    fetchData({ silent: true });
   }).finally(() => { theorySubmitting.value = false; });
 }
 
@@ -2587,7 +3050,11 @@ function schedulePracticalAutoCommit(question) {
     const state = practicalUploadStates.value[questionId];
     if (submittingPracticalQuestionId.value) { schedulePracticalAutoCommit(question); return; }
     if (!state?.pendingFileUids.size && !state?.failed) {
-      commitPracticalArtifact(question).catch(() => {
+      commitPracticalArtifact(question).catch((error) => {
+        if (isSessionExpiredError(error)) {
+          ElMessage.warning("登录状态已失效，请重新登录后再提交作品");
+          return;
+        }
         ElMessage.error("作品提交失败，请重新选择文件后再试");
       });
     }
@@ -2615,13 +3082,23 @@ function handleUploadSuccess(questionId, res, file) {
   } else {
     if (state) state.failed = true;
     practicalFileLists.value[questionId] = (practicalFileLists.value[questionId] || []).filter(item => item.uid !== file.uid);
-    ElMessage.error(res.msg || "上传失败");
+    if (notifyPracticalUploadSessionExpired(res)) {
+      ElMessage.warning("登录状态已失效，请重新登录后再上传作品");
+    } else {
+      ElMessage.error(res.msg || "上传失败");
+    }
   }
 }
 
 async function retryPracticalArtifact(question) {
   try { await commitPracticalArtifact(question); }
-  catch { ElMessage.error('作品提交失败，文件已保留，请稍后重试'); }
+  catch (error) {
+    if (isSessionExpiredError(error)) {
+      ElMessage.warning("登录状态已失效，请重新登录后重试提交作品");
+      return;
+    }
+    ElMessage.error('作品提交失败，文件已保留，请稍后重试');
+  }
 }
 
 async function commitPracticalArtifact(question) {
@@ -2694,14 +3171,19 @@ async function commitPracticalArtifact(question) {
   }
 }
 
-function handleUploadError(questionId, _error, file) {
+function handleUploadError(questionId, error, file) {
   const state = practicalUploadStates.value[questionId];
   if (!state?.pendingFileUids.has(file?.uid)) return;
   if (state) {
-    state.pendingFileUids.delete(file?.uid);
+    state.pendingFileUids.delete(file.uid);
     state.failed = true;
   }
-  ElMessage.error("上传失败，请重试");
+  practicalFileLists.value[questionId] = (practicalFileLists.value[questionId] || []).filter(item => item.uid !== file.uid);
+  if (notifyPracticalUploadSessionExpired(error)) {
+    ElMessage.warning("登录状态已失效，请重新登录后再上传作品");
+  } else {
+    ElMessage.error("上传失败，请重试");
+  }
 }
 
 function handleUploadExceed(question) {
@@ -2832,6 +3314,7 @@ function getQuestionTypeLabel(type) {
 }
 
 function handleCommand(cmd) {
+  if (seatGuardBlocked.value && cmd !== "logout") return;
   if (cmd === "logout") {
     ElMessageBox.confirm("确定注销并退出系统吗？", "提示").then(() => {
       userStore.logOut().then(() => {
@@ -2850,6 +3333,7 @@ function handleCommand(cmd) {
 
 // 加载历史成绩
 async function loadHistoryScores() {
+  if (seatGuardBlocked.value) return;
   historyLoading.value = true;
   try {
     const res = await getHistoryScores(historyYear.value);
@@ -2882,6 +3366,7 @@ function formatDateTime(dateStr) {
 }
 
 function switchToGuideSheet() {
+  if (seatGuardBlocked.value) return;
   if (hasGuideSheet.value) activeLearningMode.value = 'guide';
 }
 
@@ -2890,8 +3375,9 @@ async function switchToDailyCourse() {
   if (canLeave !== false) activeLearningMode.value = 'daily'
 }
 
-// 防误关：还有没交的作答或正在进行的打字题时，刷新/关闭页面前浏览器强制二次确认
+// 防误关：还有没交的作答或正在进行的打字题时，先落盘打字草稿并触发关闭/刷新二次确认
 const beforeUnloadHandler = (e) => {
+  flushAllTypingDrafts();
   const hasPendingAnswer = Object.values(answers.value || {}).some(
     (v) => v !== null && v !== undefined && v !== ""
   );
@@ -2903,6 +3389,12 @@ const beforeUnloadHandler = (e) => {
     e.returnValue = "";
   }
 };
+
+function handleVisibilityDraftFlush() {
+  if (document.visibilityState === "hidden") {
+    flushAllTypingDrafts();
+  }
+}
 
 // 老师开启题目后学生端自动出现：页面可见时每 60 秒静默重拉一次课程数据
 let gatePollTimer = null;
@@ -2926,17 +3418,46 @@ function scheduleGatePoll() {
   }, 60000);
 }
 
+let seatGuardRefreshPending = false;
+async function handleSeatGuardBlocked(event) {
+  const wasBlocked = seatGuardBlocked.value;
+  seatGuardBlocked.value = true;
+  clearLockedPageState();
+  seatGuardStore.markBlocked(event?.detail, userStore.id);
+  if (wasBlocked || seatGuardRefreshPending) return;
+  seatGuardRefreshPending = true;
+  try {
+    await fetchData({ silent: true });
+  } catch (e) {
+    // 拦截页刷新失败时退回轮询兜底
+  } finally {
+    seatGuardRefreshPending = false;
+  }
+}
+
+watch(currentSeatSignature, (next, prev) => {
+  if (next && next !== prev && seatGuardBlocked.value) {
+    fetchData({ silent: true });
+  }
+});
+
 onMounted(() => {
   window.addEventListener("beforeunload", beforeUnloadHandler);
+  window.addEventListener("seat-guard-blocked", handleSeatGuardBlocked);
+  document.addEventListener("visibilitychange", handleVisibilityDraftFlush);
   fetchData();
   fetchReturnedTasks();
   scheduleGatePoll();
 });
 
 onUnmounted(() => {
+  flushAllTypingDrafts();
   resetPracticalUploads();
   window.removeEventListener("beforeunload", beforeUnloadHandler);
+  window.removeEventListener("seat-guard-blocked", handleSeatGuardBlocked);
+  document.removeEventListener("visibilitychange", handleVisibilityDraftFlush);
   if (gatePollTimer) clearTimeout(gatePollTimer);
+  Object.keys(typingDraftTimers).forEach((qid) => clearTypingDraftTimer(qid));
   Object.values(timerIntervals).forEach((i) => clearInterval(i));
   Object.values(practicalPollingTimers).forEach((i) => clearTimeout(i));
   practicalAutoCommitTimers.forEach((timer) => clearTimeout(timer));
@@ -3029,6 +3550,20 @@ onUnmounted(() => {
 }
 .header-right .user-info:hover {
   background: #f0f2f5;
+}
+.locked-user-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-right .user-info.is-locked {
+  cursor: default;
+}
+.header-right .user-info.is-locked:hover {
+  background: transparent;
+}
+.locked-logout-btn {
+  flex-shrink: 0;
 }
 .user-name {
   font-weight: 500;
@@ -3404,15 +3939,17 @@ onUnmounted(() => {
 }
 .typing-ruby {
   ruby-position: over;
+  border-radius: 4px;
 }
 .text-content rt {
-  color: #8c8c8c;
+  color: #4b5563;
   font-family: "Microsoft YaHei", sans-serif;
   font-size: 1em;
   font-weight: normal;
   letter-spacing: 0;
   line-height: 1.5;
   padding-inline: 2px;
+  border-radius: 4px 4px 0 0;
 }
 
 /* 共用文字起点和排字宽度，避免边框或滚动条改变断行位置。 */
@@ -3444,14 +3981,40 @@ onUnmounted(() => {
 }
 
 .char-pending {
-  color: #000;
+  color: #111827;
+}
+.char-current {
+  color: #1d4ed8;
+  background: #dbeafe;
+  box-shadow: inset 0 -2px 0 #2563eb;
+  border-radius: 2px;
 }
 .char-correct {
-  color: #16753b;
+  color: #0d7a38;
+  background: #dcfce7;
+  border-radius: 2px;
 }
 .char-error {
   color: #c62828;
-  background: #fef0f0;
+  background: #fee2e2;
+  box-shadow: inset 0 -2px 0 #ef4444;
+  border-radius: 2px;
+}
+.text-content .typing-ruby.char-pending rt {
+  color: #4b5563;
+  background: transparent;
+}
+.text-content .typing-ruby.char-current rt {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+.text-content .typing-ruby.char-correct rt {
+  color: #15803d;
+  background: #dcfce7;
+}
+.text-content .typing-ruby.char-error rt {
+  color: #dc2626;
+  background: #fee2e2;
 }
 
 .input-box {
@@ -3779,6 +4342,36 @@ onUnmounted(() => {
   height: 20px;
 }
 </style>
+
+<style scoped>
+.seat-guard-blocked {
+  max-width: 720px;
+  margin: 48px auto;
+  padding: 24px;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(31, 45, 61, 0.08);
+}
+.seat-guard-compare {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 24px;
+  margin-bottom: 18px;
+  color: #606266;
+  font-size: 14px;
+}
+.seat-switch-reason {
+  max-width: 420px;
+  margin: 18px auto 12px;
+}
+.seat-guard-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+</style>
 /* 学生实验工具面板（对话框挂 body，需全局样式） */
 .gate-tip {
   margin-bottom: 14px;
@@ -4065,5 +4658,35 @@ onUnmounted(() => {
   .view-toggle :deep(.el-button) {
     font-size: 12px;
   }
+}
+.context-group-card {
+  grid-column: 1 / -1;
+  background: #f5f8ff;
+  border: 1px solid #d5e4ff;
+  border-radius: 12px;
+  padding: 16px;
+}
+.context-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.context-group-title {
+  font-size: 15px;
+  color: #1f2d3d;
+}
+.context-group-content {
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #303133;
+  margin-bottom: 10px;
+}
+.context-group-questions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
 }
 </style>

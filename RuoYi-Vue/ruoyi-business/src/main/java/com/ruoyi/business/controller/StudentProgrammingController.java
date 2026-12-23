@@ -22,6 +22,7 @@ import com.ruoyi.business.domain.BizLessonAssignment;
 import com.ruoyi.business.mapper.BizStudentMapper;
 import com.ruoyi.business.mapper.BizLessonAssignmentMapper;
 import com.ruoyi.business.service.GuideSheetAccessService;
+import com.ruoyi.business.service.ClassroomGuardService;
 import com.ruoyi.business.service.ProgrammingSubmissionService;
 import com.ruoyi.business.service.ProgrammingSubmissionWorker;
 import com.ruoyi.business.service.ClassroomTaskStateService;
@@ -42,10 +43,12 @@ public class StudentProgrammingController extends BaseController {
     @Autowired private ProgrammingSubmissionService programmingSubmissionService;
     @Autowired private ProgrammingSubmissionWorker programmingSubmissionWorker;
     @Autowired private ClassroomTaskStateService taskStateService;
+    @Autowired private ClassroomGuardService classroomGuardService;
 
     @GetMapping("/{lessonId}/{questionId}")
     public AjaxResult detail(@PathVariable Long lessonId, @PathVariable Long questionId) {
         BizStudent student = currentStudent(); Long deptId = SecurityUtils.getDeptId();
+        classroomGuardService.assertAllowed(student, lessonId, "READ", "编程题");
         ProgrammingQuestionConfig config = programmingSubmissionService.getStudentConfig(student, deptId, lessonId, questionId);
         ProgrammingDraft draft = programmingSubmissionService.getDraft(student, deptId, lessonId, questionId);
         Map<String, Object> data = new LinkedHashMap<String, Object>(); data.put("config", config); data.put("publicCases", programmingSubmissionService.getStudentPublicCases(student, deptId, lessonId, questionId)); data.put("draft", draft); data.put("history", programmingSubmissionService.getStudentHistory(student, deptId, lessonId, questionId));
@@ -54,7 +57,9 @@ public class StudentProgrammingController extends BaseController {
 
     @PutMapping("/draft")
     public AjaxResult saveDraft(@RequestBody StudentProgrammingRequest request) {
-        BizStudent student = currentStudent(); programmingSubmissionService.saveDraft(student, SecurityUtils.getDeptId(), request.lessonId, request.questionId, request.sourceCode);
+        BizStudent student = currentStudent();
+        classroomGuardService.assertAllowed(student, request.lessonId, "UPLOAD", "编程草稿");
+        programmingSubmissionService.saveDraft(student, SecurityUtils.getDeptId(), request.lessonId, request.questionId, request.sourceCode);
         taskStateService.markSafely(student, student.getDeptId(), request.lessonId, request.questionId,
                 ClassroomTaskStateService.WORKING);
         return success("草稿已保存");
@@ -68,6 +73,7 @@ public class StudentProgrammingController extends BaseController {
     @PostMapping("/server-run")
     public AjaxResult serverRun(@RequestBody StudentProgrammingRequest request) {
         BizStudent student = currentStudent();
+        classroomGuardService.assertAllowed(student, request.lessonId, "RUN", "编程运行");
         return success(programmingSubmissionService.runPublicCases(student, SecurityUtils.getDeptId(),
                 request.lessonId, request.questionId, request.sourceCode, request.stdin));
     }
@@ -76,11 +82,15 @@ public class StudentProgrammingController extends BaseController {
 
     @PostMapping("/{lessonId}/{questionId}/submissions/{submissionId}/cancel")
     public AjaxResult cancel(@PathVariable Long lessonId, @PathVariable Long questionId, @PathVariable Long submissionId) {
-        BizStudent student = currentStudent(); programmingSubmissionService.cancel(student, SecurityUtils.getDeptId(), lessonId, questionId, submissionId); return success("提交已取消");
+        BizStudent student = currentStudent();
+        classroomGuardService.assertAllowed(student, lessonId, "DELETE", "编程提交");
+        programmingSubmissionService.cancel(student, SecurityUtils.getDeptId(), lessonId, questionId, submissionId); return success("提交已取消");
     }
 
     private AjaxResult submit(StudentProgrammingRequest request, String kind, HttpServletRequest httpRequest) {
         BizStudent student = currentStudent(); guideSheetAccessService.assertNoPendingCountyExam();
+        classroomGuardService.assertAllowed(student, request.lessonId,
+                "SUBMIT".equals(kind) ? "SUBMIT" : "RUN", "编程题");
         ProgrammingSubmission submission = programmingSubmissionService.submit(student, SecurityUtils.getDeptId(), request.lessonId, request.questionId, request.sourceCode, request.customInput, request.submissionKey, kind, httpRequest.getRemoteAddr(), programmingSubmissionWorker);
         // 判题服务异常时学生还没拿到结果，不能把课堂任务标成已提交。
         if (!"SERVICE_ERROR".equals(submission.getStatusCode()))

@@ -1,11 +1,11 @@
 import request from '@/utils/request'
 
 // 获取题目的评分项列表；practicalVersionId 必须真实下发，旧提交才能按提交时快照批改
-export function getScoringItems(lessonId, questionId, practicalVersionId) {
+export function getScoringItems(lessonId, questionId, practicalVersionId, entryYear, classCode) {
   return request({
     url: '/business/teacher/grading/scoring-items',
     method: 'get',
-    params: { lessonId, questionId, practicalVersionId }
+    params: { lessonId, questionId, practicalVersionId, entryYear, classCode }
   })
 }
 

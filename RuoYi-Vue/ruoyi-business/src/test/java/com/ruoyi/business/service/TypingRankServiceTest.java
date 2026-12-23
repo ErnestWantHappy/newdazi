@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,10 +19,10 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.business.domain.BizLessonAssignment;
@@ -114,6 +117,71 @@ class TypingRankServiceTest
         assertEquals(Boolean.FALSE, snapshot.get("enabled"));
         assertNotNull(snapshot.get("message"));
         verify(hashOperations, never()).entries(anyString());
+    }
+
+    @Test
+    void retryReportKeepsConfirmedFormalScoreUntilSurpassed() throws Exception
+    {
+        ValueOperations valueOps = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("typing-rank:start:9:2024:1:55:77:5")).thenReturn(System.currentTimeMillis() - 60_000L);
+        when(assignmentMapper.selectCurrentAssignment("2024", "1", 9L)).thenReturn(assignment(1));
+        when(lessonQuestionMapper.selectDetailsByLessonId(55L)).thenReturn(Collections.singletonList(typingQuestion()));
+        when(deptMapper.selectDeptById(9L)).thenReturn(null);
+
+        TypingRankEntry confirmed = entry(5L, 10, 40);
+        confirmed.setAccuracyRate(100.0);
+        confirmed.setFinalResult(true);
+        ObjectMapper json = new ObjectMapper();
+        when(hashOperations.get("typing-rank:list:9:2024:1:55:77", "5"))
+                .thenReturn(json.writeValueAsString(confirmed));
+
+        // 1. 重打未交卷且仅敲了 2 个字：低于已确认最高正式成绩，不得把旧记录刷低。
+        service.report(student(5L), 55L, 77L, "ab");
+        verify(hashOperations, never()).put(anyString(), eq("5"), any());
+
+        // 2. 重打在更短耗时内打完满分且速度更快（> 40 字/分）：超越原正式纪录，实时更新榜单。
+        when(valueOps.get("typing-rank:start:9:2024:1:55:77:5")).thenReturn(System.currentTimeMillis() - 5_000L);
+        service.report(student(5L), 55L, 77L, "abcdefghij");
+        ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
+        verify(hashOperations).put(eq("typing-rank:list:9:2024:1:55:77"), eq("5"), saved.capture());
+        TypingRankEntry updated = json.readValue(saved.getValue(), TypingRankEntry.class);
+        assertEquals(Integer.valueOf(10), updated.getScore());
+        assertTrue(updated.getTypingSpeed() > 40);
+        assertEquals(Boolean.FALSE, updated.getFinalResult());
+    }
+
+    @Test
+    void markFinalClearsStartKeySoLateReportCannotOverwriteFormalResult()
+    {
+        ValueOperations valueOps = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(assignmentMapper.selectCurrentAssignment("2024", "1", 9L)).thenReturn(assignment(1));
+        when(lessonQuestionMapper.selectDetailsByLessonId(55L)).thenReturn(Collections.singletonList(typingQuestion()));
+        when(deptMapper.selectDeptById(9L)).thenReturn(null);
+
+        BizStudent student = student(5L);
+        service.markFinal(student, 55L, 77L, 10, 60, 100.0, 100.0);
+        verify(hashOperations).put(eq("typing-rank:list:9:2024:1:55:77"), eq("5"), anyString());
+        verify(redisTemplate).delete("typing-rank:start:9:2024:1:55:77:5");
+
+        when(valueOps.get("typing-rank:start:9:2024:1:55:77:5")).thenReturn(null);
+        Map<String, Object> late = service.report(student, 55L, 77L, "abc");
+        assertEquals(Boolean.FALSE, late.get("started"));
+        verify(hashOperations, org.mockito.Mockito.times(1)).put(anyString(), eq("5"), any());
+    }
+
+    @Test
+    void clearForRedoRemovesResetStudentsFromBothNormalizedAndRawClassKeys()
+    {
+        BizStudent s = student(5L);
+        s.setClassCode("01");
+        service.clearForRedo(9L, "2024", "1", 55L, Collections.singletonList(77L), Collections.singletonList(s));
+
+        verify(hashOperations).delete("typing-rank:list:9:2024:1:55:77", "5");
+        verify(hashOperations).delete("typing-rank:list:9:2024:01:55:77", "5");
+        verify(redisTemplate).delete("typing-rank:start:9:2024:1:55:77:5");
+        verify(redisTemplate).delete("typing-rank:start:9:2024:01:55:77:5");
     }
 
     private static BizStudent student(Long studentId)

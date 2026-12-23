@@ -16,6 +16,7 @@ import com.ruoyi.business.mapper.GuideSheetBindingMapper;
 import com.ruoyi.business.mapper.BizTeacherClassMapper;
 import com.ruoyi.business.service.AnswerDeletionGuardService;
 import com.ruoyi.business.service.FlowchartService;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 import com.ruoyi.business.util.AcademicYearUtils;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.entity.SysDept;
@@ -74,6 +75,18 @@ class BizLessonServiceImplTest
     private AnswerDeletionGuardService answerDeletionGuardService;
     @Mock
     private FlowchartService flowchartService;
+    @Mock
+    private LessonClassQuestionBindingService lessonClassQuestionBindingService;
+    @Mock
+    private com.ruoyi.business.mapper.BizQuestionMapper bizQuestionMapper;
+    @Mock
+    private com.ruoyi.business.service.PracticalRubricSnapshotService practicalRubricSnapshotService;
+    @Mock
+    private com.ruoyi.business.service.StudentToolService studentToolService;
+    @Mock
+    private com.ruoyi.business.mapper.LessonClassScopeMapper lessonClassScopeMapper;
+    @Mock
+    private com.ruoyi.business.service.LessonGuideSheetBindingService lessonGuideSheetBindingService;
 
     @InjectMocks
     private BizLessonServiceImpl service;
@@ -414,6 +427,59 @@ class BizLessonServiceImplTest
                 () -> service.selectBizLessonByLessonId(259L));
 
         assertEquals("无权管理该课程", error.getMessage());
+    }
+
+    @Test
+    void adminEditingOtherSchoolLessonUsesExistingLessonDeptIdForBindingGuard()
+    {
+        SysUser adminUser = new SysUser();
+        adminUser.setUserId(1L);
+        adminUser.setDeptId(100L);
+        adminUser.setUserName("admin");
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new LoginUser(1L, 100L, adminUser, Collections.emptySet()),
+                        null, Collections.emptyList()));
+
+        BizLesson existing = new BizLesson();
+        existing.setLessonId(236L);
+        existing.setDeptId(139L);
+        existing.setEntryYear("2020");
+        existing.setGrade(6L);
+        existing.setLessonNum(1);
+        existing.setLessonScope("regular");
+        when(bizLessonMapper.selectBizLessonByLessonId(236L)).thenReturn(existing);
+        when(bizLessonMapper.updateBizLesson(org.mockito.ArgumentMatchers.any())).thenReturn(1);
+        doThrow(new ServiceException("班级4已有作答"))
+                .when(lessonClassQuestionBindingService)
+                .prepareQuestionChange(
+                        org.mockito.ArgumentMatchers.eq(236L),
+                        org.mockito.ArgumentMatchers.eq(139L),
+                        org.mockito.ArgumentMatchers.eq("2020"),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.eq("admin"));
+
+        LessonDetailVo detail = new LessonDetailVo();
+        detail.setLessonId(236L);
+        detail.setLessonTitle("测试");
+        detail.setGrade(6L);
+        detail.setEntryYear("2020");
+        detail.setSemester("1");
+        detail.setGuideSheetEnabled(false);
+        detail.setQuestions(Collections.singletonList(question(100)));
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.saveLessonDetails(detail));
+        assertEquals("班级4已有作答", error.getMessage());
+        verify(lessonClassQuestionBindingService).prepareQuestionChange(
+                org.mockito.ArgumentMatchers.eq(236L),
+                org.mockito.ArgumentMatchers.eq(139L),
+                org.mockito.ArgumentMatchers.eq("2020"),
+                org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("admin"));
     }
 
     @Test

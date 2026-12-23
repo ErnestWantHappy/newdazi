@@ -89,11 +89,18 @@ public final class QuestionMediaCodec {
 
     public static List<String> validate(BizQuestion q, boolean fourOptions) {
         List<String> errors = new ArrayList<>();
-        if (!"choice".equals(q.getQuestionType())) return errors;
+        String type = q.getQuestionType();
+        if (!"choice".equals(type) && !"judgment".equals(type)) return errors;
         QuestionMedia m;
         try { m = parse(q.getMediaJson()); } catch (ServiceException ex) { errors.add(ex.getMessage()); return errors; }
         if (empty(q.getQuestionContent()).trim().isEmpty() && m.stem.isEmpty()) errors.add("题干需填写文字或添加图片");
         if (empty(q.getQuestionContent()).getBytes(StandardCharsets.UTF_8).length > 65000) errors.add("题干过长");
+        if ("judgment".equals(type)) {
+            boolean hasOptionImage = m.options.values().stream().anyMatch(list -> list != null && !list.isEmpty());
+            if (hasOptionImage) errors.add("判断题不支持选项图片");
+            if (!"T".equals(q.getAnswer()) && !"F".equals(q.getAnswer())) errors.add("判断题答案请填写T或F");
+            return errors;
+        }
         String[] values = {q.getOptionA(), q.getOptionB(), q.getOptionC(), q.getOptionD()};
         for (int i = 0; i < 4; i++) {
             String key = String.valueOf((char) ('A' + i));

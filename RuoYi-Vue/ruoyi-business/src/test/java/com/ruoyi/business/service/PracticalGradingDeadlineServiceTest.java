@@ -256,6 +256,61 @@ class PracticalGradingDeadlineServiceTest
                 eq(newDeadline), eq("教学安排变化"), eq(8L), eq("researcher"));
     }
 
+    @Test
+    void checkAndCreateDeadlineShortCircuitsWhenDeadlineAlreadyExists()
+    {
+        Date now = new Date();
+        when(deadlineMapper.selectDeadline(1L, 10L, "2025", "1"))
+                .thenReturn(deadline(now, daysAfter(now, 21), null));
+
+        service.checkAndCreateDeadline(1L, 10L, "2025", "1");
+
+        verify(deadlineMapper).selectDeadline(1L, 10L, "2025", "1");
+        verify(deadlineMapper, never()).selectClassMetrics(any(), any(), any(), any());
+        verify(deadlineMapper, never()).insertDeadlineIgnore(any());
+    }
+
+    @Test
+    void checkAndCreateDeadlineComputesMetricsAndCreatesWhenMissing()
+    {
+        Date threshold = new Date(1_000_000L);
+        Map<String, Object> values = metrics(true, 10, 5, 3, 0);
+        values.put("thresholdTime", threshold);
+        BizPracticalGradingDeadline created = deadline(threshold, daysAfter(threshold, 21), null);
+        when(deadlineMapper.selectClassMetrics(1L, 10L, "2025", "1")).thenReturn(values);
+        when(deadlineMapper.selectDeadline(1L, 10L, "2025", "1"))
+                .thenReturn(null, null, created);
+
+        service.checkAndCreateDeadline(1L, 10L, "2025", "1");
+
+        verify(deadlineMapper, org.mockito.Mockito.times(1))
+                .selectClassMetrics(1L, 10L, "2025", "1");
+        verify(deadlineMapper).insertDeadlineIgnore(any());
+    }
+
+    @Test
+    void reconcileTriggersSkipsClassThatAlreadyHasDeadline()
+    {
+        Date now = new Date();
+        Map<String, Object> candidate = new HashMap<>();
+        candidate.put("scopeId", 7L);
+        candidate.put("lessonId", 1L);
+        candidate.put("deptId", 10L);
+        candidate.put("entryYear", "2025");
+        candidate.put("classCode", "1");
+        when(deadlineMapper.selectUntriggeredPracticalClasses(0L, 200))
+                .thenReturn(java.util.Collections.singletonList(candidate));
+        when(deadlineMapper.selectDeadline(1L, 10L, "2025", "1"))
+                .thenReturn(deadline(now, daysAfter(now, 21), null));
+
+        Map<String, Object> summary = service.reconcileTriggers();
+
+        assertEquals(1, summary.get("scanned"));
+        assertEquals(0, summary.get("created"));
+        verify(deadlineMapper, never()).selectClassMetrics(any(), any(), any(), any());
+        verify(deadlineMapper, never()).insertDeadlineIgnore(any());
+    }
+
     private static Map<String, Object> metrics(boolean practical, int total, int answered,
                                                int due, int graded)
     {

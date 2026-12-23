@@ -3,10 +3,16 @@ package com.ruoyi.business.service;
 import com.ruoyi.business.domain.ProgrammingSubmission;
 import com.ruoyi.business.domain.ProgrammingSubmissionCase;
 import com.ruoyi.business.domain.ProgrammingTestCase;
+import com.ruoyi.business.domain.BizLesson;
+import com.ruoyi.business.domain.BizLessonAssignment;
 import com.ruoyi.business.domain.BizQuestion;
+import com.ruoyi.business.domain.BizStudent;
 import com.ruoyi.business.domain.ProgrammingQuestionConfig;
+import com.ruoyi.business.domain.vo.BizLessonQuestionDetailVo;
 import com.ruoyi.business.judge.Judge0Result;
 import com.ruoyi.business.judge.Judge0Properties;
+import com.ruoyi.business.mapper.BizLessonAssignmentMapper;
+import com.ruoyi.business.mapper.BizLessonMapper;
 import com.ruoyi.business.mapper.BizStudentAnswerMapper;
 import com.ruoyi.business.mapper.BizQuestionMapper;
 import com.ruoyi.business.mapper.ProgrammingJudgeMapper;
@@ -34,6 +40,9 @@ class ProgrammingSubmissionServiceTest {
     @Mock private ProgrammingJudgeMapper programmingMapper;
     @Mock private BizStudentAnswerMapper studentAnswerMapper;
     @Mock private BizQuestionMapper questionMapper;
+    @Mock private BizLessonAssignmentMapper lessonAssignmentMapper;
+    @Mock private BizLessonMapper lessonMapper;
+    @Mock private LessonClassQuestionBindingService questionBindingService;
     @Mock private Judge0Properties properties;
     private ProgrammingSubmissionService service;
 
@@ -43,6 +52,9 @@ class ProgrammingSubmissionServiceTest {
         ReflectionTestUtils.setField(service, "programmingMapper", programmingMapper);
         ReflectionTestUtils.setField(service, "studentAnswerMapper", studentAnswerMapper);
         ReflectionTestUtils.setField(service, "questionMapper", questionMapper);
+        ReflectionTestUtils.setField(service, "lessonAssignmentMapper", lessonAssignmentMapper);
+        ReflectionTestUtils.setField(service, "lessonMapper", lessonMapper);
+        ReflectionTestUtils.setField(service, "questionBindingService", questionBindingService);
         ReflectionTestUtils.setField(service, "properties", properties);
     }
 
@@ -87,6 +99,44 @@ class ProgrammingSubmissionServiceTest {
 
         assertThrows(com.ruoyi.common.exception.ServiceException.class,
                 () -> ReflectionTestUtils.invokeMethod(service, "validateCustomInput", input));
+    }
+
+    @Test
+    void draftWriteRechecksCurrentClassAfterTakingLock() {
+        BizStudent student = new BizStudent();
+        student.setStudentId(12L);
+        student.setDeptId(139L);
+        student.setEntryYear("2026");
+        student.setClassCode("1");
+        when(lessonAssignmentMapper.selectCurrentLessonByClass("2026", "1", 139L)).thenReturn(11L);
+        BizLessonAssignment current = new BizLessonAssignment();
+        current.setLessonId(11L);
+        current.setPracticalOpen(1);
+        when(lessonAssignmentMapper.selectCurrentAssignment("2026", "1", 139L)).thenReturn(current);
+        BizLesson lesson = new BizLesson();
+        lesson.setLessonId(11L);
+        lesson.setDeptId(139L);
+        when(lessonMapper.selectBizLessonByLessonId(11L)).thenReturn(lesson);
+        BizLessonQuestionDetailVo python = new BizLessonQuestionDetailVo();
+        python.setLessonId(11L);
+        python.setQuestionId(7L);
+        python.setQuestionType("practical");
+        python.setPracticalMode("PYTHON");
+        when(questionBindingService.selectQuestionsForClass(11L, 139L, "2026", "1"))
+                .thenReturn(java.util.Collections.singletonList(python));
+        BizLessonAssignment advanced = new BizLessonAssignment();
+        advanced.setLessonId(12L);
+        advanced.setPracticalOpen(1);
+        when(lessonAssignmentMapper.selectCurrentAssignmentForUpdate("2026", "1", 139L))
+                .thenReturn(advanced);
+
+        com.ruoyi.common.exception.ServiceException error = assertThrows(
+                com.ruoyi.common.exception.ServiceException.class,
+                () -> service.saveDraft(student, 139L, 11L, 7L, "print(1)"));
+
+        assertTrue(error.getMessage().contains("课程已切换"));
+        verify(questionBindingService).lockClassForWrite(11L, 139L, "2026", "1");
+        verify(programmingMapper, never()).upsertDraft(any());
     }
 
     @Test

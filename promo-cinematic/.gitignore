@@ -1,0 +1,8 @@
+node_modules/
+__pycache__/
+build/
+assets/fonts/
+assets/brand/
+assets/ui/
+assets/audio/
+assets/licenses/

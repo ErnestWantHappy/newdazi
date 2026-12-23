@@ -25,8 +25,8 @@ const actionLabel = {
   SELF_CHANGE: '学生自助改密',
   TEACHER_RESET: '教师重置',
   EXTENSION_RESET: '拓展班重置',
-  CLASS_LOCK: '关闭班级自助改密',
-  CLASS_UNLOCK: '开放班级自助改密'
+  CLASS_LOCK: '开启密码锁定',
+  CLASS_UNLOCK: '关闭密码锁定'
 }
 
 function formatTime(value) {
@@ -50,11 +50,13 @@ function parseTargets(row) {
 function targetSummary(row) {
   const targets = parseTargets(row)
   if (!targets.length) return `涉及 ${row.targetCount || 0} 名学生`
-  return targets.map(item => `${item.studentName}（${item.classLabel}）`).join('、')
+  const names = targets.map(item => `${item.studentName}（${item.classLabel}）`)
+  if (row.targetCount > targets.length) names.push('其他班级账号已隐藏')
+  return names.join('、')
 }
 
 function sourceLabel(row) {
-  const type = row.sourceType === 'DEVICE' ? '同一机位' : '同一可信IP'
+  const type = row.sourceType === 'DEVICE' ? '同一机位' : '历史网络记录'
   return `${type}：${row.sourceLabel || row.sourceKey || '-'}`
 }
 
@@ -136,7 +138,7 @@ onMounted(refresh)
       </div>
       <div class="summary-card summary-card--explain">
         <span class="summary-label">判定口径</span>
-        <span class="summary-hint">10 分钟内，同一机位或同一可信来源 IP 成功改动了 2 个及以上学生账号。系统只提示“疑似”，不直接认定操作人。</span>
+        <span class="summary-hint">同一机位在 10 分钟内有至少 2 个账号自助改密成功时提醒。共用网络出口只记明细。账号和机位均不能证明实际操作人。</span>
       </div>
       <el-button :loading="loading" icon="Refresh" @click="refresh">刷新</el-button>
     </div>
@@ -144,7 +146,7 @@ onMounted(refresh)
     <el-card shadow="never" class="security-card">
       <template #header>
         <div class="card-title">
-          <span>疑似批量改密事件</span>
+          <span>机位提醒与历史记录</span>
           <el-tag v-if="events.length" type="warning" effect="plain">{{ events.length }} 条</el-tag>
         </div>
       </template>
@@ -156,17 +158,18 @@ onMounted(refresh)
           <template #default="{ row }">
             <div class="source-cell">{{ sourceLabel(row) }}</div>
             <div v-if="row.sourceType === 'DEVICE'" class="source-hint">机位助手提供的设备/座位证据</div>
-            <div v-else class="source-hint">仅代表同一可信代理来源 IP</div>
+            <div v-else class="source-hint">旧规则按网络地址汇总，无法确认是否同一台电脑</div>
           </template>
         </el-table-column>
-        <el-table-column label="涉及学生" min-width="240">
+        <el-table-column label="密码被修改的账号" min-width="240">
           <template #default="{ row }">
             <div class="target-text">{{ targetSummary(row) }}</div>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'HANDLED' ? 'success' : 'danger'" effect="plain">
+            <el-tag v-if="row.sourceType === 'IP'" type="info" effect="plain">仅供参考</el-tag>
+            <el-tag v-else :type="row.status === 'HANDLED' ? 'success' : 'warning'" effect="plain">
               {{ row.status === 'HANDLED' ? '已处理' : '待处理' }}
             </el-tag>
           </template>
@@ -186,7 +189,7 @@ onMounted(refresh)
       <template #header>
         <div class="card-title">
           <span>改密审计明细</span>
-          <span class="card-subtitle">不记录密码；无下载机位助手时内网 IP 为空</span>
+          <span class="card-subtitle">仅记录操作信息。自助改密时，登录账号与被改账号相同。</span>
         </div>
       </template>
       <el-table :data="audits" :loading="auditsLoading" stripe size="small" max-height="520">
@@ -203,10 +206,10 @@ onMounted(refresh)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="学生" min-width="130">
+        <el-table-column label="被改账号" min-width="130">
           <template #default="{ row }">{{ row.targetStudentName || '-' }}<span class="muted"> / {{ row.targetUsername || '-' }}</span></template>
         </el-table-column>
-        <el-table-column label="操作账号" min-width="130">
+        <el-table-column label="当时登录账号" min-width="130">
           <template #default="{ row }">{{ row.operatorName || '-' }}<span class="muted"> / {{ row.operatorUsername || '-' }}</span></template>
         </el-table-column>
         <el-table-column label="班级" width="120">
@@ -214,12 +217,20 @@ onMounted(refresh)
         </el-table-column>
         <el-table-column label="来源证据" min-width="230">
           <template #default="{ row }">
-            <div>请求 IP：{{ row.requestIp || '-' }}<el-tag v-if="row.proxyTrusted" size="small" type="success" effect="plain">可信代理</el-tag></div>
-            <div class="muted">直连 IP：{{ row.directIp || '-' }}</div>
-            <div v-if="row.seatDeviceId" class="muted">机位：{{ row.roomName || '' }} {{ row.seatName || '' }} · {{ row.seatLocalIp || '无内网IP' }}</div>
+            <template v-if="row.action === 'SELF_CHANGE' && row.seatDeviceId">
+              <div>{{ row.roomName || '机房未命名' }} · {{ row.seatName || '机位未命名' }}</div>
+              <div>电脑内网 IP：{{ row.seatLocalIp || '未获取' }}</div>
+            </template>
+            <div v-else class="muted">发起操作的机位未确认</div>
+            <el-popover trigger="click" placement="top" :width="280">
+              <template #reference><el-button link type="primary" size="small">网络详情</el-button></template>
+              <div>网络入口 IP：{{ row.requestIp || '-' }}</div>
+              <div>后端直连 IP：{{ row.directIp || '-' }}</div>
+              <div>多台电脑可能共用同一个入口地址。</div>
+            </el-popover>
           </template>
         </el-table-column>
-        <el-table-column label="失败原因" min-width="150">
+        <el-table-column label="常用机位登记 / 操作说明" min-width="210">
           <template #default="{ row }">{{ row.reason || '-' }}</template>
         </el-table-column>
       </el-table>

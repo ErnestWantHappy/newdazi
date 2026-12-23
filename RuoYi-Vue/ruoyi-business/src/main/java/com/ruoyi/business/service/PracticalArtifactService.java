@@ -89,6 +89,9 @@ public class PracticalArtifactService
     @Autowired
     private PracticalRubricSnapshotService rubricSnapshotService;
 
+    @Autowired(required = false)
+    private LessonClassQuestionBindingService questionBindingService;
+
     @Autowired
     private ObjectMapper objectMapper;
 
@@ -152,6 +155,14 @@ public class PracticalArtifactService
         requireFileQuestion(question);
         BizStudent student = studentMapper.selectBizStudentByStudentId(studentId);
         if (student == null) throw new ServiceException("未找到学生信息");
+        if (questionBindingService != null)
+        {
+            questionBindingService.lockClassForWrite(lessonId, student.getDeptId(),
+                    student.getEntryYear(), student.getClassCode());
+            question = requireCurrentBoundQuestion(
+                    student, questionBindingService, lessonId, question.getQuestionId());
+            requireFileQuestion(question);
+        }
         // 与课程推进共用指派行锁，防止控制器校验后课程切换，旧课作品仍写入。
         BizLessonAssignment current = lessonAssignmentMapper.selectCurrentAssignmentForUpdate(
                 student.getEntryYear(), student.getClassCode(), student.getDeptId());
@@ -166,6 +177,16 @@ public class PracticalArtifactService
             BizLessonQuestionDetailVo question, Long lessonId, Long expectedVersionId,
             List<String> uploadTokens, boolean replace, Integer expectedScore)
     {
+        BizStudent student = studentMapper.selectBizStudentByStudentId(studentId);
+        if (student == null) throw new ServiceException("未找到学生信息");
+        if (questionBindingService != null)
+        {
+            questionBindingService.lockClassForWrite(lessonId, student.getDeptId(),
+                    student.getEntryYear(), student.getClassCode());
+            question = requireCurrentBoundQuestion(
+                    student, questionBindingService, lessonId, question.getQuestionId());
+            requireFileQuestion(question);
+        }
         return submitArtifact(studentId, submittedByUserId, question, lessonId,
                 expectedVersionId, uploadTokens, true, replace, expectedScore);
     }
@@ -309,6 +330,13 @@ public class PracticalArtifactService
     {
         BizStudent student = studentMapper.selectBizStudentByStudentId(studentId);
         if (student == null) throw new ServiceException("未找到学生信息");
+        if (questionBindingService != null)
+        {
+            questionBindingService.lockClassForWrite(lessonId, student.getDeptId(),
+                    student.getEntryYear(), student.getClassCode());
+            requireCurrentBoundQuestion(
+                    student, questionBindingService, lessonId, questionId);
+        }
         BizLessonAssignment current = lessonAssignmentMapper.selectCurrentAssignmentForUpdate(
                 student.getEntryYear(), student.getClassCode(), student.getDeptId());
         if (current == null || !lessonId.equals(current.getLessonId()))
@@ -344,6 +372,20 @@ public class PracticalArtifactService
             throw new ServiceException("作品版本已发生变化，请刷新后重新操作");
         }
         taskStateService.withdrawSubmissionInTransaction(student, lessonId, questionId);
+    }
+
+    private BizLessonQuestionDetailVo requireCurrentBoundQuestion(
+            BizStudent student, LessonClassQuestionBindingService service,
+            Long lessonId, Long questionId)
+    {
+        BizLessonQuestionDetailVo bound = service.findQuestion(
+                lessonId, questionId, student.getDeptId(),
+                student.getEntryYear(), student.getClassCode());
+        if (bound == null)
+        {
+            throw new ServiceException("题目已不属于当前班级课程，请刷新页面后重试");
+        }
+        return bound;
     }
 
     public PracticalArtifactVo getCurrentLessonArtifact(Long studentId, Long lessonId, Long questionId)

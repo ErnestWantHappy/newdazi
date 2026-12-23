@@ -41,6 +41,14 @@ public interface SeatHelperMapper {
     List<Map<String,Object>> bindingsForUpdate(@Param("dept") Long dept,@Param("room") String room,@Param("year") String year,@Param("clazz") String clazz);
     @Select("SELECT student_id studentId,device_id deviceId,local_ip localIp,seat_name seatName FROM biz_seat_helper_binding WHERE dept_id=#{dept} AND room_name=#{room} AND entry_year=#{year} AND class_code=#{clazz}")
     List<Map<String,Object>> bindings(@Param("dept") Long dept,@Param("room") String room,@Param("year") String year,@Param("clazz") String clazz);
+    // 只反查本校本班当前有效学生，重复登记时不能推断唯一归属。
+    @Select("SELECT b.student_id studentId,u.nick_name studentName FROM biz_seat_helper_binding b " +
+            "JOIN biz_student s ON s.student_id=b.student_id AND s.entry_year=b.entry_year AND s.class_code=b.class_code " +
+            "JOIN sys_user u ON u.user_id=s.user_id AND u.dept_id=b.dept_id AND u.del_flag='0' AND u.status='0' " +
+            "WHERE b.dept_id=#{dept} AND b.room_name=#{room} AND b.entry_year=#{year} AND b.class_code=#{clazz} " +
+            "AND b.device_id=#{device} LIMIT 2")
+    List<Map<String,Object>> registeredStudents(@Param("dept") Long dept, @Param("room") String room,
+            @Param("year") String year, @Param("clazz") String clazz, @Param("device") String device);
     @Insert("INSERT INTO biz_seat_helper_binding(dept_id,room_name,entry_year,class_code,student_id,device_id,local_ip,seat_name,confirmed_by) VALUES(#{dept},#{room},#{year},#{clazz},#{student},#{device},#{ip},#{seat},#{teacher}) ON DUPLICATE KEY UPDATE device_id=VALUES(device_id),local_ip=VALUES(local_ip),seat_name=VALUES(seat_name),confirmed_by=VALUES(confirmed_by),confirmed_at=NOW()")
     int bind(@Param("dept") Long dept,@Param("room") String room,@Param("year") String year,@Param("clazz") String clazz,@Param("student") Long student,@Param("device") String device,@Param("ip") String ip,@Param("seat") String seat,@Param("teacher") Long teacher);
 }

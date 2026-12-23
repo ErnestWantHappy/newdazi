@@ -101,6 +101,19 @@ public class QuestionImageService {
         }
     }
 
+    public void bindContext(com.ruoyi.business.domain.BizQuestionContext ctx, com.ruoyi.business.domain.BizQuestionContext original) {
+        if (ctx == null) return;
+        for (Long id : new TreeSet<>(QuestionMediaCodec.ids(ctx.getMedia()))) {
+            Map<String,Object> row = store.one("select * from biz_question_image where image_id=? for update",id);
+            if (row==null || !Files.isRegularFile(resolve(row))) throw new ServiceException("情境图片已失效，请重新上传");
+            boolean own = SecurityUtils.getUserId().equals(QuestionMediaStore.number(row.get("uploader_id")));
+            boolean source = original!=null && QuestionMediaCodec.contains(original.getMediaJson(),id);
+            if (!own && !source && !SecurityUtils.isAdmin(SecurityUtils.getUserId())) throw new ServiceException("无权使用该情境图片");
+            if (!"TEMP".equals(row.get("state")) && !"RETAINED".equals(row.get("state"))) throw new ServiceException("情境图片已过期，请重新上传");
+            store.jdbc().update("update biz_question_image set state='RETAINED',bound_time=coalesce(bound_time,now()) where image_id=?",id);
+        }
+    }
+
     public Map<String,Object> readable(Long id, Long questionId, Long lessonId, Long examId, Long batchId) {
         Map<String,Object> image = store.one("select * from biz_question_image where image_id=?",id);
         if (image==null || !("TEMP".equals(image.get("state"))||"RETAINED".equals(image.get("state")))) throw new ServiceException("图片不存在或已过期");
@@ -119,25 +132,51 @@ public class QuestionImageService {
         }
         Long student=studentId(user);
         if (examId!=null) {
-            // 管理端组卷预览尚未生成个人卷，仍须验证图片属于该考试实际引用的源题。
+            // 管理端组卷预览尚未生成个人卷，仍须验证图片属于该考试实际引用的源题或所属情境。
             if (student==null && hasRole("researcher") && store.count("select count(*) from biz_county_exam_question where exam_id=? and question_id=?",examId,questionId)>0) {
                 BizQuestion source=questions.selectBizQuestionByQuestionId(questionId);
-                if (source!=null && QuestionMediaCodec.contains(source.getMediaJson(),id)) return image;
+                if (source!=null && (QuestionMediaCodec.contains(source.getMediaJson(),id) || QuestionMediaCodec.contains(source.getContextMediaJson(),id))) return image;
             }
-            List<Map<String,Object>> refs=store.jdbc().queryForList("select media_json from biz_county_exam_paper_question where exam_id=? and question_id=?"+(student==null?"":" and student_id=?"),student==null?new Object[]{examId,questionId}:new Object[]{examId,questionId,student});
-            boolean match=refs.stream().anyMatch(r->QuestionMediaCodec.contains((String)r.get("media_json"),id));
+            List<Map<String,Object>> refs=store.jdbc().queryForList("select media_json, context_media_json from biz_county_exam_paper_question where exam_id=? and question_id=?"+(student==null?"":" and student_id=?"),student==null?new Object[]{examId,questionId}:new Object[]{examId,questionId,student});
+            boolean match=refs.stream().anyMatch(r->QuestionMediaCodec.contains((String)r.get("media_json"),id) || QuestionMediaCodec.contains((String)r.get("context_media_json"),id));
             if (match && (student!=null || hasRole("researcher"))) return image;
             deny();
         }
         BizQuestion q=questions.selectBizQuestionByQuestionId(questionId);
-        if (q==null || !QuestionMediaCodec.contains(q.getMediaJson(),id)) deny();
+        if (q==null || (!QuestionMediaCodec.contains(q.getMediaJson(),id) && !QuestionMediaCodec.contains(q.getContextMediaJson(),id))) deny();
         if (lessonId!=null) {
-            if (store.count("select count(*) from biz_lesson_question where lesson_id=? and question_id=?",lessonId,questionId)==0) deny();
-            if (student!=null && (store.count("select count(*) from biz_student_answer where student_id=? and lesson_id=? and question_id=?",student,lessonId,questionId)>0 ||
-                store.count("select count(*) from biz_student s join sys_user u on u.user_id=s.user_id join biz_lesson_assignment a on a.dept_id=u.dept_id and a.entry_year=s.entry_year and a.class_code=s.class_code where s.student_id=? and a.lesson_id=?",student,lessonId)>0)) return image;
+            boolean inTemplateOrBinding = store.count(
+                    "select (exists(select 1 from biz_lesson_question where lesson_id=? and question_id=?) "
+                    + "or exists(select 1 from biz_lesson_class_question where lesson_id=? and question_id=?))",
+                    lessonId, questionId, lessonId, questionId) > 0;
+            if (!inTemplateOrBinding) deny();
+            if (student!=null) {
+                boolean hasOwnAnswer = store.count(
+                        "select count(*) from biz_student_answer where student_id=? and lesson_id=? and question_id=?",
+                        student, lessonId, questionId) > 0;
+                boolean inCurrentClass = store.count(
+                        "select count(*) from biz_student s "
+                        + "join sys_user u on u.user_id=s.user_id "
+                        + "join biz_lesson_assignment a on a.dept_id=u.dept_id and a.entry_year=s.entry_year and a.class_code=s.class_code "
+                        + "where s.student_id=? and a.lesson_id=? "
+                        + "and (exists(select 1 from biz_lesson_class_question b where b.lesson_id=a.lesson_id and b.dept_id=a.dept_id and b.entry_year=a.entry_year and b.class_code=a.class_code and b.question_id=?) "
+                        + "or (not exists(select 1 from biz_lesson_class_question b2 where b2.lesson_id=a.lesson_id and b2.dept_id=a.dept_id and b2.entry_year=a.entry_year and b2.class_code=a.class_code) "
+                        + "and exists(select 1 from biz_lesson_question lq where lq.lesson_id=a.lesson_id and lq.question_id=?)))",
+                        student, lessonId, questionId, questionId) > 0;
+                if (hasOwnAnswer || inCurrentClass) return image;
+            }
             if (hasRole("teacher") || hasRole("researcher")) {
                 if (store.count("select count(*) from biz_lesson where lesson_id=? and (creator_id=? or (creator_id is null and create_by=?))",lessonId,user,SecurityUtils.getUsername())>0) return image;
-                if (store.count("select count(*) from biz_lesson l join biz_lesson_assignment a on a.lesson_id=l.lesson_id join biz_teacher_class tc on tc.dept_id=a.dept_id and tc.entry_year=a.entry_year and replace(tc.class_code,'班','')=replace(a.class_code,'班','') where l.lesson_id=? and l.dept_id=? and tc.user_id=? and tc.dept_id=?",lessonId,SecurityUtils.getDeptId(),user,SecurityUtils.getDeptId())>0) return image;
+                boolean inAssignedOrHistoryClass = store.count(
+                        "select count(*) from biz_lesson l "
+                        + "join biz_teacher_class tc on tc.user_id=? and tc.dept_id=? "
+                        + "where l.lesson_id=? and l.dept_id=? "
+                        + "and (exists(select 1 from biz_lesson_class_question b where b.lesson_id=l.lesson_id and b.dept_id=tc.dept_id and b.entry_year=tc.entry_year and b.class_code=replace(tc.class_code,'班','') and b.question_id=?) "
+                        + "or (exists(select 1 from biz_lesson_question lq where lq.lesson_id=l.lesson_id and lq.question_id=?) "
+                        + "and (exists(select 1 from biz_lesson_assignment a where a.lesson_id=l.lesson_id and a.dept_id=tc.dept_id and a.entry_year=tc.entry_year and replace(a.class_code,'班','')=replace(tc.class_code,'班','')) "
+                        + "or exists(select 1 from biz_lesson_class_scope s where s.lesson_id=l.lesson_id and s.dept_id=tc.dept_id and s.entry_year=tc.entry_year and s.class_code=replace(tc.class_code,'班','')))))",
+                        user, SecurityUtils.getDeptId(), lessonId, SecurityUtils.getDeptId(), questionId, questionId) > 0;
+                if (inAssignedOrHistoryClass) return image;
             }
             deny();
         }

@@ -6,12 +6,28 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { AppMain } from './components'
 import BrandLogoLanding from '@/components/BrandLogoLanding/index.vue'
 import { provideStudentSeatSession } from '@/components/SeatHelper/studentSession'
+import useUserStore from '@/store/modules/user'
+import useStudentSeatGuardStore from '@/store/modules/studentSeatGuard'
 
-provideStudentSeatSession()
+const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+const seatGuardStore = useStudentSeatGuardStore()
+const seatHelperPaused = computed(() => route.path.startsWith('/student/county-exam'))
+provideStudentSeatSession({ paused: seatHelperPaused })
+
+function handleLayoutSeatGuardBlocked(event) {
+  if (route.path.startsWith('/student/county-exam')) return
+  seatGuardStore.markBlocked(event?.detail, userStore.id)
+  if (route.path !== '/student/index') {
+    router.replace('/student/index')
+  }
+}
 
 let socket
 let heartbeatTimer
@@ -52,8 +68,8 @@ function connectPresence() {
   }
 }
 
-onMounted(() => { disposed = false; connectPresence() })
-onBeforeUnmount(() => { disposed = true; window.clearInterval(heartbeatTimer); window.clearTimeout(reconnectTimer); socket?.close() })
+onMounted(() => { disposed = false; window.addEventListener('seat-guard-blocked', handleLayoutSeatGuardBlocked); connectPresence() })
+onBeforeUnmount(() => { disposed = true; window.removeEventListener('seat-guard-blocked', handleLayoutSeatGuardBlocked); window.clearInterval(heartbeatTimer); window.clearTimeout(reconnectTimer); socket?.close() })
 </script>
 
 <style lang="scss" scoped>

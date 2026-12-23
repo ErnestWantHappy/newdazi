@@ -15,6 +15,7 @@
         <result property="shuffleMode"    column="shuffle_mode"    />
         <result property="randomChoiceCount"    column="random_choice_count"    />
         <result property="randomJudgmentCount"    column="random_judgment_count"    />
+        <result property="randomContextCount"    column="random_context_count"    />
         <result property="lessonMode"    column="lesson_mode"    />
         <result property="teacherNote"    column="teacher_note"    />
         <result property="autoAdvanceEnabled"    column="auto_advance_enabled"    />
@@ -34,7 +35,7 @@
     </resultMap>
 
     <sql id="selectBizLessonVo">
-        select lesson_id, lesson_title, lesson_scope, grade, entry_year, semester, lesson_num, shuffle_mode, random_choice_count, random_judgment_count,
+        select lesson_id, lesson_title, lesson_scope, grade, entry_year, semester, lesson_num, shuffle_mode, random_choice_count, random_judgment_count, random_context_count,
                lesson_mode, teacher_note, auto_advance_enabled, auto_advance_threshold_pct, auto_advance_delay_hours, auto_advance_ready_time,
                iot_enabled, textbook_book_id, textbook_section_key, creator_id, dept_id, status, create_by, create_time, update_by, update_time from biz_lesson
     </sql>
@@ -69,6 +70,7 @@
             <if test="shuffleMode != null">shuffle_mode,</if>
             <if test="randomChoiceCount != null">random_choice_count,</if>
             <if test="randomJudgmentCount != null">random_judgment_count,</if>
+            <if test="randomContextCount != null">random_context_count,</if>
             <if test="lessonMode != null and lessonMode != ''">lesson_mode,</if>
             <if test="teacherNote != null">teacher_note,</if>
             <if test="autoAdvanceEnabled != null">auto_advance_enabled,</if>
@@ -92,6 +94,7 @@
             <if test="shuffleMode != null">#{shuffleMode},</if>
             <if test="randomChoiceCount != null">#{randomChoiceCount},</if>
             <if test="randomJudgmentCount != null">#{randomJudgmentCount},</if>
+            <if test="randomContextCount != null">#{randomContextCount},</if>
             <if test="lessonMode != null and lessonMode != ''">#{lessonMode},</if>
             <if test="teacherNote != null">#{teacherNote},</if>
             <if test="autoAdvanceEnabled != null">#{autoAdvanceEnabled},</if>
@@ -119,6 +122,7 @@
             <if test="shuffleMode != null">shuffle_mode = #{shuffleMode},</if>
             <if test="randomChoiceCount != null">random_choice_count = #{randomChoiceCount},</if>
             <if test="randomJudgmentCount != null">random_judgment_count = #{randomJudgmentCount},</if>
+            <if test="randomContextCount != null">random_context_count = #{randomContextCount},</if>
             <if test="lessonMode != null and lessonMode != ''">lesson_mode = #{lessonMode},</if>
             <if test="teacherNote != null">teacher_note = #{teacherNote},</if>
             <if test="autoAdvanceEnabled != null">auto_advance_enabled = #{autoAdvanceEnabled},</if>
@@ -274,9 +278,23 @@
             1 as can_design,
             1 as can_delete,
             NULL as delete_block_reason,
-            (SELECT count(1) FROM biz_lesson_question lq 
-             LEFT JOIN biz_question q ON lq.question_id = q.question_id 
-             WHERE lq.lesson_id = biz_lesson.lesson_id AND q.question_type = 'practical') > 0 as has_practical,
+            (
+                EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_question lq
+                    INNER JOIN biz_question q ON lq.question_id = q.question_id
+                    WHERE lq.lesson_id = biz_lesson.lesson_id
+                      AND q.question_type = 'practical'
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_class_question binding
+                    INNER JOIN biz_question q ON q.question_id = binding.question_id
+                    WHERE binding.lesson_id = biz_lesson.lesson_id
+                      AND binding.dept_id = #{deptId}
+                      AND q.question_type = 'practical'
+                )
+            ) AS has_practical,
             IFNULL(lesson_mode, 'assessment') as lesson_mode,
             IFNULL(auto_advance_enabled, 0) as auto_advance_enabled,
             IFNULL(auto_advance_threshold_pct, 50) as auto_advance_threshold_pct,
@@ -306,12 +324,22 @@
             l.create_time,
             CASE WHEN l.creator_id = #{userId} OR l.create_by = #{creatorName}
                  THEN 'self' ELSE 'shared' END AS course_type,
-            EXISTS (
-                SELECT 1
-                FROM biz_lesson_question lq
-                INNER JOIN biz_question q ON q.question_id = lq.question_id
-                WHERE lq.lesson_id = l.lesson_id
-                  AND q.question_type = 'practical'
+            (
+                EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_question lq
+                    INNER JOIN biz_question q ON q.question_id = lq.question_id
+                    WHERE lq.lesson_id = l.lesson_id
+                      AND q.question_type = 'practical'
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_class_question binding
+                    INNER JOIN biz_question q ON q.question_id = binding.question_id
+                    WHERE binding.lesson_id = l.lesson_id
+                      AND binding.dept_id = #{deptId}
+                      AND q.question_type = 'practical'
+                )
             ) AS has_practical,
             IFNULL(l.lesson_mode, 'assessment') as lesson_mode,
             IFNULL(l.iot_enabled, 0) as iot_enabled
@@ -406,9 +434,25 @@
             0 as can_design,
             0 as can_delete,
             '共享课程只能由创建教师管理' as delete_block_reason,
-            (SELECT count(1) FROM biz_lesson_question lq 
-             LEFT JOIN biz_question q ON lq.question_id = q.question_id 
-             WHERE lq.lesson_id = l.lesson_id AND q.question_type = 'practical') > 0 as has_practical,
+            (
+                EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_question lq
+                    INNER JOIN biz_question q ON q.question_id = lq.question_id
+                    WHERE lq.lesson_id = l.lesson_id
+                      AND q.question_type = 'practical'
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_class_question binding
+                    INNER JOIN biz_question q ON q.question_id = binding.question_id
+                    WHERE binding.lesson_id = l.lesson_id
+                      AND binding.dept_id = tc.dept_id
+                      AND binding.entry_year = tc.entry_year
+                      AND binding.class_code = tc.class_code
+                      AND q.question_type = 'practical'
+                )
+            ) AS has_practical,
             IFNULL(l.lesson_mode, 'assessment') as lesson_mode,
             IFNULL(l.auto_advance_enabled, 0) as auto_advance_enabled,
             IFNULL(l.auto_advance_threshold_pct, 50) as auto_advance_threshold_pct,

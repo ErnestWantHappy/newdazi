@@ -32,7 +32,11 @@ public class ConversionDiagnosisService
 
     private static final String IS_UNCONVERTIBLE_SQL =
             "(COALESCE(att.preview_error_message, '') LIKE '%该文件无法转换为预览%' "
-                    + "OR COALESCE(att.normalized_error_message, '') LIKE '%该文件无法转换为预览%')";
+                    + "OR COALESCE(att.normalized_error_message, '') LIKE '%该文件无法转换为预览%' "
+                    + "OR COALESCE(att.preview_error_message, '') LIKE '%作品页数必须在1至50页之间%' "
+                    + "OR COALESCE(att.normalized_error_message, '') LIKE '%作品页数必须在1至50页之间%' "
+                    + "OR COALESCE(att.preview_error_message, '') LIKE '%加密 PDF 无法生成页图%' "
+                    + "OR COALESCE(att.normalized_error_message, '') LIKE '%加密 PDF 无法生成页图%')";
 
     private static final String IS_FAILED_SQL =
             "(att.normalized_status = 'failed' OR (att.file_kind = 'OFFICE' AND att.preview_status = 'failed'))";
@@ -297,6 +301,8 @@ public class ConversionDiagnosisService
                 + "AND (LOWER(student_answer) LIKE '%.docx' OR LOWER(student_answer) LIKE '%.doc') "
                 + "AND preview_path IS NULL "
                 + "AND COALESCE(preview_error_message, '') NOT LIKE '%该文件无法转换为预览%' "
+                + "AND COALESCE(preview_error_message, '') NOT LIKE '%作品页数必须在1至50页之间%' "
+                + "AND COALESCE(preview_error_message, '') NOT LIKE '%加密 PDF 无法生成页图%' "
                 + "AND (preview_status = 'failed' "
                 + "  OR (preview_status IN ('pending', 'converting') "
                 + "      AND COALESCE(preview_last_retry_time, submit_time) <= DATE_SUB(NOW(), INTERVAL " + STUCK_MINUTES + " MINUTE)))";
@@ -308,6 +314,11 @@ public class ConversionDiagnosisService
         String sql = "SELECT COUNT(1) FROM biz_county_exam_answer "
                 + "WHERE student_answer IS NOT NULL AND student_answer != '' "
                 + "AND COALESCE(preview_error_message, '') NOT LIKE '%该文件无法转换为预览%' "
+                + "AND COALESCE(preview_error_message, '') NOT LIKE '%作品页数必须在1至50页之间%' "
+                + "AND COALESCE(preview_error_message, '') NOT LIKE '%加密 PDF 无法生成页图%' "
+                + "AND COALESCE(normalized_error_message, '') NOT LIKE '%该文件无法转换为预览%' "
+                + "AND COALESCE(normalized_error_message, '') NOT LIKE '%作品页数必须在1至50页之间%' "
+                + "AND COALESCE(normalized_error_message, '') NOT LIKE '%加密 PDF 无法生成页图%' "
                 + "AND (normalized_status = 'failed' "
                 + "  OR (normalized_status IN ('pending', 'converting') "
                 + "      AND COALESCE(normalized_last_retry_time, submit_time) <= DATE_SUB(NOW(), INTERVAL " + STUCK_MINUTES + " MINUTE)))";

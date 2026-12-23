@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>光落之处，皆有回响 · 3D 电影渲染舞台</title>
+  <style>
+    @font-face {
+      font-family: 'PromoSans';
+      src: url('/assets/fonts/NotoSansSC-Light.otf') format('opentype');
+      font-weight: 300;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'PromoSans';
+      src: url('/assets/fonts/NotoSansSC-Regular.otf') format('opentype');
+      font-weight: 400;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'PromoSerif';
+      src: url('/assets/fonts/NotoSerifSC-ExtraLight.otf') format('opentype');
+      font-weight: 200;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'PromoSerif';
+      src: url('/assets/fonts/NotoSerifSC-Light.otf') format('opentype');
+      font-weight: 300;
+      font-style: normal;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #060910;
+      font-family: 'PromoSans', 'Microsoft YaHei', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #webgl-stage {
+      position: fixed;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      display: block;
+    }
+
+    /* 电影上下 2.39:1 遮幅（默认隐藏，宽银幕版开启；安全区设计确保两种画幅都不裁切文字） */
+    .cinema-bars {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+      opacity: 0;
+    }
+    .cinema-bars.active { opacity: 1; }
+    .cinema-bar-top, .cinema-bar-bottom {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      height: 138px;
+      background: #000000;
+    }
+    .cinema-bar-top { top: 0; }
+    .cinema-bar-bottom { bottom: 0; }
+
+    /* 安全区内电影排版图层（138px 上下安全边距之内） */
+    #hud-layer {
+      position: fixed;
+      left: 112px;
+      right: 112px;
+      top: 158px;
+      bottom: 158px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .eyebrow {
+      font-family: 'PromoSans', sans-serif;
+      font-weight: 300;
+      font-size: 20px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: rgba(255, 240, 210, 0.85);
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+    }
+
+    .hero-caption-box {
+      position: absolute;
+      left: 0;
+      bottom: 12px;
+      max-width: 960px;
+    }
+    .hero-caption-box.center {
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      bottom: 24px;
+    }
+    .hero-caption-box.right {
+      left: auto;
+      right: 0;
+      text-align: right;
+    }
+    .hero-title {
+      font-family: 'PromoSerif', 'PromoSans', serif;
+      font-weight: 300;
+      font-size: 46px;
+      line-height: 1.38;
+      letter-spacing: 0.14em;
+      color: #FBF9F4;
+      text-shadow: 0 4px 28px rgba(0, 0, 0, 0.85), 0 1px 6px rgba(0, 0, 0, 0.75);
+    }
+    .hero-sub {
+      margin-top: 12px;
+      font-family: 'PromoSans', sans-serif;
+      font-weight: 300;
+      font-size: 22px;
+      letter-spacing: 0.22em;
+      color: rgba(245, 248, 252, 0.92);
+      text-shadow: 0 3px 18px rgba(0, 0, 0, 0.85), 0 1px 4px rgba(0, 0, 0, 0.75);
+    }
+
+    /* 浅色背景专用文字样式（镜03/镜09） */
+    .theme-light .eyebrow {
+      color: #2B5B84;
+      text-shadow: none;
+    }
+    .theme-light .hero-title {
+      color: #162436;
+      text-shadow: 0 2px 18px rgba(255, 255, 255, 0.65);
+    }
+    .theme-light .hero-sub {
+      color: #465B73;
+      text-shadow: none;
+    }
+
+    /* 镜09 品牌落版专属精致排版 */
+    .finale-lockup {
+      position: absolute;
+      left: 50%;
+      bottom: 26px;
+      transform: translateX(-50%);
+      text-align: center;
+      width: 1120px;
+    }
+    .finale-brand {
+      font-family: 'PromoSerif', serif;
+      font-weight: 300;
+      font-size: 56px;
+      letter-spacing: 0.22em;
+      color: #13253A;
+      margin-bottom: 18px;
+    }
+    .finale-rule {
+      width: 140px;
+      height: 2px;
+      margin: 0 auto 18px;
+      background: linear-gradient(90deg, rgba(64,158,255,0), #2C88D9, #D4A14B, rgba(212,161,75,0));
+    }
+    .finale-slogan {
+      font-family: 'PromoSans', sans-serif;
+      font-weight: 300;
+      font-size: 27px;
+      letter-spacing: 0.34em;
+      color: #36526E;
+    }
+    .finale-url {
+      margin-top: 22px;
+      font-family: 'PromoSans', sans-serif;
+      font-weight: 300;
+      font-size: 16px;
+      letter-spacing: 0.24em;
+      color: rgba(54, 82, 110, 0.65);
+    }
+
+    /* 极简镜头右下角演示标注 */
+    .demo-badge {
+      position: absolute;
+      right: 0;
+      top: 0;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      letter-spacing: 0.14em;
+      color: rgba(240, 246, 252, 0.82);
+      background: rgba(15, 25, 42, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(8px);
+    }
+    .theme-light .demo-badge {
+      color: #3B546E;
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid rgba(30, 70, 110, 0.14);
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/node_modules/three/build/three.module.js",
+        "three/addons/": "/node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="webgl-stage"></canvas>
+  <div id="hud-layer"></div>
+  <div id="cinema-bars" class="cinema-bars">
+    <div class="cinema-bar-top"></div>
+    <div class="cinema-bar-bottom"></div>
+  </div>
+  <script type="module" src="/engine/main.js"></script>
+</body>
+</html>

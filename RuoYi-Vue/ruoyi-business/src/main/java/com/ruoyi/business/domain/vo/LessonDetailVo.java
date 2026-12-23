@@ -28,6 +28,9 @@ public class LessonDetailVo extends BaseEntity {
     /** 随机抽取判断题数量 */
     private Integer randomJudgmentCount;
 
+    /** 随机抽取情境组数量 */
+    private Integer randomContextCount;
+
     /** 课程用途：assessment / attendance */
     private String lessonMode;
 
@@ -167,6 +170,14 @@ public class LessonDetailVo extends BaseEntity {
 
     public void setRandomJudgmentCount(Integer randomJudgmentCount) {
         this.randomJudgmentCount = randomJudgmentCount;
+    }
+
+    public Integer getRandomContextCount() {
+        return randomContextCount;
+    }
+
+    public void setRandomContextCount(Integer randomContextCount) {
+        this.randomContextCount = randomContextCount;
     }
 
     public String getLessonMode() {

@@ -21,12 +21,14 @@
     <insert id="batchInsert">
         insert into biz_county_exam_paper_question
         (exam_id, student_id, question_id, question_type, question_content, option_a, option_b, option_c, option_d,
-         answer, analysis, question_score, order_num, typing_duration, word_count, file_path, preview_path, media_json)
+         answer, analysis, question_score, order_num, typing_duration, word_count, file_path, preview_path, media_json,
+         context_id, context_order, context_content, context_media_json)
         values
         <foreach collection="list" item="item" separator=",">
             (#{item.examId}, #{item.studentId}, #{item.questionId}, #{item.questionType}, #{item.questionContent},
              #{item.optionA}, #{item.optionB}, #{item.optionC}, #{item.optionD}, #{item.answer}, #{item.analysis},
-             #{item.questionScore}, #{item.orderNum}, #{item.typingDuration}, #{item.wordCount}, #{item.filePath}, #{item.previewPath}, #{item.mediaJson})
+             #{item.questionScore}, #{item.orderNum}, #{item.typingDuration}, #{item.wordCount}, #{item.filePath}, #{item.previewPath}, #{item.mediaJson},
+             #{item.contextId}, #{item.contextOrder}, #{item.contextContent}, #{item.contextMediaJson})
         </foreach>
     </insert>
 
@@ -47,12 +49,17 @@
         <result property="wordCount" column="word_count"/>
         <result property="previewPath" column="preview_path"/>
         <result property="filePath" column="file_path"/>
+        <result property="contextId" column="context_id"/>
+        <result property="contextOrder" column="context_order"/>
+        <result property="contextContent" column="context_content"/>
+        <result property="contextMediaJson" column="context_media_json"/>
     </resultMap>
 
     <select id="selectDetailsByExamAndStudent" resultMap="CountyExamPaperQuestionDetailResult">
         select question_id, question_score, order_num, question_content, question_type,
                option_a, option_b, option_c, option_d, answer, analysis, typing_duration,
-               word_count, preview_path, file_path, media_json
+               word_count, preview_path, file_path, media_json,
+               context_id, context_order, context_content, context_media_json
         from biz_county_exam_paper_question
         where exam_id = #{examId}
           and student_id = #{studentId}

@@ -227,7 +227,8 @@ public class PythonPracticeService {
     private Map<String, Object> addQuestionToVersion(Long planVersionId, Long questionId, Integer sortNo,
                                                      String stage, String username) {
         if (mapper.countPlanVersionQuestion(planVersionId, questionId) > 0) throw new ServiceException("该题已在当前题单中");
-        BizQuestion question = questionMapper.selectBizQuestionByQuestionId(questionId);
+        BizQuestion question = questionMapper.selectQuestionForUpdate(questionId);
+        com.ruoyi.business.security.PythonQuestionVisibility.checkCurrentSelection(question);
         if (question != null && "practical".equalsIgnoreCase(question.getQuestionType()) && "DATA_LAB".equals(question.getPracticalMode())) {
             return addDataLabQuestion(planVersionId, question, sortNo, stage, username);
         }

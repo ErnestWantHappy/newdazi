@@ -229,6 +229,82 @@ class QuestionWorkbookReaderTest {
             assertTrue(reader.hasArtwork(bytes(b)));
         }
     }
+    @Test void typingSheetWithoutAnswerColumnAndDurationValidation() throws Exception {
+        try(Workbook b=new XSSFWorkbook()) {
+            Sheet typing=b.createSheet("打字");
+            Row h=typing.createRow(0);
+            String[] headers={"题目内容","打字时长(分钟,留空自动算)","第几课","年级","学期","是否公开"};
+            for(int i=0;i<headers.length;i++) h.createCell(i).setCellValue(headers[i]);
+            Row r1=typing.createRow(1);
+            r1.createCell(0).setCellValue("春眠不觉晓");
+            r1.createCell(1).setCellValue("");
+            r1.createCell(2).setCellValue("1");
+            r1.createCell(3).setCellValue("四年级");
+            r1.createCell(4).setCellValue("上册");
+            r1.createCell(5).setCellValue("是");
+            Row r2=typing.createRow(2);
+            r2.createCell(0).setCellValue("Hello world");
+            r2.createCell(1).setCellValue("5");
+            Row r3=typing.createRow(3);
+            r3.createCell(0).setCellValue("超时测试");
+            r3.createCell(1).setCellValue("999");
+
+            Result result=reader.read(bytes(b));
+            assertEquals(3,result.rows.size());
+            assertEquals("typing",result.rows.get(0).question.getQuestionType());
+            assertNull(result.rows.get(0).question.getTypingDuration());
+            assertTrue(result.rows.get(0).issues.isEmpty());
+            assertEquals(5,result.rows.get(1).question.getTypingDuration());
+            assertTrue(result.rows.get(2).issues.stream().anyMatch(i->"typingDuration".equals(i.field)));
+        }
+    }
+    @Test void judgmentSheetSupportsStemImagesAndRejectsOptionImagesInValidation() throws Exception {
+        try(Workbook b=new XSSFWorkbook()) {
+            Sheet judgment=b.createSheet("判断");
+            Row h=judgment.createRow(0);
+            String[] headers={"题目内容","标准答案","图片1","图片2","年级","学期"};
+            for(int i=0;i<headers.length;i++){h.createCell(i).setCellValue(headers[i]);judgment.setColumnWidth(i,28*256);}
+            Row r1=judgment.createRow(1);r1.setHeightInPoints(160);
+            r1.createCell(0).setCellValue("观察设备判断对错");
+            r1.createCell(1).setCellValue("对");
+            int idx=b.addPicture(png(),Workbook.PICTURE_TYPE_PNG);
+            ClientAnchor a=b.getCreationHelper().createClientAnchor();a.setRow1(1);a.setRow2(2);a.setCol1(2);a.setCol2(3);
+            judgment.createDrawingPatriarch().createPicture(a,idx);
+
+            Result result=reader.read(bytes(b));
+            assertEquals(1,result.rows.size());
+            RowDraft draft=result.rows.get(0);
+            assertEquals("judgment",draft.question.getQuestionType());
+            assertEquals(1,draft.pictures.size());
+            assertEquals("stem",draft.pictures.get(0).slot);
+            com.ruoyi.business.domain.QuestionMedia media=draft.question.getMedia();
+            media.stem.add(new com.ruoyi.business.domain.QuestionMedia.ImageRef("88"));
+            draft.question.setMedia(media);
+            assertTrue(QuestionImportService.validation(draft).isEmpty());
+            media.options.get("A").add(new com.ruoyi.business.domain.QuestionMedia.ImageRef("89"));
+            draft.question.setMedia(media);
+            assertTrue(QuestionImportService.validation(draft).stream().anyMatch(msg->msg.contains("不支持选项图片")));
+        }
+    }
+    @Test void contextGroupValidationGuardsAgainstMismatchAndEmptyContext() {
+        RowDraft a=new RowDraft();a.question=new com.ruoyi.business.domain.BizQuestion();a.question.setQuestionType("choice");
+        a.contextKey="S1";a.contextContent="大棚材料";
+        RowDraft b=new RowDraft();b.question=new com.ruoyi.business.domain.BizQuestion();b.question.setQuestionType("choice");
+        b.contextKey="S1";
+        assertTrue(QuestionImportService.validateContextGroups(java.util.Arrays.asList(a,b),java.util.Arrays.asList(true,true)).isEmpty());
+
+        RowDraft c=new RowDraft();c.question=new com.ruoyi.business.domain.BizQuestion();c.question.setQuestionType("choice");
+        c.contextKey="S1";c.contextContent="不同材料";
+        java.util.Map<Integer,java.util.List<String>> conflict=QuestionImportService.validateContextGroups(java.util.Arrays.asList(a,c),java.util.Arrays.asList(true,true));
+        assertTrue(conflict.containsKey(1));
+        assertTrue(conflict.get(1).get(0).contains("不一致"));
+
+        RowDraft d=new RowDraft();d.question=new com.ruoyi.business.domain.BizQuestion();d.question.setQuestionType("choice");
+        d.contextKey="S2";
+        java.util.Map<Integer,java.util.List<String>> empty=QuestionImportService.validateContextGroups(java.util.Arrays.asList(d),java.util.Arrays.asList(true));
+        assertTrue(empty.containsKey(0));
+        assertTrue(empty.get(0).get(0).contains("缺少情境材料"));
+    }
     @Test void fiftyQuestionsSeventySixImagesAndFixture() throws Exception {
         try(Workbook b=book(false)) {
             for(int r=1;r<=50;r++){row(b,r,"图片功能验收题"+r+"：观察图片，选择正确答案。");pic(b,r,1,r+1,2);if(r<=26)pic(b,r,2,r+1,3);}

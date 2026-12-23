@@ -135,11 +135,26 @@ public class PracticalAttachmentConversionService
         {
             // 自愈中断线程后必须清除中断标志，防止后续写库时触发 JDBC interrupted 异常。
             Thread.interrupted();
-            log.error("【逻辑作品页图】失败 attachmentId={}", attachmentId, e);
             String reason = e.getMessage() == null ? "规范化渲染异常" : e.getMessage();
-            if ("OFFICE".equals(attachment.getFileKind()) && !"success".equals(attachment.getPreviewStatus()))
+            if (FileConversionUtils.isUnconvertibleMessage(reason))
             {
-                markPreviewFailed(attachment, reason);
+                // 页数超限、加密 PDF 等确定性内容错误顶满重试计数，避免挂载“重试耗尽/僵尸积压”误报。
+                attachment.setNormalizedRetryCount(MAX_RETRY_COUNT);
+                if ("OFFICE".equals(attachment.getFileKind()) && !"success".equals(attachment.getPreviewStatus()))
+                {
+                    attachment.setPreviewRetryCount(MAX_RETRY_COUNT);
+                    markPreviewFailed(attachment, reason);
+                }
+                log.warn("【逻辑作品页图】命中不可转换内容限制，已停止自动重试 attachmentId={}, reason={}",
+                        attachmentId, reason);
+            }
+            else
+            {
+                log.error("【逻辑作品页图】失败 attachmentId={}", attachmentId, e);
+                if ("OFFICE".equals(attachment.getFileKind()) && !"success".equals(attachment.getPreviewStatus()))
+                {
+                    markPreviewFailed(attachment, reason);
+                }
             }
             markNormalizationFailed(attachment, reason);
         }

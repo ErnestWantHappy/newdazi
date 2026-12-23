@@ -126,8 +126,27 @@
         SELECT student.student_id AS studentId,
                user.nick_name AS studentName,
                student.student_no AS studentNo,
-               (SELECT COUNT(1) FROM biz_lesson_question question
-                 WHERE question.lesson_id = #{lessonId}) AS totalQuestionCount,
+               (SELECT CASE WHEN EXISTS (
+                   SELECT 1
+                   FROM biz_lesson_class_question binding_head
+                   WHERE binding_head.lesson_id = #{lessonId}
+                     AND binding_head.dept_id = #{deptId}
+                     AND binding_head.entry_year = #{entryYear}
+                     AND binding_head.class_code = #{classCode}
+               )
+               THEN (
+                   SELECT COUNT(1)
+                   FROM biz_lesson_class_question binding_count
+                   WHERE binding_count.lesson_id = #{lessonId}
+                     AND binding_count.dept_id = #{deptId}
+                     AND binding_count.entry_year = #{entryYear}
+                     AND binding_count.class_code = #{classCode}
+               )
+               ELSE (
+                   SELECT COUNT(1)
+                   FROM biz_lesson_question question
+                   WHERE question.lesson_id = #{lessonId}
+               ) END) AS totalQuestionCount,
                COUNT(state.state_id) AS startedQuestionCount,
                SUM(CASE WHEN state.task_state = 'ENTERED' THEN 1 ELSE 0 END) AS enteredQuestionCount,
                SUM(CASE WHEN state.task_state = 'WORKING' THEN 1 ELSE 0 END) AS workingQuestionCount,
@@ -141,9 +160,33 @@
         LEFT JOIN biz_student_task_state state ON state.student_id = student.student_id
             AND state.dept_id = #{deptId}
             AND state.lesson_id = #{lessonId}
-            AND EXISTS (SELECT 1 FROM biz_lesson_question relation
-                        WHERE relation.lesson_id = #{lessonId}
-                          AND relation.question_id = state.question_id)
+            AND (
+                EXISTS (
+                    SELECT 1
+                    FROM biz_lesson_class_question relation
+                    WHERE relation.lesson_id = #{lessonId}
+                      AND relation.dept_id = #{deptId}
+                      AND relation.entry_year = #{entryYear}
+                      AND relation.class_code = #{classCode}
+                      AND relation.question_id = state.question_id
+                )
+                OR (
+                    NOT EXISTS (
+                        SELECT 1
+                        FROM biz_lesson_class_question class_binding
+                        WHERE class_binding.lesson_id = #{lessonId}
+                          AND class_binding.dept_id = #{deptId}
+                          AND class_binding.entry_year = #{entryYear}
+                          AND class_binding.class_code = #{classCode}
+                    )
+                    AND EXISTS (
+                        SELECT 1
+                        FROM biz_lesson_question current_relation
+                        WHERE current_relation.lesson_id = #{lessonId}
+                          AND current_relation.question_id = state.question_id
+                    )
+                )
+            )
         WHERE user.dept_id = #{deptId}
           AND student.entry_year = #{entryYear}
           AND student.class_code = #{classCode}

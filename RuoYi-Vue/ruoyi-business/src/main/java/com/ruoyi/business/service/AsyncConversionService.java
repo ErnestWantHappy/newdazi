@@ -211,8 +211,8 @@ public class AsyncConversionService {
         }
 
         // 与操作题同一道闸：文本标记持久化在答题行上，重启后依然挡得住手动重转。
-        String countyErrorMessage = answerSnapshot.getPreviewErrorMessage();
-        if (FileConversionUtils.isUnconvertibleMessage(countyErrorMessage)) {
+        if (FileConversionUtils.isUnconvertibleMessage(answerSnapshot.getPreviewErrorMessage())
+                || FileConversionUtils.isUnconvertibleMessage(answerSnapshot.getNormalizedErrorMessage())) {
             log.warn("【区域抽测转换】源文件已被判定不可转换，拒绝重试 answerId={}, source={}",
                     answerSnapshot.getAnswerId(), triggerSource);
             return false;

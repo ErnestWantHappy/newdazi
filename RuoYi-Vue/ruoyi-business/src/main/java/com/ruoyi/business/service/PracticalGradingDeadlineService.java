@@ -42,7 +42,15 @@ public class PracticalGradingDeadlineService
 
     public void checkAndCreateDeadline(Long lessonId, Long deptId, String entryYear, String classCode)
     {
-        getStatus(lessonId, deptId, entryYear, classCode, true, "REALTIME");
+        validateKey(lessonId, deptId, entryYear, classCode);
+        String year = entryYear.trim();
+        String normalizedClassCode = normalizeClassCode(classCode);
+        // 批改期限建立后不可逆；已触发班级直接按唯一键短路，跳过重型 CTE selectClassMetrics。
+        if (deadlineMapper.selectDeadline(lessonId, deptId, year, normalizedClassCode) != null)
+        {
+            return;
+        }
+        getStatus(lessonId, deptId, year, normalizedClassCode, true, "REALTIME");
     }
 
     /**
@@ -207,12 +215,15 @@ public class PracticalGradingDeadlineService
                 String classCode = stringValue(row, "classCode");
                 BizPracticalGradingDeadline before = deadlineMapper.selectDeadline(
                         lessonId, deptId, entryYear, classCode);
-                checkAndCreateDeadline(lessonId, deptId, entryYear, classCode);
-                BizPracticalGradingDeadline after = deadlineMapper.selectDeadline(
-                        lessonId, deptId, entryYear, classCode);
-                if (before == null && after != null)
+                if (before == null)
                 {
-                    created++;
+                    checkAndCreateDeadline(lessonId, deptId, entryYear, classCode);
+                    BizPracticalGradingDeadline after = deadlineMapper.selectDeadline(
+                            lessonId, deptId, entryYear, classCode);
+                    if (after != null)
+                    {
+                        created++;
+                    }
                 }
                 Long scopeId = longValue(row, "scopeId");
                 if (scopeId != null)
@@ -376,7 +387,10 @@ public class PracticalGradingDeadlineService
         }
     }
 
-    private String normalizeClassCode(String value) { return value.replace("班", "").trim(); }
+    private String normalizeClassCode(String value) {
+        String normalized = com.ruoyi.business.config.ClassroomRoomKey.normalizeClassCode(value);
+        return normalized == null ? "" : normalized;
+    }
     private static int intValue(Map<String, Object> map, String key) {
         Object value = findValue(map, key);
         return value instanceof Number ? ((Number) value).intValue() : 0;

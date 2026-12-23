@@ -7,7 +7,7 @@
         <div class="collapse-summary" v-show="headerCollapsed">
           <span class="collapse-title">{{ selectedLessonTitle }}</span>
           <span v-if="selectedClassCode" class="collapse-class">{{ selectedClassCode }}班</span>
-          <span v-if="selectedQuestion" class="collapse-question">{{ selectedQuestion.questionContent }}</span>
+          <span v-if="selectedQuestion" class="collapse-question">{{ selectedQuestion.questionContent }}{{ selectedQuestion.historical ? '（历史题）' : '' }}</span>
         </div>
         <span v-show="!headerCollapsed" class="collapse-hint">筛选与进度</span>
         <el-button link type="primary" class="collapse-toggle" @click="toggleHeaderCollapsed">
@@ -45,11 +45,11 @@
 
         <!-- 只有一道操作题时直接显示题目名称 -->
         <span v-if="questions.length === 1" class="single-question-name" style="font-weight: 500; color: #303133; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; line-height: 32px; height: 32px; padding: 0 11px; border: 1px solid #dcdfe6; border-radius: 4px; background: #f5f7fa;">
-          {{ questions[0].questionContent }}
+          {{ questions[0].questionContent }}{{ questions[0].historical ? '（历史题）' : '' }}
         </span>
         <!-- 多道操作题时显示下拉框 -->
         <el-select v-else v-model="selectedQuestionId" placeholder="请选择操作题" @change="onQuestionChange" :disabled="submitting || !selectedClassCode" style="width: 280px">
-          <el-option v-for="q in questions" :key="q.questionId" :label="q.questionContent" :value="q.questionId" />
+          <el-option v-for="q in questions" :key="q.questionId" :label="questionOptionLabel(q)" :value="q.questionId" />
         </el-select>
        </div>
       
@@ -138,6 +138,38 @@
         <el-button link type="primary" @click="loadDeadlineStatus">重新读取</el-button>
       </el-alert>
     </div>
+
+    <div v-if="isCurrentFile && visibleDuplicateGroups.length" class="duplicate-alert-panel">
+      <div class="duplicate-alert-title">
+        <strong>发现相同作业文件（{{ visibleDuplicateGroups.length }} 组）</strong>
+        <span>只作核查线索，不自动认定抄袭或扣分；点击学生姓名可直接打开对应作品。</span>
+      </div>
+      <div v-for="group in visibleDuplicateGroups" :key="group.sha256" class="duplicate-row">
+        <div class="duplicate-summary">
+          <span class="duplicate-file">{{ group.fileName || '未命名文件' }}</span>
+          <span class="duplicate-students">
+            <el-button
+              v-for="student in group.students"
+              :key="student.studentId"
+              link
+              type="primary"
+              @click="openDuplicateStudent(student)"
+            >{{ student.studentName || '未命名学生' }}</el-button>
+          </span>
+        </div>
+        <el-button size="small" plain @click="acknowledgeDuplicate(group)">标记已核实</el-button>
+      </div>
+    </div>
+    <el-alert
+      v-if="isCurrentFile && duplicateLoadError"
+      class="duplicate-load-alert"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="相同文件提示暂时加载失败，不影响正常批改。"
+    >
+      <el-button link type="primary" @click="loadDuplicates">重新检查</el-button>
+    </el-alert>
 
     <!-- 主工作区 -->
     <div ref="gradingMainRef" class="grading-main" v-loading="loading">
@@ -704,7 +736,7 @@ import { formatPracticalFileSize } from '@/utils/practicalFileDisplay';
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getDashboardData } from '@/api/business/teacher';
-import { getClassesByLesson, getPracticalQuestions, getPracticalSubmissions, retryFailedPreviews, getPracticalDeadlineStatus, gradeSubmission, returnClassroomTask, adoptPythonSystemScores } from '@/api/business/teacherGrading';
+import { getClassesByLesson, getPracticalQuestions, getPracticalSubmissions, getPracticalDuplicates, acknowledgePracticalDuplicate, retryFailedPreviews, getPracticalDeadlineStatus, gradeSubmission, returnClassroomTask, adoptPythonSystemScores } from '@/api/business/teacherGrading';
 import { getScoringItems, getScoringDetails } from '@/api/business/scoringItem';  // P6
 import { getAiConfig, saveAiConfig, deleteAiConfig, deleteAiProviderKey, testAiConfig, createAiJob, getAiJob, getAiJobEvents,
     getAiPreflight, getLatestAiJob, uploadAiReferenceAnswer, batchApplyAiSuggestions,
@@ -728,12 +760,16 @@ const loading = ref(false);
 const loadFailed = ref(false);
 let submissionsRequestSeq = 0;
 let lessonContextRequestSeq = 0;
+let classContextRequestSeq = 0;
 const STUCK_PREVIEW_TIMEOUT_MS = 10 * 60 * 1000;
 const gradeGroups = ref([]);
 const lessons = ref([]);
 const classes = ref([]);        // P3.5: 班级列表
 const questions = ref([]);
 const submissions = ref([]);
+const duplicateGroups = ref([]);
+const duplicateLoadError = ref(false);
+let duplicateRequestSeq = 0;
 
 const selectedLessonId = ref(null);
 const selectedClassCode = ref(null);  // P3.5: 选中的班级
@@ -743,6 +779,7 @@ const selectedQuestion = computed(() => questions.value.find(item =>
 const isCurrentFlowchart = computed(() => String(selectedQuestion.value?.practicalMode || '').toUpperCase() === 'FLOWCHART');
 const isCurrentPython = computed(() => String(selectedQuestion.value?.practicalMode || '').toUpperCase() === 'PYTHON');
 const isCurrentFile = computed(() => !!selectedQuestion.value && String(selectedQuestion.value.practicalMode || 'FILE').toUpperCase() === 'FILE');
+const visibleDuplicateGroups = computed(() => duplicateGroups.value.filter(group => !group.acknowledged));
 // AI 配置只在文件题批改时按需加载，Python 题不触发可选权限请求。
 watch(isCurrentFile, (value) => {
   if (value && !aiConfig.value) loadAiConfigStatus().catch(() => {});
@@ -1153,6 +1190,9 @@ function getClassOptionClass(classItem) {
 async function onLessonChange(val) {
   const contextSeq = ++lessonContextRequestSeq;
   submissionsRequestSeq++;
+  duplicateRequestSeq++;
+  duplicateGroups.value = [];
+  duplicateLoadError.value = false;
   loading.value = false;
   resetAiJobView();
   selectedClassCode.value = null;
@@ -1163,12 +1203,6 @@ async function onLessonChange(val) {
   currentStudent.value = null;
   
   if (val) {
-    // 先加载操作题列表（需要在班级选择前完成，以便自动选择）
-    const questionsRes = await getPracticalQuestions(val);
-    if (contextSeq !== lessonContextRequestSeq || String(val) !== String(selectedLessonId.value)) return;
-    questions.value = questionsRes.data || [];
-    
-    // 加载班级列表
     getClassesByLesson(val).then(res => {
         if (contextSeq !== lessonContextRequestSeq || String(val) !== String(selectedLessonId.value)) return;
         classes.value = res.data;
@@ -1188,19 +1222,34 @@ async function onLessonChange(val) {
 }
 
 // P3.5: 选择班级后加载操作题提交记录
-function onClassChange(val) {
+async function onClassChange(val) {
     if (!val) return;
+    const contextSeq = ++classContextRequestSeq;
+    const classInfo = classes.value.find(item => String(item.classCode) === String(val));
+    const entryYear = classInfo?.entryYear || '';
+    const lessonId = selectedLessonId.value;
+    selectedQuestionId.value = null;
+    questions.value = [];
+    submissions.value = [];
+    currentStudent.value = null;
     resetAiJobView();
     loadDeadlineStatus();
-    // 如果已选择了题目，则加载该题目的提交记录
-    if (selectedQuestionId.value) {
-        loadSubmissions();
-        loadScoringItems(); // P6: 也要加载评分项
-    } else if (questions.value.length > 0) {
-        // 自动选择第一个题目
-        selectedQuestionId.value = questions.value[0].questionId;
-        loadSubmissions();
-        loadScoringItems(); // P6: 也要加载评分项
+    if (!lessonId || !entryYear) return;
+    try {
+        const questionsRes = await getPracticalQuestions(lessonId, entryYear, val);
+        if (contextSeq !== classContextRequestSeq
+            || String(lessonId) !== String(selectedLessonId.value)
+            || String(val) !== String(selectedClassCode.value)) return;
+        questions.value = questionsRes.data || [];
+        selectedQuestionId.value = questions.value[0]?.questionId || null;
+        if (selectedQuestionId.value) {
+            loadSubmissions();
+            loadScoringItems();
+        }
+    } catch {
+        if (contextSeq === classContextRequestSeq) {
+            ElMessage.error('加载本班题目失败，请重新选择班级');
+        }
     }
 }
 
@@ -1211,6 +1260,60 @@ function onQuestionChange(val) {
         // P6: 加载评分项
         loadScoringItems();
     }
+}
+
+function loadDuplicates() {
+  if (!selectedLessonId.value || !selectedQuestionId.value || !selectedClassCode.value || !isCurrentFile.value) {
+    duplicateRequestSeq++;
+    duplicateGroups.value = [];
+    duplicateLoadError.value = false;
+    return Promise.resolve();
+  }
+  const requestId = ++duplicateRequestSeq;
+  duplicateLoadError.value = false;
+  return getPracticalDuplicates(
+    selectedLessonId.value,
+    selectedQuestionId.value,
+    selectedClassCode.value,
+    String(currentEntryYear.value || '')
+  ).then(res => {
+    if (requestId !== duplicateRequestSeq) return;
+    duplicateGroups.value = res.data || [];
+  }).catch(() => {
+    if (requestId !== duplicateRequestSeq) return;
+    duplicateLoadError.value = true;
+  });
+}
+
+function openDuplicateStudent(student) {
+  const index = submissions.value.findIndex(row => String(row.studentId) === String(student.studentId));
+  if (index < 0) return;
+  handleStudentClick(submissions.value[index], index);
+}
+
+async function acknowledgeDuplicate(group) {
+  try {
+    await ElMessageBox.confirm(
+      `确认已核查“${group.fileName || '该文件'}”在 ${group.studentCount} 名学生中的相同情况？该组提示会从当前班级隐藏，不会修改成绩。`,
+      '标记相同文件已核实',
+      { type: 'info', confirmButtonText: '标记已核实' }
+    );
+  } catch {
+    return;
+  }
+  try {
+    await acknowledgePracticalDuplicate({
+      lessonId: selectedLessonId.value,
+      questionId: selectedQuestionId.value,
+      classCode: selectedClassCode.value,
+      entryYear: String(currentEntryYear.value || ''),
+      sha256: group.sha256
+    });
+    await loadDuplicates();
+    ElMessage.success('已记录核查结果');
+  } catch {
+    // 统一请求层已提示。
+  }
 }
 
 // P6: 加载评分项
@@ -1228,7 +1331,9 @@ function loadScoringItems(practicalVersionId = currentStudent.value?.practicalVe
     const lessonId = selectedLessonId.value;
     const questionId = selectedQuestionId.value;
     const requestId = ++scoringItemsRequestId;
-    return getScoringItems(lessonId, questionId, practicalVersionId).then(res => {
+    return getScoringItems(
+        lessonId, questionId, practicalVersionId, currentEntryYear.value, selectedClassCode.value
+    ).then(res => {
         if (requestId !== scoringItemsRequestId
             || lessonId !== selectedLessonId.value
             || questionId !== selectedQuestionId.value
@@ -1249,6 +1354,10 @@ function loadScoringItems(practicalVersionId = currentStudent.value?.practicalVe
             ? scoringModeByQuestion.value[modeKey]
             : scoringItems.value.length > 0;
     });
+}
+
+function questionOptionLabel(question) {
+    return `${question.questionContent || ''}${question.historical ? '（历史题）' : ''}`;
 }
 
 // P6: 评分模式切换
@@ -1391,6 +1500,7 @@ function loadSubmissions(options = {}) {
     const requestId = ++submissionsRequestSeq;
     
     if (!silent) loading.value = true;
+    if (!silent) loadDuplicates();
     // 每次真正发起加载都先清掉上一次的失败提示，避免按钮一直显示“重新加载”
     if (!silent) loadFailed.value = false;
     return getPracticalSubmissions(selectedLessonId.value, selectedQuestionId.value, selectedClassCode.value, entryYear).then(res => {
@@ -3411,5 +3521,52 @@ function autoFocusItem() {
   .shortcut-tip-badge {
     display: none;
   }
+}
+</style>
+
+<style scoped>
+.duplicate-alert-panel {
+  margin: 10px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid #f3d19e;
+  border-radius: 8px;
+  background: #fdf6ec;
+}
+.duplicate-alert-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+  color: #7c4a03;
+  font-size: 13px;
+}
+.duplicate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px dashed #f0d5ad;
+}
+.duplicate-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.duplicate-file {
+  color: #606266;
+  font-size: 13px;
+  word-break: break-all;
+}
+.duplicate-students {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+.duplicate-load-alert {
+  margin: 0 0 10px;
 }
 </style>

@@ -1,0 +1,14 @@
+{
+  "name": "xueyeceping-cinematic-film",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preview": "node scripts/render.mjs --mode stills",
+    "sample": "node scripts/render.mjs --mode sample",
+    "render": "node scripts/render.mjs --mode full"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  }
+}

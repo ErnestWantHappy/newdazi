@@ -1,5 +1,7 @@
 # 外部协议与实时链路
 
+2026-12-16 [教师短信接口](../../contexts/teacher-sms-20261216/design.md) 仅由后端 HTTPS 请求，短信服务会返回明文验证码，禁止转发原响应或记录完整 URL。130 已于 1.30.130 开启 `TEACHER_SMS_ENABLED=true`；短信服务鉴权和验证码独立性仍待核实，关闭开关并重启即可停用入口。
+
 ## 2026-11-23 Excel 批改预览适应页宽（130 正式 1.30.107）
 
 `FileConversionUtils` → `SpreadsheetPreviewNormalizer` 用现有 POI 在临时 Excel 副本上设置一页宽、高度自动，沿用打印区域与纸张方向，去掉手动列分页，再由既有 LibreOffice 隔离进程转 PDF。预处理失败时使用原布局转换；课堂附件页图从当前 PDF 单独渲染，使用 `page-jpeg-v4-excel1` 资源地址。旧预览保留到定向重算。无 SQL 迁移或外置配置变更。

@@ -229,8 +229,16 @@ public class AsyncConversionWorkerService {
             countyExamAnswerMapper.updatePreviewStatus(answer);
         } catch (Exception e) {
             Thread.interrupted();
-            log.error("【区域抽测页图】异常 answerId={}, error={}", answerId, e.getMessage(), e);
-            markCountyFailed(answer, e.getMessage() == null ? "页图生成异常" : e.getMessage());
+            String reason = e.getMessage() == null ? "页图生成异常" : e.getMessage();
+            if (FileConversionUtils.isUnconvertibleMessage(reason)) {
+                answer.setNormalizedRetryCount(MAX_AUTO_RETRY_COUNT);
+                answer.setPreviewRetryCount(MAX_AUTO_RETRY_COUNT);
+                log.warn("【区域抽测页图】命中不可转换内容限制，已停止自动重试 answerId={}, reason={}",
+                        answerId, reason);
+            } else {
+                log.error("【区域抽测页图】异常 answerId={}, error={}", answerId, e.getMessage(), e);
+            }
+            markCountyFailed(answer, reason);
         }
     }
 

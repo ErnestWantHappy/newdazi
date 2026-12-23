@@ -220,14 +220,14 @@
             <!-- 随机抽题数量设置 (仅模式2时显示) -->
             <el-row v-if="form.shuffleMode === 2" :gutter="10">
               <el-col :span="12">
-                <el-form-item label="选择题">
+                <el-form-item label="普通选择题">
                   <el-input-number 
                     v-model="form.randomChoiceCount" 
                     :min="0" 
-                    :max="choiceCount"
-                    :disabled="choiceCount === 0"
+                    :max="choicePoolStats.standaloneCount"
+                    :disabled="choicePoolStats.standaloneCount === 0"
                   />
-                  <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ choiceCount }} 道</span>
+                  <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ choicePoolStats.standaloneCount }} 道</span>
                 </el-form-item>
               </el-col>
               <el-col :span="12">
@@ -239,6 +239,16 @@
                     :disabled="judgmentCount === 0"
                   />
                   <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ judgmentCount }} 道</span>
+                </el-form-item>
+              </el-col>
+              <el-col v-if="choicePoolStats.contextGroupCount > 0" :span="24">
+                <el-form-item label="情境题组">
+                  <el-input-number
+                    v-model="form.randomContextCount"
+                    :min="0"
+                    :max="choicePoolStats.contextGroupCount"
+                  />
+                  <span style="margin-left: 8px; color: #909399; font-size: 12px;">/ {{ choicePoolStats.contextGroupCount }} 组（共 {{ choicePoolStats.contextQuestionCount }} 小题，0=全部必考）</span>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -506,19 +516,12 @@
 
     <pdf-preview ref="pdfPreviewRef" />
     <QuestionMediaPreviewDialog :question="mediaPreviewQuestion" :context="{ lessonId:mediaPreviewQuestion?.lessonId }" @close="mediaPreviewQuestion=null" />
-    <el-dialog v-model="pythonPreviewVisible" title="Python 题目预览" width="760px" append-to-body>
-      <template v-if="pythonPreviewQuestion">
-        <h3 class="python-preview-title">{{ pythonPreviewQuestion.questionContent }}</h3>
-        <div class="python-preview-meta">题目 ID：{{ pythonPreviewQuestion.questionId }}　年级：{{ pythonPreviewQuestion.grade }}</div>
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="输入说明">{{ pythonPreviewConfig.inputDescription || '无' }}</el-descriptions-item>
-          <el-descriptions-item label="输出说明">{{ pythonPreviewConfig.outputDescription || '无' }}</el-descriptions-item>
-          <el-descriptions-item label="样例">{{ pythonPreviewCases.map(item => `输入：${item.inputText || '无'}；输出：${item.expectedOutput}`).join('；') || '暂无样例' }}</el-descriptions-item>
-          <el-descriptions-item label="限制条件">{{ pythonPreviewConfig.constraintsText || '无' }}</el-descriptions-item>
-          <el-descriptions-item label="起始代码"><pre class="python-preview-code">{{ pythonPreviewConfig.starterCode || '暂无' }}</pre></el-descriptions-item>
-        </el-descriptions>
-      </template>
-    </el-dialog>
+    <python-question-preview-dialog
+      v-model="pythonPreviewVisible"
+      :question="pythonPreviewQuestion"
+      :can-read-answer="canReadPythonAnswer"
+      :can-view-hidden-cases="canViewPythonHiddenCases"
+    />
     <flowchart-question-preview-dialog v-model="flowchartPreviewVisible" :question="flowchartPreviewQuestion" />
 
   </div>
@@ -528,6 +531,8 @@
 import QuestionMedia from '@/components/QuestionMedia/QuestionMedia.vue';
 import QuestionMediaPreviewDialog from '@/components/QuestionMedia/QuestionMediaPreviewDialog.vue';
 import { hasQuestionImages, slotImages } from '@/utils/questionMedia';
+import { getQuestionContext } from '@/api/business/questionContext';
+import { calculateChoicePoolStats, calculateChoiceEffectiveScore, hasInconsistentChoiceScores } from '@/utils/questionGroupShuffle';
 const mediaPreviewQuestion=ref(null);
 import { ref, computed, onMounted, getCurrentInstance } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -536,9 +541,9 @@ import { getLessonDetails, saveAllLessonDetails } from "@/api/business/lesson";
 import { listTextbookBooks, getTextbookToc } from "@/api/business/textbook";
 import { getCollaborationLesson, saveCollaborationLesson } from '@/api/business/collaboration';
 import { listQuestion } from "@/api/business/question";
-import { previewProgrammingQuestion } from "@/api/business/programming";
 import { getFlowchartQuestionPreview } from '@/api/business/flowchart';
 import FlowchartQuestionPreviewDialog from '@/components/FlowchartEditor/FlowchartQuestionPreviewDialog.vue';
+import PythonQuestionPreviewDialog from '@/views/business/question/components/PythonQuestionPreviewDialog.vue';
 import { parseFlowchartDocument } from '@/components/FlowchartEditor/schema';
 import { getMyClasses } from "@/api/business/teacherClass";
 import { listScoringItems } from "@/api/business/scoringItem";
@@ -546,10 +551,13 @@ import PdfPreview from '@/components/PdfPreview/index.vue';
 import LessonGuideSheetPanel from './components/LessonGuideSheetPanel.vue';
 import { calculateEntryYearFromGrade } from '@/utils/academicYear';
 import { lessonToolUrlHint } from '@/utils/lessonToolUrl';
+import { canManagePythonQuestion, canReadPythonReferenceAnswer } from '@/utils/pythonVisibility';
+import useUserStore from '@/store/modules/user';
 
 const { proxy } = getCurrentInstance();
 const route = useRoute();
 const router = useRouter();
+const userStore = useUserStore();
 
 const { biz_grade, biz_semester, biz_question_type } = proxy.useDict("biz_grade", "biz_semester", "biz_question_type");
 
@@ -559,8 +567,12 @@ const pdfPreviewRef = ref(null);
 const isAddMode = ref(false);
 const pythonPreviewVisible = ref(false);
 const pythonPreviewQuestion = ref(null);
-const pythonPreviewConfig = ref({});
-const pythonPreviewCases = ref([]);
+const canReadPythonAnswer = computed(() => canReadPythonReferenceAnswer(
+  pythonPreviewQuestion.value, userStore.id, userStore.roles, userStore.permissions
+));
+const canViewPythonHiddenCases = computed(() => canManagePythonQuestion(
+  pythonPreviewQuestion.value, userStore.id, userStore.roles, userStore.permissions
+));
 const flowchartPreviewVisible = ref(false);
 const flowchartPreviewQuestion = ref(null);
 const addingQuestionIds = ref(new Set());
@@ -602,6 +614,7 @@ const form = ref({
   shuffleMode: 0,      // 出题模式: 0=固定, 1=随机排序, 2=随机抽取
   randomChoiceCount: 0,   // 随机抽取选择题数
   randomJudgmentCount: 0, // 随机抽取判断题数
+  randomContextCount: 0,  // 随机抽取情境组数（0=全部必考）
   textbookBookId: null,
   textbookSectionKey: null,
   lessonMode: 'assessment', // assessment 常规课 / attendance 课堂考勤
@@ -646,28 +659,17 @@ const rules = {
   semester: [{ required: true, message: "学期不能为空", trigger: "change" }]
 };
 
+const choicePoolStats = computed(() => calculateChoicePoolStats(selectedQuestions.value.filter(q => q.questionType === 'choice')));
+
 const totalScore = computed(() => {
-  // 1. 分离题目类型
   const choices = selectedQuestions.value.filter(q => q.questionType === 'choice');
   const judgments = selectedQuestions.value.filter(q => q.questionType === 'judgment');
   const others = selectedQuestions.value.filter(q => q.questionType !== 'choice' && q.questionType !== 'judgment');
 
   let score = 0;
-
-  // 2. 其他题目（打字、操作）：全部计入
   score += others.reduce((sum, q) => sum + (q.questionScore || 0), 0);
+  score += calculateChoiceEffectiveScore(choices, form.value.shuffleMode, form.value.randomChoiceCount, form.value.randomContextCount);
 
-  // 3. 选择题：根据 shuffleMode 和 randomChoiceCount 决定
-  if (form.value.shuffleMode === 2 && form.value.randomChoiceCount > 0) {
-    // 随机抽题：取前 N 题计算预计总分
-    const count = Math.min(form.value.randomChoiceCount, choices.length);
-    score += choices.slice(0, count).reduce((sum, q) => sum + (q.questionScore || 0), 0);
-  } else {
-    // 固定/全量：全部计入
-    score += choices.reduce((sum, q) => sum + (q.questionScore || 0), 0);
-  }
-
-  // 4. 判断题：同上
   if (form.value.shuffleMode === 2 && form.value.randomJudgmentCount > 0) {
     const count = Math.min(form.value.randomJudgmentCount, judgments.length);
     score += judgments.slice(0, count).reduce((sum, q) => sum + (q.questionScore || 0), 0);
@@ -691,8 +693,7 @@ const hasInconsistentScores = computed(() => {
     return arr.every(q => (q.questionScore || 0) === first);
   };
   
-  // 只有当启用了随机抽题（count > 0）且题目列表不为空时才检查
-  if (form.value.randomChoiceCount > 0 && form.value.randomChoiceCount < choices.length && !isConsistent(choices)) return true;
+  if (hasInconsistentChoiceScores(choices, form.value.shuffleMode, form.value.randomChoiceCount, form.value.randomContextCount)) return true;
   if (form.value.randomJudgmentCount > 0 && form.value.randomJudgmentCount < judgments.length && !isConsistent(judgments)) return true;
   
   return false;
@@ -1024,6 +1025,7 @@ function initialize() {
         shuffleMode: detail.shuffleMode ?? 0,
         randomChoiceCount: detail.randomChoiceCount ?? 0,
         randomJudgmentCount: detail.randomJudgmentCount ?? 0,
+        randomContextCount: detail.randomContextCount ?? 0,
         lessonMode: detail.lessonMode === 'attendance' ? 'attendance' : 'assessment',
         teacherNote: detail.teacherNote || '',
         lessonTools: (detail.lessonTools || []).map(t => ({ toolName: t.toolName, toolUrl: t.toolUrl })),
@@ -1078,6 +1080,7 @@ function initialize() {
       shuffleMode: 0,
       randomChoiceCount: 0,
       randomJudgmentCount: 0,
+      randomContextCount: 0,
       lessonMode: initMode,
       teacherNote: '',
       lessonTools: [],
@@ -1245,32 +1248,55 @@ async function handleAddQuestion(row) {
         }
     }
     if (!isQuestionSelected(row.questionId)) {
-        // 新增：携带选项、答案及附件信息，方便在已选列表和回显场景展示
-        const newQuestion = {
-            questionId: row.questionId,
-            questionContent: row.questionContent,
-            questionType: row.questionType,
-            questionScore: 10,
-            orderNum: selectedQuestions.value.length + 1,
-            optionA: row.optionA,
-            optionB: row.optionB,
-            optionC: row.optionC,
-            optionD: row.optionD,
-            media: row.media,
-            answer: row.answer,
-            previewPath: row.previewPath,
-            practicalMode: row.questionType === 'practical' ? (row.practicalMode || 'FILE') : null,
-            typingDuration: row.typingDuration,
-            wordCount: row.wordCount,
-            scoringItems: row.scoringItems || [],
-        };
-        selectedQuestions.value.push(newQuestion);
+        const toPush = (row.contextId != null)
+            ? ((await getQuestionContext(row.contextId)).data?.questions || [row])
+            : [row];
+        let addedCount = 0;
+        for (const item of toPush) {
+            if (isQuestionSelected(item.questionId)) continue;
+            selectedQuestions.value.push({
+                questionId: item.questionId,
+                questionContent: item.questionContent,
+                questionType: item.questionType,
+                questionScore: 10,
+                orderNum: selectedQuestions.value.length + 1,
+                optionA: item.optionA,
+                optionB: item.optionB,
+                optionC: item.optionC,
+                optionD: item.optionD,
+                media: item.media,
+                contextId: item.contextId,
+                contextOrder: item.contextOrder,
+                contextTitle: item.contextTitle,
+                contextContent: item.contextContent,
+                contextMedia: item.contextMedia,
+                answer: item.answer,
+                previewPath: item.previewPath,
+                practicalMode: item.questionType === 'practical' ? (item.practicalMode || 'FILE') : null,
+                typingDuration: item.typingDuration,
+                wordCount: item.wordCount,
+                scoringItems: item.scoringItems || [],
+            });
+            addedCount++;
+        }
         sortQuestions(); // 添加后自动排序
-        proxy.$modal.msgSuccess("已添加");
+        proxy.$modal.msgSuccess(row.contextId != null && addedCount > 1 ? `已自动选入同情境的 ${addedCount} 道题目` : "已添加");
     }
 }
 
-function handleRemoveQuestion(row) {
+async function handleRemoveQuestion(row) {
+  if (row.contextId != null) {
+    const siblings = selectedQuestions.value.filter(q => q.contextId === row.contextId);
+    if (siblings.length > 1) {
+      try {
+        await proxy.$modal.confirm(`该题属于同一个共用情境（共 ${siblings.length} 小题），移除将同时移除整组情境题目，是否继续？`);
+      } catch {
+        return;
+      }
+      selectedQuestions.value = selectedQuestions.value.filter(q => q.contextId !== row.contextId);
+      return;
+    }
+  }
   const index = selectedQuestions.value.findIndex(q => q.questionId === row.questionId);
   if (index > -1) {
     // 协作开关独立：删除课程题目不再关闭在线协作，协作文件只来源于题库
@@ -1343,11 +1369,8 @@ function handlePreviewFile(row) {
   }
 }
 
-async function openPythonPreview(row) {
-  const response = await previewProgrammingQuestion(Number(row.questionId));
+function openPythonPreview(row) {
   pythonPreviewQuestion.value = row;
-  pythonPreviewConfig.value = response.data || {};
-  pythonPreviewCases.value = response.testCases || [];
   pythonPreviewVisible.value = true;
 }
 

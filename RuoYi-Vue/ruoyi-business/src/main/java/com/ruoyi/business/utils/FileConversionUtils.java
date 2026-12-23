@@ -1452,14 +1452,22 @@ public class FileConversionUtils {
      */
     public static final String UNCONVERTIBLE_MESSAGE =
             "该文件无法转换为预览（文件内容异常，已隔离并停止自动重试，请重新导出后提交）";
+    public static final String PAGE_LIMIT_UNCONVERTIBLE_KEYWORD = "作品页数必须在1至50页之间";
+    public static final String ENCRYPTED_PDF_UNCONVERTIBLE_KEYWORD = "加密 PDF 无法生成页图";
 
     /**
-     * 判断答题行上的失败原因是否就是“不可转换”标记。
+     * 判断答题行上的失败原因是否就是“不可转换”标记或确定性内容限制。
      * 用于重试领取前拦截：自动重试靠 preview_retry_count 打满即可挡住，
      * 但教师手动重转会传 ignoreRetryLimit=true 绕过计数上限，必须靠这里的文本判定兜住。
      */
     public static boolean isUnconvertibleMessage(String errorMessage) {
-        return errorMessage != null && errorMessage.contains(UNCONVERTIBLE_MESSAGE);
+        if (errorMessage == null || errorMessage.isEmpty()) {
+            return false;
+        }
+        return errorMessage.contains(UNCONVERTIBLE_MESSAGE)
+                || errorMessage.contains("该文件无法转换为预览")
+                || errorMessage.contains(PAGE_LIMIT_UNCONVERTIBLE_KEYWORD)
+                || errorMessage.contains(ENCRYPTED_PDF_UNCONVERTIBLE_KEYWORD);
     }
 
     /** 不可转换的原因说明，用于回写教师可见的失败原因 */

@@ -44,6 +44,7 @@ class PracticalWithdrawalMysqlTest {
                 st.execute("CREATE TABLE " + prefix + "biz_student_task_state LIKE biz_student_task_state");
                 st.execute("CREATE TABLE " + prefix + "biz_question LIKE biz_question");
                 st.execute("CREATE TABLE " + prefix + "biz_lesson_question LIKE biz_lesson_question");
+                st.execute("CREATE TABLE " + prefix + "biz_lesson_class_question LIKE biz_lesson_class_question");
                 st.execute("INSERT INTO " + prefix + "biz_student_answer(answer_id,student_id,lesson_id,question_id,student_answer,score,submit_time,practical_artifact_id,practical_version_id) VALUES(1,7,9,10,'work.pdf',NULL,NOW(),11,12)");
                 st.execute("INSERT INTO " + prefix + "biz_question(question_id,question_type,question_content) VALUES(10,'practical','测试')");
                 st.execute("INSERT INTO " + prefix + "biz_lesson_question(lesson_id,question_id,question_score) VALUES(9,10,10)");
@@ -92,7 +93,8 @@ class PracticalWithdrawalMysqlTest {
             }
         }
     }
-    private static final String[] TABLES = {"biz_student_answer", "biz_student_task_state", "biz_question", "biz_lesson_question"};
+    private static final String[] TABLES = {"biz_student_answer", "biz_student_task_state", "biz_question",
+            "biz_lesson_question", "biz_lesson_class_question"};
     @org.apache.ibatis.plugin.Intercepts(@org.apache.ibatis.plugin.Signature(type=org.apache.ibatis.executor.statement.StatementHandler.class,
             method="prepare", args={Connection.class, Integer.class}))
     public static class TestTables implements org.apache.ibatis.plugin.Interceptor {

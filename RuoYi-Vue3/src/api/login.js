@@ -1,8 +1,9 @@
 import request from '@/utils/request'
-import { getLoginClient } from '@/utils/loginClient'
+import { clearLegacyLoginClient } from '@/utils/loginClient'
 
 // 登录方法
 export function login(username, password, code, uuid) {
+  clearLegacyLoginClient()
   const data = {
     username,
     password,
@@ -13,7 +14,6 @@ export function login(username, password, code, uuid) {
     url: '/login',
     headers: {
       isToken: false,
-      'X-Login-Client': getLoginClient(),
       repeatSubmit: false
     },
     method: 'post',

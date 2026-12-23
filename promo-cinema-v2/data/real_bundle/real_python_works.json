@@ -1,0 +1,47 @@
+[
+  {
+    "title": "密钥为右移3的解密算法",
+    "passed": 4,
+    "total": 4,
+    "code": "mingwen=''\nmiwen=input()\nfor i in miwen:\n    if 'a'<=i<='c' or 'A'<=i<='C':\n        mingwen += chr(ord(i)+23)\n    elif 'd'<=i<='z' or 'D'<=i<='Z':\n        mingwen += chr(ord(i)-3)\n    else:\n        mingwen += i\nprint(mingwen)",
+    "sample_input": "abc",
+    "stdout": "xyz",
+    "elapsed_ms": 75.9
+  },
+  {
+    "title": "密钥为右移3的解密算法",
+    "passed": 1,
+    "total": 4,
+    "code": "mingwen=''\nmiwen=input()\nfor i in miwen:\n    if 'a'<=i<='z' or 'A'<=i<='Z':\n        mingwen += chr(ord(i)+23)\n    elif 'a'<=i<='z' or 'A'<=i<='Z':\n        mingwen += chr(ord(i)-3)\n    else:\n        mingwen += i\nprint(mingwen)",
+    "sample_input": "abc",
+    "stdout": "xyz",
+    "elapsed_ms": 72.0
+  },
+  {
+    "title": "密钥为右移3的解密算法",
+    "passed": 1,
+    "total": 4,
+    "code": "mingwen=''\nmiwen=input()\nfor i in miwen:\n    if 'a'<=i<='C' or 'A'<=i<='C':\n        mingwen += chr(ord(i)+23)\n    elif 'D'<=i<='z' or 'D'<=i<='Z':\n        mingwen += chr(ord(i)-3)\n    else:\n        mingwen += i\nprint(mingwen)",
+    "sample_input": "abc",
+    "stdout": "^_`",
+    "elapsed_ms": 76.5
+  },
+  {
+    "title": "密钥为右移3的解密算法",
+    "passed": 2,
+    "total": 4,
+    "code": "mingwen=''\nmiwen=input()\nfor i in miwen:\n    if 'a'<=i<='z' or 'A'<=i<='C':\n        mingwen += chr(ord(i)+23)\n    elif 'd'<=i<='z' or 'A'<=i<='Z':\n        mingwen += chr(ord(i)-3)\n    else:\n        mingwen += i\nprint(mingwen)",
+    "sample_input": "abc",
+    "stdout": "xyz",
+    "elapsed_ms": 78.8
+  },
+  {
+    "title": "密钥为右移3的解密算法",
+    "passed": 0,
+    "total": 4,
+    "code": "mingwen=''\nmiwen=input()\nfor i in miwen:\n    if 'F'<=i<='C' or 'A'<=i<='Z':\n        mingwen += chr(ord(i)+23)\n    elif 'A'<=i<='X' or 'A'<=i<='Z':\n        mingwen += chr(ord(i)-3)\n    else:\n        mingwen += i\nprint(mingwen)",
+    "sample_input": "abc",
+    "stdout": "abc",
+    "elapsed_ms": 68.3
+  }
+]

@@ -1,9 +1,15 @@
 package com.ruoyi.framework.web.service;
 
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import javax.annotation.PostConstruct;
 import javax.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,17 +53,40 @@ public class TokenService
     @Value("${token.expireTime}")
     private int expireTime;
 
+    // 令牌滑动续期阈值（分钟），剩余时间低于该值时触发续期
+    @Value("${token.refreshThreshold:60}")
+    private int refreshThreshold = 60;
+
     protected static final long MILLIS_SECOND = 1000;
 
     protected static final long MILLIS_MINUTE = 60 * MILLIS_SECOND;
 
-    private static final Long MILLIS_MINUTE_TWENTY = 20 * 60 * 1000L;
+    // 同一令牌并发续期抑制租约时长（秒），避免并发请求同时重复写 Redis
+    private static final long REFRESH_LOCK_SECONDS = 60L;
 
     @Autowired
     private RedisCache redisCache;
 
     @Autowired
     private OnlinePresenceService onlinePresenceService;
+
+    // 进程启动时间戳：升级后一个令牌有效期窗口内仍做单次 SCAN 兜底，过渡期后全走用户索引 O(1) 踢出。
+    private long startupTimeMs = System.currentTimeMillis();
+
+    @PostConstruct
+    public void validateTokenConfig()
+    {
+        if (expireTime < 2)
+        {
+            throw new IllegalStateException("token.expireTime 必须大于等于 2 分钟，当前值：" + expireTime);
+        }
+        if (refreshThreshold < 1 || refreshThreshold >= expireTime)
+        {
+            throw new IllegalStateException(
+                    "token.refreshThreshold 必须满足 1 <= refreshThreshold < expireTime，当前值：refreshThreshold="
+                            + refreshThreshold + ", expireTime=" + expireTime);
+        }
+    }
 
     /**
      * 获取用户身份信息
@@ -117,15 +146,19 @@ public class TokenService
             String userKey = getTokenKey(token);
             LoginUser user = redisCache.getCacheObject(userKey);
             redisCache.deleteObject(userKey);
-            onlinePresenceService.forget(user);
+            if (user != null && user.getUserId() != null)
+            {
+                redisCache.removeCacheSetValue(getUserTokensKey(user.getUserId()), token);
+            }
+            forgetPresence(user);
         }
     }
 
     /**
      * 踢掉指定用户的全部或除当前令牌外的登录会话。
      *
-     * <p>学生密码被重置后必须让旧密码建立的会话失效，否则旧标签页仍能继续作答。
-     * 当前用 SCAN 逐条核对，避免维护不完整的用户会话索引；该方法只在改密等低频操作调用。</p>
+     * <p>优先通过用户会话二级索引（Set）按 O(1) 精确踢出；仅在进程刚重启的会话有效期窗口内
+     * 执行一次全库 SCAN 兜底（清理升级前尚未写入索引的旧会话），兼顾性能与平滑升级。</p>
      */
     public int kickUserSessions(Long userId, String exceptToken)
     {
@@ -133,28 +166,166 @@ public class TokenService
         {
             return 0;
         }
+        Map<Long, String> exceptTokens = StringUtils.isNotEmpty(exceptToken)
+                ? Collections.singletonMap(userId, exceptToken)
+                : Collections.emptyMap();
+        return kickUsersSessions(Collections.singletonList(userId), exceptTokens);
+    }
+
+    /**
+     * 批量踢掉多名用户的全部登录会话，避免班级批量重置密码时重复全库 SCAN Redis。
+     */
+    public int kickUsersSessions(Collection<Long> userIds)
+    {
+        return kickUsersSessions(userIds, Collections.emptyMap());
+    }
+
+    /**
+     * 批量踢掉多名用户的登录会话（支持按用户保留指定令牌）。
+     */
+    public int kickUsersSessions(Collection<Long> userIds, Map<Long, String> exceptTokens)
+    {
+        if (userIds == null || userIds.isEmpty())
+        {
+            return 0;
+        }
+        Set<Long> targets = new LinkedHashSet<>();
+        for (Long userId : userIds)
+        {
+            if (userId != null)
+            {
+                targets.add(userId);
+            }
+        }
+        if (targets.isEmpty())
+        {
+            return 0;
+        }
+
+        int kicked = 0;
+        for (Long targetUserId : targets)
+        {
+            String exceptToken = exceptTokens == null ? null : exceptTokens.get(targetUserId);
+            kicked += kickFromUserIndex(targetUserId, exceptToken);
+        }
+
+        if (isIndexWarmupActive())
+        {
+            kicked += kickFromScanFallback(targets, exceptTokens);
+        }
+
+        if (kicked > 0)
+        {
+            if (targets.size() == 1)
+            {
+                log.info("用户密码变更后已踢下线 {} 个旧会话，userId={}", kicked, targets.iterator().next());
+            }
+            else
+            {
+                log.info("批量密码变更后已踢下线 {} 个旧会话，targetUserCount={}", kicked, targets.size());
+            }
+        }
+        return kicked;
+    }
+
+    private int kickFromUserIndex(Long targetUserId, String exceptToken)
+    {
+        String userTokensKey = getUserTokensKey(targetUserId);
+        Set<Object> indexedTokens = redisCache.getCacheSet(userTokensKey);
+        if (indexedTokens == null || indexedTokens.isEmpty())
+        {
+            return 0;
+        }
+        int kicked = 0;
+        List<Object> tokensToRemove = new ArrayList<>();
+        for (Object rawToken : indexedTokens)
+        {
+            if (rawToken == null)
+            {
+                continue;
+            }
+            String token = String.valueOf(rawToken);
+            if (StringUtils.isEmpty(token))
+            {
+                tokensToRemove.add(rawToken);
+                continue;
+            }
+            if (StringUtils.isNotEmpty(exceptToken) && exceptToken.equals(token))
+            {
+                continue;
+            }
+            String tokenKey = getTokenKey(token);
+            LoginUser user = redisCache.getCacheObject(tokenKey);
+            if (user != null && targetUserId.equals(user.getUserId()))
+            {
+                redisCache.deleteObject(tokenKey);
+                forgetPresence(user);
+                kicked++;
+            }
+            // 已过期或被踢出的令牌一并移出索引 Set；不直接删除整个 Set，避免误伤并发新登录会话。
+            tokensToRemove.add(rawToken);
+        }
+        if (!tokensToRemove.isEmpty())
+        {
+            redisCache.removeCacheSetValue(userTokensKey, tokensToRemove.toArray());
+        }
+        return kicked;
+    }
+
+    private int kickFromScanFallback(Set<Long> targets, Map<Long, String> exceptTokens)
+    {
         Collection<String> keys = redisCache.scanKeys(CacheConstants.LOGIN_TOKEN_KEY + "*", 1000);
+        if (keys == null || keys.isEmpty())
+        {
+            return 0;
+        }
         int kicked = 0;
         for (String key : keys)
         {
             LoginUser user = redisCache.getCacheObject(key);
-            if (user == null || !userId.equals(user.getUserId()))
+            if (user == null || user.getUserId() == null || !targets.contains(user.getUserId()))
             {
                 continue;
             }
+            String exceptToken = exceptTokens == null ? null : exceptTokens.get(user.getUserId());
             if (StringUtils.isNotEmpty(exceptToken) && exceptToken.equals(user.getToken()))
             {
                 continue;
             }
             redisCache.deleteObject(key);
-            onlinePresenceService.forget(user);
+            if (StringUtils.isNotEmpty(user.getToken()))
+            {
+                redisCache.removeCacheSetValue(getUserTokensKey(user.getUserId()), user.getToken());
+            }
+            forgetPresence(user);
             kicked++;
         }
-        if (kicked > 0)
-        {
-            log.info("用户密码变更后已踢下线 {} 个旧会话，userId={}", kicked, userId);
-        }
         return kicked;
+    }
+
+    private boolean isIndexWarmupActive()
+    {
+        long warmupMillis = (Math.max(expireTime, 1) + 5L) * MILLIS_MINUTE;
+        return System.currentTimeMillis() - startupTimeMs < warmupMillis;
+    }
+
+    private void indexUserToken(Long userId, String token)
+    {
+        if (userId == null || StringUtils.isEmpty(token))
+        {
+            return;
+        }
+        String userTokensKey = getUserTokensKey(userId);
+        redisCache.addCacheSetValue(userTokensKey, token);
+        redisCache.expire(userTokensKey, Math.max(expireTime, 1) + 5L, TimeUnit.MINUTES);
+    }
+
+    private void forgetPresence(LoginUser user)
+    {
+        if (onlinePresenceService != null && user != null)
+        {
+            onlinePresenceService.forget(user);
+        }
     }
 
     /**
@@ -169,19 +340,10 @@ public class TokenService
         return saveToken(loginUser, token);
     }
 
-    /** 密码已验证后，同浏览器同账号复用会话；切换学校等主动换令牌仍走createToken。 */
+    /** 每次通过密码认证都分配独立会话令牌，避免机房同传共享客户端号导致跨机退出误杀；防连点由 LoginAttemptGuard 负责，强退/重置密码由 login_user_tokens 二级索引全量踢出。 */
     public String createLoginToken(LoginUser loginUser)
     {
-        String client = ServletUtils.getRequest().getHeader("X-Login-Client");
-        if (client == null || !client.matches("[a-f0-9]{32}")) return createToken(loginUser);
-        String key = "login:client:" + loginUser.getUserId() + ":" + client;
-        String previous = redisCache.getCacheObject(key);
-        LoginUser existing = previous == null ? null : redisCache.getCacheObject(getTokenKey(previous));
-        String uuid = existing != null && loginUser.getUserId().equals(existing.getUserId())
-                ? previous : IdUtils.fastUUID();
-        String signed = saveToken(loginUser, uuid);
-        redisCache.setCacheObject(key, uuid, expireTime, TimeUnit.MINUTES);
-        return signed;
+        return createToken(loginUser);
     }
 
     private String saveToken(LoginUser loginUser, String token)
@@ -197,20 +359,44 @@ public class TokenService
     }
 
     /**
-     * 验证令牌有效期，相差不足20分钟，自动刷新缓存
+     * 验证令牌有效期，剩余有效期低于阈值时通过 Redis 短租约抑制并发后刷新缓存
      * 
      * @param loginUser 登录信息
-     * @return 令牌
      */
     public void verifyToken(LoginUser loginUser)
     {
-        onlinePresenceService.touch(loginUser);
-        long expireTime = loginUser.getExpireTime();
-        long currentTime = System.currentTimeMillis();
-        if (expireTime - currentTime <= MILLIS_MINUTE_TWENTY)
+        if (onlinePresenceService != null)
         {
-            refreshToken(loginUser);
+            onlinePresenceService.touch(loginUser);
         }
+        long tokenExpireTime = loginUser.getExpireTime();
+        long currentTime = System.currentTimeMillis();
+        if (tokenExpireTime - currentTime <= getRefreshThresholdMillis()
+                && StringUtils.isNotEmpty(loginUser.getToken()))
+        {
+            // 仅由抢到短租约的请求负责续期，避免课堂高并发请求反复写 Redis；续期异常不中断本次请求。
+            try
+            {
+                Boolean acquired = redisCache.setCacheObjectIfAbsent(
+                        getRefreshLockKey(loginUser.getToken()), "1", REFRESH_LOCK_SECONDS, TimeUnit.SECONDS);
+                if (Boolean.TRUE.equals(acquired))
+                {
+                    refreshToken(loginUser);
+                }
+            }
+            catch (RuntimeException e)
+            {
+                log.warn("令牌滑动续期失败，userId={}，异常类型={}", loginUser.getUserId(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private long getRefreshThresholdMillis()
+    {
+        int thresholdMinutes = (refreshThreshold >= 1 && refreshThreshold < expireTime)
+                ? refreshThreshold
+                : Math.max(1, Math.min(expireTime - 1, expireTime / 2));
+        return thresholdMinutes * MILLIS_MINUTE;
     }
 
     /**
@@ -222,9 +408,10 @@ public class TokenService
     {
         loginUser.setLoginTime(System.currentTimeMillis());
         loginUser.setExpireTime(loginUser.getLoginTime() + expireTime * MILLIS_MINUTE);
-        // 根据uuid将loginUser缓存
+        // 根据uuid将loginUser缓存，并同步写入用户会话二级索引
         String userKey = getTokenKey(loginUser.getToken());
         redisCache.setCacheObject(userKey, loginUser, expireTime, TimeUnit.MINUTES);
+        indexUserToken(loginUser.getUserId(), loginUser.getToken());
     }
 
     /**
@@ -301,5 +488,15 @@ public class TokenService
     private String getTokenKey(String uuid)
     {
         return CacheConstants.LOGIN_TOKEN_KEY + uuid;
+    }
+
+    private String getUserTokensKey(Long userId)
+    {
+        return CacheConstants.LOGIN_USER_TOKENS_KEY + userId;
+    }
+
+    private String getRefreshLockKey(String uuid)
+    {
+        return CacheConstants.LOGIN_TOKEN_REFRESH_LOCK_KEY + uuid;
     }
 }

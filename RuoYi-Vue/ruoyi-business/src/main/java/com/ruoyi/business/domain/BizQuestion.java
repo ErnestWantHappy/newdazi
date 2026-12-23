@@ -34,7 +34,7 @@ public class BizQuestion extends BaseEntity
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isMediaTouched() { return mediaTouched; }
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
-    public String getSourceFingerprint() { return "choice".equals(questionType) ? com.ruoyi.business.utils.QuestionMediaCodec.fingerprint(this) : null; }
+    public String getSourceFingerprint() { return ("choice".equals(questionType) || "judgment".equals(questionType)) ? com.ruoyi.business.utils.QuestionMediaCodec.fingerprint(this) : null; }
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     public String getExpectedSourceFingerprint() { return expectedSourceFingerprint; }
     public void setExpectedSourceFingerprint(String value) { expectedSourceFingerprint = value; }
@@ -62,6 +62,8 @@ public class BizQuestion extends BaseEntity
     private String knowledgePoints;
     private String validationStatus;
     private Integer testCaseCount;
+    private String inputDescription;
+    private String outputDescription;
 
     @Excel(name = "学期", readConverterExp = "0=上册,1=下册,上册=0,下册=1", combo = {"上册", "下册"})
     private String semester;
@@ -125,6 +127,41 @@ public class BizQuestion extends BaseEntity
     @Excel(name = "创建人")
     private String nickName;
 
+    /** 所属情境ID */
+    private Long contextId;
+
+    /** 情境组内序号 */
+    private Integer contextOrder;
+
+    /** 情境短标题(联表只读) */
+    private String contextTitle;
+
+    /** 情境正文(联表只读) */
+    private String contextContent;
+
+    /** 情境图片JSON(联表只读) */
+    private String contextMediaJson;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getContextMediaJson() { return contextMediaJson; }
+    public void setContextMediaJson(String contextMediaJson) { this.contextMediaJson = contextMediaJson; }
+    public QuestionMedia getContextMedia() { return com.ruoyi.business.utils.QuestionMediaCodec.parse(contextMediaJson); }
+    public void setContextMedia(QuestionMedia value) {
+        contextMediaJson = com.ruoyi.business.utils.QuestionMediaCodec.write(com.ruoyi.business.utils.QuestionMediaCodec.normalize(value));
+    }
+
+    public Long getContextId() { return contextId; }
+    public void setContextId(Long contextId) { this.contextId = contextId; }
+
+    public Integer getContextOrder() { return contextOrder; }
+    public void setContextOrder(Integer contextOrder) { this.contextOrder = contextOrder; }
+
+    public String getContextTitle() { return contextTitle; }
+    public void setContextTitle(String contextTitle) { this.contextTitle = contextTitle; }
+
+    public String getContextContent() { return contextContent; }
+    public void setContextContent(String contextContent) { this.contextContent = contextContent; }
+
     public String getNickName() {
         return nickName;
     }
@@ -178,6 +215,10 @@ public class BizQuestion extends BaseEntity
     public void setValidationStatus(String validationStatus) { this.validationStatus = validationStatus; }
     public Integer getTestCaseCount() { return testCaseCount; }
     public void setTestCaseCount(Integer testCaseCount) { this.testCaseCount = testCaseCount; }
+    public String getInputDescription() { return inputDescription; }
+    public void setInputDescription(String inputDescription) { this.inputDescription = inputDescription; }
+    public String getOutputDescription() { return outputDescription; }
+    public void setOutputDescription(String outputDescription) { this.outputDescription = outputDescription; }
 
     public String getSemester() {
         return semester;

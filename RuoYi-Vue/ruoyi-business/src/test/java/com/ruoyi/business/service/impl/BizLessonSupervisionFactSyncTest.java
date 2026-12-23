@@ -10,6 +10,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.ruoyi.business.mapper.BizLessonAssignmentMapper;
 import com.ruoyi.business.mapper.LessonClassScopeMapper;
 import com.ruoyi.business.mapper.PracticalGradingDeadlineMapper;
+import com.ruoyi.business.service.LessonClassQuestionBindingService;
 
 import static org.mockito.Mockito.inOrder;
 
@@ -19,6 +20,7 @@ class BizLessonSupervisionFactSyncTest
     @Mock private BizLessonAssignmentMapper assignmentMapper;
     @Mock private LessonClassScopeMapper scopeMapper;
     @Mock private PracticalGradingDeadlineMapper deadlineMapper;
+    @Mock private LessonClassQuestionBindingService bindingService;
     @InjectMocks private BizLessonServiceImpl service;
 
     @Test
@@ -36,7 +38,8 @@ class BizLessonSupervisionFactSyncTest
     {
         ReflectionTestUtils.invokeMethod(service, "deleteSupervisionFacts", 99L);
 
-        InOrder order = inOrder(deadlineMapper, scopeMapper);
+        InOrder order = inOrder(bindingService, deadlineMapper, scopeMapper);
+        order.verify(bindingService).deleteByLessonId(99L);
         order.verify(deadlineMapper).deleteAuditsByLessonId(99L);
         order.verify(deadlineMapper).deleteDeadlinesByLessonId(99L);
         order.verify(scopeMapper).deleteByLessonId(99L);

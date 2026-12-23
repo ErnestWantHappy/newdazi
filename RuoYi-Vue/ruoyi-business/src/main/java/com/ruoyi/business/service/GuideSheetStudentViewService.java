@@ -167,6 +167,11 @@ public class GuideSheetStudentViewService
             target.setOrderNum(source.getOrderNum());
             target.setQuestionContent(source.getQuestionContent());
             target.setMediaJson(source.getMediaJson());
+            target.setContextId(source.getContextId());
+            target.setContextOrder(source.getContextOrder());
+            target.setContextTitle(source.getContextTitle());
+            target.setContextContent(source.getContextContent());
+            target.setContextMediaJson(source.getContextMediaJson());
             target.setQuestionType(source.getQuestionType());
             target.setOptionA(source.getOptionA());
             target.setOptionB(source.getOptionB());

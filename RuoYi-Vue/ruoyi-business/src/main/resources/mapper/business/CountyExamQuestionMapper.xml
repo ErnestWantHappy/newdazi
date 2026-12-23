@@ -36,6 +36,11 @@
         <result property="wordCount" column="word_count"/>
         <result property="previewPath" column="preview_path"/>
         <result property="filePath" column="file_path"/>
+        <result property="contextId" column="context_id"/>
+        <result property="contextOrder" column="context_order"/>
+        <result property="contextTitle" column="context_title"/>
+        <result property="contextContent" column="context_content"/>
+        <result property="contextMediaJson" column="context_media_json"/>
         <collection property="scoringItems" ofType="com.ruoyi.business.domain.BizScoringItem" column="question_id" select="selectScoringItemsByQuestionId"/>
     </resultMap>
 
@@ -62,9 +67,15 @@
                q.word_count,
                q.preview_path,
                q.file_path,
-               q.media_json
+               q.media_json,
+               q.context_id,
+               q.context_order,
+               qc.title as context_title,
+               qc.content as context_content,
+               qc.media_json as context_media_json
         from biz_county_exam_question eq
         left join biz_question q on eq.question_id = q.question_id
+        left join biz_question_context qc on q.context_id = qc.context_id
         where eq.exam_id = #{examId}
         order by eq.order_num asc
     </select>

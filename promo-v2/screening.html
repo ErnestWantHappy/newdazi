@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file:; media-src file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>看见成长 · 第二版内部审片</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#081821;color:#f6f4eb;font:16px/1.65 'Microsoft YaHei',sans-serif}
+main{max-width:1360px;padding:32px 4vw 56px;margin:auto}
+header,.bar,figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}
+h1,h2{font:normal 34px/1.4 'STSong','SimSun',serif;letter-spacing:.1em;margin:0}
+h2{font-size:28px}
+small,time{font-size:14px;color:#eac58f;letter-spacing:.04em}
+p,figcaption,footer{color:#b1c6cf;font-size:15px}
+video{width:100%;background:#030d13;display:block;aspect-ratio:16/9;max-height:67vh}
+button,select{cursor:pointer;font:inherit;color:inherit;background:#132c38;border:1px solid #31505b;padding:7px 13px;border-radius:4px}
+button:hover,button[aria-pressed=true],button:focus-visible,select:focus-visible{border-color:#f4cf93;color:#f4cf93}
+nav{margin:10px 0 35px;display:flex;gap:8px;flex-wrap:wrap}
+nav button{flex:1 0 auto;text-align:left;background:none;border-width:0 0 1px;border-radius:0}
+time{display:block;font-variant-numeric:tabular-nums}
+section{border-top:1px solid #31505b;padding:26px 0 20px}
+#gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,244px),1fr));gap:26px 15px}
+figure{margin:0;break-inside:avoid}
+figure button{display:block;padding:0;width:100%;border:0;overflow:hidden;outline-offset:3px}
+figure button:hover{outline:2px solid #f4cf93}
+figure img{display:block;width:100%;aspect-ratio:1.63;object-fit:cover}
+figcaption{margin-top:6px;font-size:13px;gap:3px}
+dialog{width:min(94vw,1400px);padding:12px;background:#081821;color:inherit;border:1px solid #42606d}
+dialog::backdrop{background:#031017e8}
+dialog img{width:100%;max-height:76vh;object-fit:contain}
+footer{border-top:1px solid #31505b;padding-top:18px}
+@media(max-width:600px){main{padding:18px 14px}h1{font-size:29px}nav{margin-bottom:18px}nav button{font-size:14px;padding:6px}}
+@media print{body,small,p,figcaption,footer{background:white;color:black}video,nav,select,header div:last-child,dialog{display:none}#gallery{grid-template-columns:repeat(3,1fr);gap:12px}figcaption{font-size:10px}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><small>信息科技学业测评平台　/　第二版 · 仅供内部审看</small><h1>看见成长</h1></div>
+<div><button data-format="1080p" aria-pressed="true">1080p</button> <button data-format="4K" aria-pressed="false">4K</button></div>
+</header>
+<video controls playsinline preload="metadata" poster="教研影像墙_内部审片.jpg" src="看见成长_第二版_内部审片_1080p.mp4" aria-label="看见成长，片长一分五十七秒"></video>
+<p id="error" role="alert" hidden>请用本机浏览器打开这个文件，并将两档影片与封面放在同一目录。也可直接打开 MP4 播放。</p>
+<nav aria-label="跳到章节">
+<button data-at="0"><time>00:00</time>一条线</button>
+<button data-at="20"><time>00:20</time>五份作答</button>
+<button data-at="36"><time>00:36</time>再次尝试</button>
+<button data-at="45"><time>00:45</time>教师批改</button>
+<button data-at="61"><time>01:01</time>课例共享</button>
+<button data-at="83"><time>01:23</time>穿行教研现场</button>
+<button data-at="101"><time>01:41</time>影像汇成帆船</button>
+</nav>
+<section>
+<div class="bar"><h2>教研选片索引</h2><select aria-label="按教研主题筛选"><option value="all">全部主题 · 51 张</option><option value="hero">特写 · 3 张</option></select></div>
+<p>按平台教研主题编号核对活动记录。点照片可放大，编号对应工程内的脱敏文件。外宣前请核对摄影、肖像及画面内作品的许可范围。</p>
+<div id="gallery"></div>
+</section>
+<footer>本页仅在本机读取同目录的影片，索引内嵌脱敏选片。主题编号和平台分享状态均不能证明外宣授权。请勿转发本页。</footer>
+</main>
+<dialog><img alt=""><div class="bar"><span></span><button>关闭</button></div></dialog>
+<script>
+const photos="__STILLS__"
+const video=document.querySelector('video')
+const error=document.querySelector('#error')
+const select=document.querySelector('select')
+const gallery=document.querySelector('#gallery')
+const dialog=document.querySelector('dialog')
+const formats=document.querySelectorAll('[data-format]')
+video.onerror=()=>{error.hidden=false}
+video.onloadedmetadata=()=>{error.hidden=true}
+if(video.error)error.hidden=false
+for(const button of formats)button.onclick=()=>{
+  if(button.getAttribute('aria-pressed')==='true')return
+  const position=video.currentTime, resume=!video.paused
+  for(const option of formats)option.setAttribute('aria-pressed',String(option===button))
+  video.src=`看见成长_第二版_内部审片_${button.dataset.format}.mp4`
+  video.currentTime=position
+  if(resume)video.play().catch(()=>{error.hidden=false})
+}
+for(const button of document.querySelectorAll('[data-at]'))button.onclick=()=>{
+  video.currentTime=Number(button.dataset.at)
+  video.play().catch(()=>{error.hidden=false})
+}
+for(const topic of new Set(photos.map(photo=>photo.topic))){
+  const rows=photos.filter(photo=>photo.topic===topic)
+  select.add(new Option(`${rows[0].month}　主题 ${topic} · ${rows.length} 张`,String(topic)))
+}
+for(const photo of photos){
+  const figure=document.createElement('figure'),button=document.createElement('button')
+  const caption=document.createElement('figcaption'),image=new Image()
+  const role=photo.hero<0?'':` · 特写 ${photo.hero+1}`
+  image.alt=`主题 ${photo.topic} · ${photo.src}${role}`
+  image.src='data:image/jpeg;base64,'+photo.jpeg
+  const details=document.createElement('small')
+  details.textContent=photo.src+role
+  caption.append(`${photo.month} · 主题 ${photo.topic}`,details)
+  button.append(image)
+  button.onclick=()=>{
+    video.pause()
+    dialog.querySelector('img').src=image.src
+    dialog.querySelector('img').alt=image.alt
+    dialog.querySelector('span').textContent=`${photo.month} · ${image.alt}`
+    dialog.showModal()
+  }
+  figure.append(button,caption)
+  gallery.append(figure)
+}
+dialog.querySelector('button').onclick=()=>dialog.close()
+select.onchange=()=>photos.forEach((photo,index)=>{
+  gallery.children[index].hidden=select.value==='hero'?photo.hero<0:select.value!=='all'&&String(photo.topic)!==select.value
+})
+</script>
+</body>
+</html>

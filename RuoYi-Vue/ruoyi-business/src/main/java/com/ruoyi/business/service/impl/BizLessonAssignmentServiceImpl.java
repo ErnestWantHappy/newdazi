@@ -1,5 +1,6 @@
 package com.ruoyi.business.service.impl;
 
+import java.util.Date;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -79,6 +80,10 @@ public class BizLessonAssignmentServiceImpl implements IBizLessonAssignmentServi
     {
         normalizeAndValidateAssignment(bizLessonAssignment, null);
         assertSchoolAccess(bizLessonAssignment.getDeptId());
+        if (bizLessonAssignment.getAssignTime() == null)
+        {
+            bizLessonAssignment.setAssignTime(new Date());
+        }
         int rows = bizLessonAssignmentMapper.insertBizLessonAssignment(bizLessonAssignment);
         if (rows > 0)
         {
@@ -105,6 +110,11 @@ public class BizLessonAssignmentServiceImpl implements IBizLessonAssignmentServi
         }
         assertSchoolAccess(before.getDeptId());
         normalizeAndValidateAssignment(bizLessonAssignment, before);
+        // 换课代表新的课堂周期，必须刷新指派时间，旧机位确认才会自动失效。
+        if (before.getLessonId() != null && !before.getLessonId().equals(bizLessonAssignment.getLessonId()))
+        {
+            bizLessonAssignment.setAssignTime(new Date());
+        }
         int rows = bizLessonAssignmentMapper.updateBizLessonAssignment(bizLessonAssignment);
         if (rows > 0)
         {

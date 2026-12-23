@@ -1,5 +1,11 @@
 # 数据模型与迁移约定
 
+2026-12-23 班级题集绑定（本机完成，未正式发布）：`sql/lesson_class_question_binding_v1.sql` 新增 `biz_lesson_class_question`，按 `(lesson_id, dept_id, entry_year, class_code, question_id)` 唯一保存班级题目、课程分值、顺序、打字时长覆盖、锁定时间与来源；`biz_lesson_class_question_migration` 按同班级键记录存量回填完成标记，模板后续变化时重跑脚本不追加新题。迁移同时把学生、教师班级、指派和班级范围的历史班号规范为同一键值，规范化后若出现重复关系就回滚。`biz_lesson_question` 继续表示课程设计模板，不再单独作为已有作答班级的在线资格边界。迁移只恢复 `lesson_question_removed` 归档；原归档及批次元数据保留，并补记恢复时间和批次。两张表均须先迁移并回读，再切换后端。详见[班级题集绑定设计](../../contexts/lesson-class-question-binding-20261223/design.md)。
+
+2026-12-16 [教师安全手机号迁移](../../sql/teacher_security_mobile_v1.sql) 为 sys_user 增加可空的 security_mobile、security_mobile_verified_at 和单列唯一索引 uk_user_security_mobile。普通 phonenumber 不参与找回。安全字段仅专用查询访问，解绑清空两列，不回填历史数据。130 已于 1.30.130 执行并回读列与索引一致。
+
+2026-12-15 正式 1.30.129 复用 `biz_question.is_public`、现有密码表和 `biz_programming_question_config`；迁移 `sql/classroom_seat_guard_duplicates_v1.sql` 仅新增 5 张独立表：`biz_lesson_seat_guard`（本节开关与名单确认）、`biz_lesson_seat_authorization`（冻结授权与换机结果）、`biz_lesson_seat_request`（换机申请）、`biz_lesson_seat_access_log`（拦截记录）、`biz_practical_duplicate_ack`（同文件提示已核实）。不修改既有课程、答卷、成绩、密码和机位绑定，不创建学生凭证状态表。Python 题列表只新增读取配置表中的输入/输出说明字段，无表结构变更。**130 正式库已于 2026-12-15 备份后执行该迁移并回读 5 张表、主键、唯一索引和查询索引**；改密审计 reason 可含当时常用机位核对说明，旧 IP 风险事件不删除，退出未读数。[设计](../../contexts/classroom-security-20261215/design.md)
+
 ## 2026-12-08 密码安全、打字历史与实时榜（正式 1.30.124）
 
 `sql/student_password_security_v1.sql` 新增四张独立表，不改历史账号密码：
@@ -197,6 +203,9 @@ erDiagram
     CLASS ||--o{ STUDENT : 包含
     TEACHER ||--o{ LESSON : 创建
     LESSON }o--o{ CLASS : 指派
+    LESSON ||--o{ CLASS_QUESTION_BINDING : 形成班级题集
+    CLASS ||--o{ CLASS_QUESTION_BINDING : 持有
+    CLASS_QUESTION_BINDING ||--o{ QUESTION : 保留题目
     LESSON ||--o{ QUESTION : 包含
     STUDENT ||--o{ STUDENT_ANSWER : 课程作答
     STUDENT ||--o{ STUDENT_TASK_STATE : 课堂任务状态
@@ -240,9 +249,9 @@ erDiagram
 - 协作保留既有房间/版本资料，CryptPad 迁移只扩展 Provider 能力，不删除历史 WPS 回滚材料。2026-09-06 工作台迁移（`sql/collaboration_workspace_v2.sql`，正式已执行）：快照加 `round_no` 且唯一键改为一课一班一轮次；活动加 `request_id/request_hash` 去重并发保存；方案加 `scheme_scope` 区分固定组与历史协作来源（旧协作自动方案精确标记为 `COLLAB_LEGACY`，数据零删）。小组房间用负 `question_id` 命名空间避开旧全班房间的 `(lesson,question,dept,year,class)` 唯一键。
 - 学生实验工具两类：`biz_lesson_tool`（本节课工具，随 lesson 去留）与 `biz_student_tool`+`biz_student_tool_scope`（常驻工具，scope 按 入学年份+班级，class_code 空=整个年级生效，dept_id 隔离学校）。学生端匹配：lessonTools 取当前课程 + residentTools 按 学校+年级+班级 匹配启用项。
 - 题目开放开关：`biz_lesson_assignment.theory_open/practical_open`（班级x当前课程）。`advanceCurrentAssignment` 推进下一课时默认开放为 1（自动和手动一致，2026-09-14）；成绩页 `/business/score/lesson-gate` 读写。课程设计器的 `initialTheoryOpen/initialPracticalOpen` 默认均为开启；课程保存采用“先读旧指派→重建→回填”策略，已有班级保留旧值，仅新指派班级使用设计器提交值，避免重存课程覆盖课堂状态。
-- `biz_lesson_question.typing_duration_override`（2026-11-17随1.30.102上线，可空 INT，1–30）保存本课程打字时长覆盖；为空时沿用 `biz_question.typing_duration`。课程保存只写该列，不再修改题库原题；学生取题、交卷评分和批改统一读取 `COALESCE` 后的有效时长。迁移 `sql/lesson_typing_duration_override_v1.sql` 已在正式后端切换前执行，历史课程不回填，初始覆盖0条。
+- `biz_lesson_question.typing_duration_override`（2026-11-17随1.30.102上线，可空 INT，1–30）保存本课程打字时长覆盖；为空时沿用 `biz_question.typing_duration`。课程保存只写该列，不再修改题库原题；2026-12-23 起，已有班级读取绑定行中的覆盖快照，未绑定班才读取课程当前值。迁移 `sql/lesson_typing_duration_override_v1.sql` 已在正式后端切换前执行，历史课程不回填，初始覆盖0条。
 - 课程与 Python 题仍通过 `biz_lesson_question` 多行关联，不增加“一课一道 Python 题”唯一约束；合法性由全课程题目分值合计 100、题目启用和 `VALID` 状态共同约束。
-- `biz_student_answer.student_id` 严格保存 `biz_student.student_id`，批改、成绩、学情、课堂聚合和画像 JOIN 都必须使用 `a.student_id = s.student_id`，不得与 `sys_user.user_id` 或 `biz_student.user_id` 混用。只有同时匹配当前 `biz_lesson_question(lesson_id, question_id)` 的记录才能进入批改、成绩、学情、截止进度和预览恢复等在线统计。课程保存移除题目时，必须在同一事务内把在线答案显式列复制到 `biz_student_answer_orphan_archive`，写 `biz_student_answer_orphan_archive_meta` 批次元数据并核对数量后，才能删除在线行和题目关联；归档失败必须回滚课程保存。
+- `biz_student_answer.student_id` 严格保存 `biz_student.student_id`，批改、成绩、学情、课堂聚合和画像 JOIN 都必须使用 `a.student_id = s.student_id`，不得与 `sys_user.user_id` 或 `biz_student.user_id` 混用。已有班级优先按 `biz_lesson_class_question` 稳定绑定解析在线资格；只有尚未形成绑定的班才兼容读取当前 `biz_lesson_question(lesson_id, question_id)`。换题不移动已有作答班级的答案；无有效班级绑定可承接的异常答案才按原事务链显式复制到 `biz_student_answer_orphan_archive`、写批次元数据并核对数量，归档失败必须回滚。2026-12-23 的存量迁移会只恢复 `lesson_question_removed` 归档，不能无条件回灌。
 - `biz_ai_model_price` 保存模型输入/输出单价（元/千 token）、状态和说明；`biz_practical_ai_job` 保存新任务创建时的价格快照。任务理论费用只汇总 `biz_practical_ai_result` 已持久化的 token，用 `输入 token × 输入单价/1000 + 输出 token × 输出单价/1000` 计算，不等同于供应商账单。旧任务无快照时可引用当前价格，但必须在接口和页面标明口径。
 - 画程迁移 `sql/flowchart_operation_v1.sql` 只新增四表：`biz_flowchart_question` 保存教师基础图/标准答案/权限/规则和配置修订；`biz_flowchart_lesson_snapshot` 按课程题目唯一冻结口径；`biz_flowchart_draft` 按学生课程题目唯一并以 `revision` 乐观并发；`biz_flowchart_submission` 保存递增版本、来源草稿修订、图文档、规则快照、检查证据和非正式建议分。现有 `biz_student_answer.student_answer` 只保存 `FLOWCHART:<submissionId>` 受控引用，正式分仍在原 `score` 字段。
 - 流程图 AI 不新增成绩表或 AI 专用流程图表：`PracticalAiJob/Result` 复用普通文档操作题任务链，`PracticalAiResult.rubric_snapshot_id` 在流程图场景保存 `submission_id` 作为非空版本锚点；学生图和课程标准答案由服务端渲染为 JPG，JSON、结构检查和规则快照只作为模型辅助上下文。
